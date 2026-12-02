@@ -24484,7 +24484,7 @@ function gpsClose(){if(!GPS.open)return;GPS.open=false;g$('gmap').hidden=true;se
 /* ===========================================================================
    THE WANTED SYSTEM (Bayshore PD). Up to six stars and a "Heat" layer: what the police know, not just where you are.
    - The police only come when a crime is witnessed (by people, who phone it in, or by an officer) or a car alarm goes.
-     A witness takes out a phone: a phone icon over their head with a ring that fills in ten seconds. Stop them and the
+     A witness takes out a phone: a phone icon over their head with a ring that fills in five seconds. Stop them and the
      call never happens, but anyone who sees you do it calls too.
    - What they know: your description (they saw you) and the vehicle (they saw it: the exact car). Red icons under the
      stars. Only the car known: out of it, they don't know you. Only you known: in another car, an officer has to get
@@ -24586,7 +24586,7 @@ function crime(type,x,z,o){if(!ME.it||ME.dead||WANT.busted)return;o=o||{};const 
     if(Math.random()>(sees?0.8:0.4))continue;
     const desc=sees&&(me.foot?d<30:d<13),car=sees&&(veh||me.car)?(veh||me.car):null;
     pedCall(p,{id,type,lvl:C.lvl,x,z,desc,veh:car,name:C.name});n++;}}
-function pedCall(p,c){c.p=p;c.t=-(0.6+Math.random()*1.4);c.dur=10;c.done=false;p.call=c;WANT.calls.push(c);p.callFrom={x:c.x,z:c.z};
+function pedCall(p,c){c.p=p;c.t=-(0.6+Math.random()*1.4);c.dur=5;c.done=false;p.call=c;WANT.calls.push(c);p.callFrom={x:c.x,z:c.z};
   // a step or two away from it first (if they were fleeing they keep going until the delay is up)
   if(p.mode!=='flee'){p.mode='call';p.t=0;}}
 function callStop(p){const c=p&&p.call;if(!c)return;c.done=true;c.cancel=true;p.call=null;if(p.mode==='call'&&!p.dead)pedFlee(p,ME.it.pl.x,ME.it.pl.z,0.1);}
@@ -25726,6 +25726,7 @@ TRPAR.run=function(B,h){const T=TRPAR,t0=performance.now();
 // newest first; the top entry is what the "updated" card lists
 const CHANGELOG=[
   {title:'What\'s new',notes:[
+    'Witnesses are quicker on the phone: a call to the police now goes through 5 seconds after they start dialling, not 10, so you have half the time to stop them',
     'Trees no longer reach up through the expressway: a tree standing under the deck or beside a raised road is grown to fit under it, or left out if it cannot fit, so no treetops sit on the carriageway, and cars on the deck no longer hit trunks standing on the ground below it',
     'Police lights overhaul: every Bayshore PD cruiser carries the same full LED package, fitted to each model: the roof bar (front, rear and end heads, white takedowns in the middle), four grille heads, the push-bar heads, front and rear bumper heads, a deck bar inside the back glass, a visor bar inside the windshield, side heads front and rear, a head on each mirror and hideaways in the head and tail lamps. Each head is a row of individual LEDs, dark behind a clear lens when off',
     'Real light patterns: triple-flash wig-wag, sweeps left to right and back, rapid quad flash, centre-out, outside-in and split, every group of heads on its own phase and each car on its own timing; parked at a scene a car switches to a calmer pattern with the front dimmed and the rear and sides working traffic',
