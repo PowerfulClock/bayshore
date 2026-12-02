@@ -897,6 +897,34 @@ window.BAY_WD_EDIT=function(WD){try{
   if(rear.length>=3)WD.buildings[bi]={t:[{poly:rear,y0:b.t[0].y0,y1}],c:b.c,s:b.s,seed:b.seed,toolRear:true};else WD.buildings.splice(bi,1);
   window.TOOL_SHOP={A:{x:A[0],z:A[1]},ux,uz,vx,vz,L,D,h:y1,c:b.c,s:b.s,seed:b.seed,name:'Dade Hardware'};
 }catch(e){console.warn('tool shop',e);}};})();
+
+/* The clothing store: the corner of the condo block at Pelican Road and Flagler Road. Its ground floor's corner (the
+   corner glass and one shop unit along each street) is cut from the building (b.notch: the tower stays above it) and
+   becomes Pelican Threads, built by the game with a real interior (cloth.js). The building's collision ring goes round
+   the notch (b.notchP). */
+(function(){const prev=window.BAY_WD_EDIT;window.BAY_WD_EDIT=function(WD){if(prev)prev(WD);try{
+  const near=(p,x,z)=>Math.hypot(p[0]-x,p[1]-z)<0.6;
+  const bi=WD.buildings.findIndex(b=>b.t[0].poly.some(p=>near(p,-38.33,40.81)));if(bi<0)return;
+  const b=WD.buildings[bi],P=b.t[0].poly,n=P.length,k31=P.findIndex(p=>near(p,-38.33,40.81)),k30=(k31+n-1)%n,k29=(k30+n-1)%n,k32=(k31+1)%n,k0=(k32+1)%n;
+  const p29=P[k29],p30=P[k30],p31=P[k31],p32=P[k32],p0=P[k0];
+  // the frame: u along the Flagler Road front (from the corner east), v into the building
+  let ux=p0[0]-p32[0],uz=p0[1]-p32[1];const Lu=Math.hypot(ux,uz);ux/=Lu;uz/=Lu;let vx=-uz,vz=ux;
+  {const cx=P.reduce((s,p)=>s+p[0],0)/n,cz=P.reduce((s,p)=>s+p[1],0)/n;if((cx-p32[0])*vx+(cz-p32[1])*vz<0){vx=-vx;vz=-vz;}}
+  // one shop unit along each street, as the city lays them out (units of 6-10 m from each run's start)
+  const sid=(b.seed>>>0)%97,Uw=6+sid%5;
+  let wx=p29[0]-p30[0],wz=p29[1]-p30[1];const Lw=Math.hypot(wx,wz);wx/=Lw;wz/=Lw;
+  const kW=Math.max(1,Math.floor((Lw-3)/Uw)),dW=Lw-kW*Uw,dS=Math.min(Uw,Lu-3);
+  const S=[p32[0]+ux*dS,p32[1]+uz*dS],Wp=[p30[0]+wx*dW,p30[1]+wz*dW];
+  const loc=p=>[(p[0]-p32[0])*ux+(p[1]-p32[1])*uz,(p[0]-p32[0])*vx+(p[1]-p32[1])*vz];
+  const u30=loc(p30)[0],O=[p32[0]+ux*u30,p32[1]+uz*u30];
+  const lo=p=>{const q=[(p[0]-O[0])*ux+(p[1]-O[1])*uz,(p[0]-O[0])*vx+(p[1]-O[1])*vz];return [+q[0].toFixed(3),+q[1].toFixed(3)];};
+  const lS=lo(S),lW=lo(Wp),lI=[lS[0],lW[1]],I=[O[0]+ux*lI[0]+vx*lI[1],O[1]+uz*lI[0]+vz*lI[1]];
+  const N=[Wp,p30,p31,p32,S,I].map(p=>[p[0],p[1]]);
+  b.notch={P:N,G:4.6};
+  // the building's footprint for collisions: round the notch
+  const ring=[Wp,I,S];for(let i=0,k=k0;i<n-3;i++,k=(k+1)%n)ring.push(P[k]);b.notchP=ring.map(p=>[p[0],p[1]]);
+  window.CLOTH_SHOP={bi,O:{x:O[0],z:O[1]},ux,uz,vx,vz,N,L:{W:lW,c30:lo(p30),c31:lo(p31),c32:lo(p32),S:lS,I:lI},Uw,name:'Pelican Threads'};
+}catch(e){console.warn('cloth shop',e);}};})();
 </script>
 <script>
 
@@ -12431,6 +12459,10 @@ function buildNPC(R){
   if(R.hat==='campaign'){const hm=npcMat(R.hatC||0x6a5a3e,0.85);const br=new THREE.Mesh(new THREE.CylinderGeometry(0.19,0.19,0.008,28),hm);add(br,head,hc[0]-0.004,hc[1]+0.06,0);
     const cr=npcLathe([[0.095,0],[0.09,0.05],[0.06,0.1],[0,0.11]],hm,1.05,4);cr.rotation.y=Math.PI/4;add(cr,head,hc[0]-0.004,hc[1]+0.062,0);
     add(npcLathe([[0.094,0],[0.094,0.012]],npcMat(0x3a2a18,0.6),1,24),head,hc[0]-0.004,hc[1]+0.064,0);}
+  if(R.hat==='fedora'){const hm=npcMat(R.hatC||0x1c1c1e,0.8);const cr=npcLathe([[HR[0]*1.06,0],[HR[0]*1.02,0.05],[HR[0]*0.92,0.1],[HR[0]*0.55,0.118],[0,0.105]],hm,1.08,24);add(cr,head,hc[0]-0.006,hc[1]+0.05,0);
+    const br=new THREE.Mesh(new THREE.CylinderGeometry(1,1,0.007,28),hm);br.scale.set(HR[0]*1.75,1,HR[2]*1.65);add(br,head,hc[0]-0.004,hc[1]+0.052,0);
+    add(npcLathe([[HR[0]*1.075,0],[HR[0]*1.07,0.022]],npcMat(0x1a1410,0.6),1.08,24),head,hc[0]-0.006,hc[1]+0.056,0);}
+  if(R.hat==='bucket'){const hm=npcMat(R.hatC||0xb8a47e,0.9);add(npcLathe([[HR[0]*1.75,-0.03],[HR[0]*1.5,-0.006],[HR[0]*1.12,0.012],[HR[0]*1.08,0.07],[HR[0]*0.95,0.1],[0,0.108]],hm,1.04,24),head,hc[0]-0.006,hc[1]+0.03,0);}
   if(R.glasses){const fm=npcMat(0x111111,0.4,0.4);[-1,1].forEach(s=>{const r=new THREE.Mesh(new THREE.TorusGeometry(0.015,0.002,6,16),fm);r.rotation.y=Math.PI/2;
       add(r,head,onFace(hc[1]+0.018,s*0.032)+0.008,hc[1]+0.018,s*0.032);});add(npcBox(0.003,0.003,0.016,fm),head,onFace(hc[1]+0.02,0)+0.01,hc[1]+0.02,0);}
   // ---- arms ----
@@ -14345,7 +14377,8 @@ function pSpec(R) {
   if (R._spec) return R._spec;
   const seed = R.seed != null ? R.seed : pHash((R.name || 'x') + '|' + (R.index || 0) + (R.police ? 'p' : '')), r = pRng(seed), n = () => pNorm(r);
   const fem = R.sex === 'f', age = R.age != null ? R.age : (/Retiree|Grandmother/.test(R.name || '') ? 72 : /Teen|Student/.test(R.name || '') ? 19 : /Detective|Sergeant/.test(R.name || '') ? 48 : 34 + Math.round(n() * 8));
-  const S = { key: (R.police ? 'p' : 'n') + seed.toString(36) + '|' + (R.name || ''), seed, sex: fem ? 'f' : 'm', fem, age, ageK: pCl((age - 32) / 45, 0, 1) };
+  const S = { key: (R.police ? 'p' : 'n') + seed.toString(36) + '|' + (R.name || '') + (R.ofk ? '|' + R.ofk : ''),   // (ofk: clothes bought at the store)
+    seed, sex: fem ? 'f' : 'm', fem, age, ageK: pCl((age - 32) / 45, 0, 1) };
   // build
   const b = R.build || 'avg';
   S.W = b === 'slim' ? 0.93 : b === 'heavy' ? 1.12 : b === 'broad' ? 1.06 : 1.0;
@@ -16268,6 +16301,7 @@ function signQuad(b, x, y, z, nx, nz, w, h, uv) {
    keeps its street furniture, trees and plants out of them */
 function cityExcl(x, z) {
   const S = window.BPD_STATION; if (S && S.poly) { const P = (WD.lots || []).find(l => l.bpd); if (P && (inRingC(x, z, P.o) || polyEdgeD(x, z, P.o) < 3)) return true; }
+  { const C = window.CLOTH_SHOP; if (C && C.N && (inRingC(x, z, C.N) || polyEdgeD(x, z, C.N) < 2.2)) return true; }   // the clothing store's corner, kept clear
   for (const T of [window.GUN_SHOP, window.TOOL_SHOP]) { if (!T || !T.A) continue; const dx = x - T.A.x, dz = z - T.A.z, u = dx * T.ux + dz * T.uz, v = dx * T.vx + dz * T.vz;
     if (u > -5 && u < T.L + 5 && v > -16 && v < T.D + 1) return true; }
   return false;
@@ -16666,6 +16700,14 @@ function roundPoly(P, rad, minLen) {
 /* the edges of a ring with their frames: along u, outward n (the ring is counter-clockwise) */
 function ringEdges(P) { const E = []; for (let i = 0; i < P.length; i++) { const a = P[i], c = P[(i + 1) % P.length], L = Math.hypot(c[0] - a[0], c[1] - a[1]); if (L < 0.01) continue;
   const ux = (c[0] - a[0]) / L, uz = (c[1] - a[1]) / L; E.push({ i, a, c, L, ux, uz, nx: uz, nz: -ux, mx: (a[0] + c[0]) / 2, mz: (a[1] + c[1]) / 2, yaw: Math.atan2(-uz, ux) }); } return E; }
+/* a notch cut from a building's ground floor (a shop with its own interior, built by the game): the part of the segment
+   p -> q that lies in the convex ring N (on its edge counts), as distances along the segment, or null */
+function notchIv(N, p, q) { if (!N) return null; let ar = 0; for (let i = 0; i < N.length; i++) { const a = N[i], c = N[(i + 1) % N.length]; ar += a[0] * c[1] - c[0] * a[1]; } const o = ar > 0 ? 1 : -1;
+  const L = Math.hypot(q[0] - p[0], q[1] - p[1]); if (L < 1e-6) return null; let t0 = 0, t1 = 1;
+  for (let i = 0; i < N.length; i++) { const a = N[i], c = N[(i + 1) % N.length], ex = c[0] - a[0], ez = c[1] - a[1], el = Math.hypot(ex, ez); if (el < 1e-6) continue;
+    const f = X => o * (ex * (X[1] - a[1]) - ez * (X[0] - a[0])) / el + 0.08, f0 = f(p), f1 = f(q);
+    if (f0 < 0 && f1 < 0) return null; if (f0 < 0) t0 = Math.max(t0, f0 / (f0 - f1)); else if (f1 < 0) t1 = Math.min(t1, f0 / (f0 - f1)); }
+  return t1 - t0 > 0.02 / L ? [t0 * L, t1 * L] : null; }
 /* which ground-floor edges face a street (a sidewalk or carriageway within ~12 m in front) */
 function cityFrontage() {
   WD.buildings.forEach(b => { const P = ccwPoly(b.t[0].poly), E = ringEdges(P), F = [];
@@ -16717,7 +16759,7 @@ function cityBuilding(b, B, RB, DB, fac) {
   b._wm = wm; b._a = a;   // the wall's material, for bullet impacts
   const trimHex = a === 'deco' ? 0xf4f2ec : r() < 0.5 ? 0xe9e4d8 : shadeHexN(wallHex, 0.86);
   const wc = col(wallHex), trim = col(trimHex);
-  const special = b.bpd || b.gunshopRear || b.toolRear;
+  const special = b.bpd || b.gunshopRear || b.toolRear;   // (a notch, b.notch, keeps the building's lobby: only that corner is cut)
   const front = FR.F, anyFront = front.some(f => f.hit), lobby = !special && anyFront && (a === 'shop' || a === 'glass' || a === 'office' || a === 'condo' || (a === 'mid' && r() < 0.6) || (a === 'deco' && r() < 0.75));
   const G = lobby ? 4.6 : 0;
   const ph = { glass: 1.4, office: 1.2, condo: 1.15, mid: 1.0, shop: 1.0, deco: 0.9, ind: 0.6, store: 0.6, house: 0, barn: 0 }[a];
@@ -16729,6 +16771,7 @@ function cityBuilding(b, B, RB, DB, fac) {
     const top = ti === b.t.length - 1, P0 = ccwPoly(t.poly), y0 = t.y0 + (ti === 0 ? -0.5 : 0), y1 = t.y1, H = y1 - y0;
     const RP = round && H > 6 ? roundPoly(P0, a === 'deco' ? 3.2 : 5, a === 'deco' ? 6 : 9) : { pts: P0, src: P0.map((_, i) => i) };
     const W = RP.pts, nW = W.length, [cx, cz] = polyCen(P0), bk = B.get(fac, cx, cz);
+    if (ti === 0 && b.notch) b.notch.W = W.map(p => [p[0], p[1]]);   // the wall line as drawn (rounded corners and all), for the shop's glass
     const wTop = y1 + (top && !(a === 'house' && (houseHip || b.roof === 'gable')) ? ph : 0);
     // ---- walls
     let run = 0, prevArc = false;
@@ -16742,8 +16785,14 @@ function cityBuilding(b, B, RB, DB, fac) {
       if (isArc && !prevArc) { /* continue the run from the edge before */ }
       prevArc = isArc;
       const z = sfE || houseFront ? 3 : G > 0 ? 2 : 1, ex = [st + 16 * wm, sid + 97 * topL, z];
+      const nv = ti === 0 && b.notch ? notchIv(b.notch.P, p, q) : null;
+      if (nv) {   // the notch: this stretch of wall starts at the top of the ground floor
+        const P_ = s_ => [p[0] + (q[0] - p[0]) * s_ / L, p[1] + (q[1] - p[1]) * s_ / L], yN = baseY + b.notch.G;
+        for (const [sa, sb, ya] of [[0, nv[0], y0], [nv[0], nv[1], yN], [nv[1], L, y0]]) { if (sb - sa < 0.005) continue; const a_ = P_(sa), c_ = P_(sb);
+          quad(bk, [a_[0], ya, a_[1]], [a_[0], wTop, a_[1]], [c_[0], wTop, c_[1]], [c_[0], ya, c_[1]], [run + sa, ya - baseY], [run + sa, wTop - baseY], [run + sb, wTop - baseY], [run + sb, ya - baseY], wc, ex); }
+      } else {
       const A0 = [p[0], y0, p[1]], B0 = [q[0], y0, q[1]], B1 = [q[0], wTop, q[1]], A1 = [p[0], wTop, p[1]];
-      quad(bk, A0, A1, B1, B0, [run, y0 - baseY], [run, wTop - baseY], [run + L, wTop - baseY], [run + L, y0 - baseY], wc, ex);
+      quad(bk, A0, A1, B1, B0, [run, y0 - baseY], [run, wTop - baseY], [run + L, wTop - baseY], [run + L, y0 - baseY], wc, ex); }
       run += L;
     }
     // ---- roof (flat) and the inside of the parapet with its coping
@@ -16801,6 +16850,7 @@ function bGlass(c) {
 }
 function lobbyCanopy(c) { const e = c.E.find(q => q.main && q.front) || c.E.find(q => q.front); if (!e || e.L < 8) return;
   const w = Math.min(e.L * 0.45, 16), s = e.L / 2, p = EP(e, s, 1.9), y = c.baseY + 4.9;
+  { const nv = c.b.notch ? notchIv(c.b.notch.P, e.a, e.c) : null; if (nv && s - w / 2 < nv[1] && s + w / 2 > nv[0]) return; }
   cbox(c.RB.get(CMAT.metal, c.cx, c.cz), p[0], y, p[1], e.yaw, w, 0.35, 3.8, col(0xd4d6d8));
   cbox(c.DB.get(CMAT.metal, c.cx, c.cz), p[0], y - 0.2, p[1], e.yaw, w - 0.3, 0.06, 3.5, col(0xb4b8bc)); }
 /* the crown of a tower: a louvred screen round the plant, an open frame, or a spire */
@@ -16921,10 +16971,12 @@ function bStorefronts(c) {
   const { E, RB, DB, G, baseY, cx, cz, sid, a, trim, wc } = c, Uw = 6 + (sid % 5), tower = a === 'glass' || a === 'office' || a === 'condo';
   const pil = col(a === 'deco' ? 0xf4f2ec : shadeHexN(c.wallHex, 0.93));
   E.forEach(e => { if (!e.front || e.arc || e.L < 4) return;
-    const n = Math.ceil(e.L / Uw);
+    const n = Math.ceil(e.L / Uw), nv = c.b.notch ? notchIv(c.b.notch.P, e.a, e.c) : null;
     for (let un = 0; un < n; un++) {
       const s0 = un * Uw, s1 = Math.min(e.L, s0 + Uw), sm = (s0 + s1) / 2, w = s1 - s0; if (w < 3) continue;
       let typ = (sid * 7 + un * 13) % 6; if (tower && un % 3 === 0) typ = 3;
+      // a unit in the notch is the game's own shop: only the pier on its edge stays
+      if (nv && s0 < nv[1] - 0.05 && s1 > nv[0] + 0.05) { if (un > 0 && (s0 <= nv[0] + 0.05 || s0 >= nv[1] - 0.05)) { const p = EP(e, s0, 0.08); cbox(RB.get(CMAT.paint, cx, cz), p[0], baseY + G / 2 - 0.25, p[1], e.yaw, 0.8, G + 0.5, 0.16, pil, 8); } continue; }
       if (un > 0) { const p = EP(e, s0, 0.08); cbox(RB.get(CMAT.paint, cx, cz), p[0], baseY + G / 2 - 0.25, p[1], e.yaw, 0.8, G + 0.5, 0.16, pil, 8); }
       // fascia sign
       if (typ !== 4) { const list = SIGN_BY[typ], si = list[(sid + un * 5) % list.length], sw = Math.min(w - 1.3, 5.2), y = baseY + G - 0.5;
@@ -19522,7 +19574,7 @@ function buildGround(){
   // road centre lines, every 2 m, with the half width: the height of any street or deck surface
   TR.map().roads.forEach((r,ri)=>{const hw=r.width/2;r.pts.forEach((p,i)=>{gridAdd(RPTS,p[0]-hw,p[1]-hw,p[0]+hw,p[1]+hw,{x:p[0],z:p[1],y:p[2],hw,r,ri,i});});});
   // buildings (solid for people and cars), posts, trunks
-  WD.buildings.forEach((b,bi)=>{const P=b.t[0].poly,bb=bbox(P);gridAdd(BLDG,bb[0],bb[1],bb[2],bb[3],{P,bb,bi});
+  WD.buildings.forEach((b,bi)=>{const P=b.notchP||b.t[0].poly,bb=bbox(P);gridAdd(BLDG,bb[0],bb[1],bb[2],bb[3],{P,bb,bi});
     for(let i=0;i<P.length;i++){const a=P[i],c=P[(i+1)%P.length];gridAdd(WALLS,Math.min(a[0],c[0]),Math.min(a[1],c[1]),Math.max(a[0],c[0]),Math.max(a[1],c[1]),{ax:a[0],az:a[1],bx:c[0],bz:c[1],y0:-50,y1:500});}});
   (WD.lights||[]).forEach(l=>gridAdd(POSTS,l[0],l[1],l[0],l[1],{x:l[0],z:l[1],r:0.16,y:l[2]||0}));
   (WD.signals||[]).forEach(s=>gridAdd(POSTS,s.x,s.z,s.x,s.z,{x:s.x,z:s.z,r:0.2,y:s.y||0}));
@@ -19682,7 +19734,7 @@ async function afterWorld(){
   TR.setup({scene,camera,collide:carCollide,groundY:carY,city:cityAt,driver:dressDrivers,body:bodyTerrain});
   const st=TR.buildMap(WD,{noCiv:window.BPD_STATION?[window.BPD_STATION.road]:[]});console.log('traffic network',st);
   buildGround();
-  try{shopBuild();}catch(e){console.warn('gun shop',e);}try{toolBuild();}catch(e){console.warn('tool shop',e);}try{fxInit();}catch(e){console.warn('gun fx',e);}
+  try{shopBuild();}catch(e){console.warn('gun shop',e);}try{toolBuild();}catch(e){console.warn('tool shop',e);}try{clothBuild();}catch(e){console.warn('cloth shop',e);}try{fxInit();}catch(e){console.warn('gun fx',e);}
   base+=LW.net/100;
   const keys=TR.models;
   for(let i=0;i<keys.length;i++){loadSet('Building cars and seating their drivers ('+(i+1)+' of '+keys.length+')',base+LW.cars/100*(i/keys.length));await frame16();
@@ -19830,9 +19882,9 @@ const PED={x:0,z:0,y:0,psi:0,u:0,v:0,halfLen:0.35,halfWid:0.35,m:80,ped:true};  
 function startGame(){makeSpots();const sp=currentSpot();if(!sp)return;const P0=PEOPLE[pickI];if(!P0)return;
   if(PV&&PV.cur){PV.holder.remove(PV.cur);PV.cur=null;}
   if(ME.it&&ME.it.node)scene.remove(ME.it.node);
-  const g=buildNPC(P0.R);const node=new THREE.Group();node.add(g);g.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true;}});scene.add(node);
+  const R0_=clOutfitR(P0),g=buildNPC(R0_);const node=new THREE.Group();node.add(g);g.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true;}});scene.add(node);
   const gy=groundAt(sp.x,sp.z,50).y;
-  ME.it={R:P0.R,name:P0.name,node,g,pl:{x:sp.x,z:sp.z,psi:sp.psi,y:gy,vy:0}};ME.yaw=sp.psi;ME.pitch=0.3;ME.cam=null;ME.climb=null;ME.t=0;
+  ME.it={R:R0_,name:P0.name,node,g,pl:{x:sp.x,z:sp.z,psi:sp.psi,y:gy,vy:0}};ME.yaw=sp.psi;ME.pitch=0.3;ME.cam=null;ME.climb=null;ME.t=0;
   npcState(g).v=0;
   Object.assign(PED,{x:sp.x,z:sp.z,y:gy,psi:sp.psi,u:0,v:0});
   uiInit();armPlayer();gpsUI();
@@ -21940,7 +21992,7 @@ function shopBuild(){const S=window.GUN_SHOP;if(!S||SHOP.ok)return;SHOP.ok=true;
 // inside the sales floor (local test), with a margin
 function inShop(x,z,m){if(!SHOP.ok)return false;const q=shopL(x,z);m=m||0;return q.u>SHOP.uA+m&&q.u<SHOP.uB-m&&q.v>m&&q.v<SHOP.Dr-m;}
 // the camera mustn't leave the room through a wall or the ceiling while you're inside, nor enter the floors above from outside
-function shopCam(px,pz,cx,cy,cz){{const t=toolCam(px,pz,cx,cy,cz);if(t)return t;}if(!SHOP.ok)return null;const pin=inShop(px,pz,-0.05),cin=inShop(cx,cz,0.05);
+function shopCam(px,pz,cx,cy,cz){{const t=toolCam(px,pz,cx,cy,cz);if(t)return t;}{const t=clothCam(px,pz,cx,cy,cz);if(t)return t;}if(!SHOP.ok)return null;const pin=inShop(px,pz,-0.05),cin=inShop(cx,cz,0.05);
   if(pin){const a=shopL(px,pz),b=shopL(cx,cz);let t=1;const m=0.25;
     const lim=(p,q,lo,hi)=>{if(q<lo+m&&q<p)t=Math.min(t,(p-(lo+m))/Math.max(1e-6,p-q));if(q>hi-m&&q>p)t=Math.min(t,((hi-m)-p)/Math.max(1e-6,q-p));};
     lim(a.u,b.u,SHOP.uA,SHOP.uB);lim(a.v,b.v,0,SHOP.Dr);return {t:clamp(t,0,1),yMax:SHOP.y+SHOP.CH-0.25};}
@@ -22011,7 +22063,7 @@ function cowerPose(k){const p=PZ();const e=ezs(k);p.hp=[1.5*e,1.5*e];p.kn=[-2.2*
 /* ---- the shop menu ---- */
 const UI={open:null,pend:null,msg:''};
 function shopOpen(){if(!SHOP.clerk||SHOP.clerk.dead){toast('The shop is closed');return;}UI.open='shop';UI.pend=null;UI.msg='';if(document.pointerLockElement)document.exitPointerLock();g$('gshop').hidden=false;shopRender();ME.lockWas=false;}
-function uiClose(){if(UI.open==='shop')g$('gshop').hidden=true;if(UI.open==='atm')g$('gatm').hidden=true;if(UI.open==='tools'&&g$('gtools'))g$('gtools').hidden=true;UI.open=null;g$('gclick').hidden=!!document.pointerLockElement||MODE!=='play';}
+function uiClose(){if(UI.open==='shop')g$('gshop').hidden=true;if(UI.open==='atm')g$('gatm').hidden=true;if(UI.open==='tools'&&g$('gtools'))g$('gtools').hidden=true;if(UI.open==='cloth')clothClose();UI.open=null;g$('gclick').hidden=!!document.pointerLockElement||MODE!=='play';}
 function ownedName(slot){const id=SAVE[slot];return id?WPN[id].name:null;}
 function shopRender(){const el=g$('gshop');let h='<div class="gpanel" role="dialog" aria-label="Bayshore Guns"><div class="eyebrow">Dolphin Road · Firearms & ammunition</div><h3>Bayshore Guns</h3>'+
   '<div class="wal">Cash<b>'+fmt$(SAVE.cash)+'</b>Bank<b>'+fmt$(SAVE.bank)+'</b></div>';
@@ -22093,10 +22145,10 @@ function sndBeep(n){if(!sndOK())return;const t=DAC.currentTime;for(let i=0;i<n;i
 function sndCash(dep){if(!sndOK())return;const t=DAC.currentTime;sndBeep(1);for(let i=0;i<26;i++)burst(t+0.25+i*0.035,0.025,2600+Math.random()*800,2,0.07,'bandpass');burst(t+0.2,1.1,500,0.7,0.05,'lowpass');if(!dep)thump(t+1.3,180,120,0.08,0.15);}
 
 /* ---- what E does where you stand, for the hint and the key ---- */
-function interactHere(){{const T=toolInteract();if(T)return T;}if(!ME.it||ME.car||ME.rag||ME.dead||!SHOP.ok)return null;const P=ME.it.pl;
+function interactHere(){{const T=toolInteract();if(T)return T;}{const T=clothInteract();if(T)return T;}if(!ME.it||ME.car||ME.rag||ME.dead||!SHOP.ok)return null;const P=ME.it.pl;
   if(SHOP.clerk&&!SHOP.clerk.dead&&inShop(P.x,P.z)){const q=shopL(P.x,P.z);if(q.v>SHOP.cz0-1.7&&q.v<SHOP.cz0+0.1&&Math.abs(q.u-SHOP.u0)<SHOP.uB-SHOP.u0-1.0)return {kind:'shop',text:'E talk to the clerk'};}
   const a=atmNear();if(a)return {kind:'atm',a,text:'E use the ATM'};return null;}
-function interact(){const I=interactHere();if(!I)return false;if(I.kind==='tools'){toolsOpen();return true;}if(I.kind==='rob'){robStart(I.a);return true;}if(I.kind==='atmbroken'){toast('Out of service');return true;}if(I.kind==='shop')shopOpen();else atmOpen(I.a);return true;}
+function interact(){const I=interactHere();if(!I)return false;if(I.kind==='tools'){toolsOpen();return true;}if(I.kind==='cloth'){clothOpen();return true;}if(I.kind==='rob'){robStart(I.a);return true;}if(I.kind==='atmbroken'){toast('Out of service');return true;}if(I.kind==='shop')shopOpen();else atmOpen(I.a);return true;}
 function shopStep(dt){if(!SHOP.ok)return;doorStep(dt);clerkStep(dt);}
 
 /* ---- blips: the gun shop (always shown, at the edge when it's off the map) and the ATMs ---- */
@@ -22107,7 +22159,7 @@ function shopBlips(x,toScreen,W,H){if(!SHOP.ok)return;const R=W/2-14;
   x.save();x.translate(q[0],q[1]);x.fillStyle='#c8232a';x.strokeStyle='#fff';x.lineWidth=2;x.beginPath();x.arc(0,0,10,0,TAU);x.fill();x.stroke();gunIcon(x,1);x.restore();}
 // a small pistol silhouette, centred
 function gunIcon(x,s){x.save();x.scale(s,s);x.fillStyle='#fff';x.beginPath();x.moveTo(-6,-3.5);x.lineTo(6.5,-3.5);x.lineTo(6.5,-0.5);x.lineTo(-0.5,-0.5);x.lineTo(-1,1);x.lineTo(-2.5,1);x.lineTo(-2.2,5);x.lineTo(-5.6,5);x.lineTo(-4.4,-0.5);x.lineTo(-6,-0.5);x.closePath();x.fill();x.restore();}
-function spawnMapBlips(x,P){try{toolMapBlip(x,P);}catch(e){}if(!SHOP.ok)return;for(const a of SHOP.atms){const q=P(a.x,a.z);x.beginPath();x.arc(q[0],q[1],6,0,TAU);x.fillStyle='#1f8a4c';x.fill();x.lineWidth=1.5;x.strokeStyle='#fff';x.stroke();}
+function spawnMapBlips(x,P){try{toolMapBlip(x,P);}catch(e){}try{clothMapBlip(x,P);}catch(e){}if(!SHOP.ok)return;for(const a of SHOP.atms){const q=P(a.x,a.z);x.beginPath();x.arc(q[0],q[1],6,0,TAU);x.fillStyle='#1f8a4c';x.fill();x.lineWidth=1.5;x.strokeStyle='#fff';x.stroke();}
   const c=shopW(SHOP.u0,0,4),q=P(c.x,c.z);x.save();x.translate(q[0],q[1]);x.beginPath();x.arc(0,0,8,0,TAU);x.fillStyle='#c8232a';x.fill();x.lineWidth=1.5;x.strokeStyle='#fff';x.stroke();gunIcon(x,0.8);x.restore();
   x.font='600 12px "Barlow Condensed",sans-serif';x.fillStyle='#ece8df';x.strokeStyle='rgba(0,0,0,.7)';x.lineWidth=3;x.strokeText('Bayshore Guns',q[0]+11,q[1]+4);x.fillText('Bayshore Guns',q[0]+11,q[1]+4);}
 
@@ -22364,6 +22416,7 @@ function staticAt(x,y,z){// what's solid at this point, or null
   const b=insideBuilding(x,z);if(b&&y<bHeight(b)+0.02)return {kind:'building',b};
   const g=groundAt(x,z,y+0.4);if(g.kind==='water'&&y<WATER_Y)return {kind:'water'};if(y<g.y)return {kind:'ground',g:g.kind};
   for(const p of gridAt(POSTS,x,z)){const dx=x-p.x,dz=z-p.z;if(dx*dx+dz*dz>p.r*p.r)continue;const base=p.y!=null?p.y:g.y,top=base+(p.h!=null?p.h:p.y==null?5.5:p.r<0.1?2.6:7.5);if(y>base-0.2&&y<top)return {kind:p.tree||p.y==null?'tree':'post',p};}
+  if(CSHOP.ok&&y>CSHOP.y+CSHOP.CH&&inCloth(x,z,-0.1))return {kind:'building',ceil:true};
   if(SHOP.ok&&inShop(x,z,-0.1)){if(y>SHOP.y+SHOP.CH)return {kind:'building',ceil:true};const q=shopL(x,z),ly=y-SHOP.y;for(const B of SHOP.boxes)if(q.u>B.u0&&q.u<B.u1&&q.v>B.v0&&q.v<B.v1&&ly>B.y0&&ly<B.y1)return {kind:B.kind==='metal'?'metalbox':'wood',B};}
   return null;}
 function traceStatic(O,D,far){let t=0.05,prevT=0,hit=null;
@@ -23409,6 +23462,386 @@ function atmAlarmStep(dt){for(let i=ATM_ALARMS.length-1;i>=0;i--){const A=ATM_AL
 /* ---------------------------------------------------------------------------
    The shop
 --------------------------------------------------------------------------- */
+/* ---------------------------------------------------------------------------
+   Pelican Threads: the clothing store in the corner of the condo block at Pelican Road and Flagler Road. The
+   building keeps its tower; its ground-floor corner (one shop unit each way and the corner between) is cut away
+   (b.notch, see the city's buildings) and built here with a real interior: two glass fronts and a door, a wood floor,
+   round racks and a T-stand of shirts, a wall of trousers, a shoe wall, a hat wall, a table of folded tees, window
+   mannequins, two fitting rooms, and the cash wrap with its register and a clerk behind it.
+   Buying: at the counter, shirts, trousers, hats and shoes, each in a few colours. Picking one puts it on you to see
+   (you turn to face the camera); paying keeps it, walking away without paying puts your own clothes back. What you've
+   bought is yours to put on again for nothing. Your clothes are saved per character and others online see them.
+   Performance: everything that never moves is merged into a handful of meshes; the clothes on the racks, the folded
+   stacks, the shoes and the hats are instanced (one draw each); no lights of its own (the panels glow).
+--------------------------------------------------------------------------- */
+const CSHOP={ok:false,doors:null,clerk:null,merged:false};
+const CL={tab:'top',sel:null,base:null,msg:''};
+function clW(u,y,v){const S=window.CLOTH_SHOP;return new THREE.Vector3(S.O.x+S.ux*u+S.vx*v,(CSHOP.y||0)+y,S.O.z+S.uz*u+S.vz*v);}
+function clL(x,z){const S=window.CLOTH_SHOP,dx=x-S.O.x,dz=z-S.O.z;return {u:dx*S.ux+dz*S.uz,v:dx*S.vx+dz*S.vz};}
+// how far a local point is inside the room's ring (negative: outside); the back and side walls stand 0.3 m in from the ring
+function clDepth(u,v){const N=CSHOP.NL,M=CSHOP.NM;let d=1e9;for(let i=0;i<N.length;i++){const a=N[i],c=N[(i+1)%N.length],ex=c[0]-a[0],ev=c[1]-a[1],el=Math.hypot(ex,ev);
+  const s=(ex*(v-a[1])-ev*(u-a[0]))/el*CSHOP.NO-M[i];if(s<d)d=s;}return d;}
+function inCloth(x,z,m){if(!CSHOP.ok)return false;const q=clL(x,z);return clDepth(q.u,q.v)>(m||0);}
+function clothCam(px,pz,cx,cy,cz){if(!CSHOP.ok)return null;const pin=inCloth(px,pz,-0.05),cin=inCloth(cx,cz,0.05);
+  if(pin){const a=clL(px,pz),b=clL(cx,cz);let t=1;const m=0.25,da=clDepth(a.u,a.v),db=clDepth(b.u,b.v);
+    if(db<m&&da>db){// walk back along the line to where it is m inside (the depth is piecewise linear: bisect)
+      let lo=0,hi=1;for(let k=0;k<14;k++){const mid=(lo+hi)/2;if(clDepth(a.u+(b.u-a.u)*mid,a.v+(b.v-a.v)*mid)>=m)lo=mid;else hi=mid;}t=lo;}
+    return {t:clamp(t,0,1),yMax:CSHOP.y+CSHOP.CH-0.25};}
+  if(cin&&cy>CSHOP.y+CSHOP.CH-0.2)return {block:true};
+  return null;}
+/* a geometry from pieces (geometry, matrix): position and normal, for the instanced goods */
+function clGeo(parts){const pos=[],nor=[];for(const [g0,m] of parts){const g=(g0.index?g0.toNonIndexed():g0.clone());g.applyMatrix4(m);
+    pos.push(...g.attributes.position.array);nor.push(...g.attributes.normal.array);g.dispose();g0.dispose();}
+  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('normal',new THREE.Float32BufferAttribute(nor,3));g.computeBoundingSphere();return g;}
+const clM4=(x,y,z,rx,ry,rz,sx,sy,sz)=>new THREE.Matrix4().compose(new THREE.Vector3(x,y,z),new THREE.Quaternion().setFromEuler(new THREE.Euler(rx||0,ry||0,rz||0)),new THREE.Vector3(sx||1,sy||1,sz||1));
+function clothBuild(){const S=window.CLOTH_SHOP;if(!S||CSHOP.ok)return;
+  const b=WD.buildings[S.bi];if(!b||!b.notch)return;CSHOP.ok=true;
+  const nW=S.L.W,n30=S.L.c30,n31=S.L.c31,n32=S.L.c32,nS=S.L.S,nI=S.L.I;
+  const uB=nS[0]-0.3,Dr=nW[1]-0.3,CH=3.9,G4=b.notch.G;
+  // the floor: the sidewalk just outside the corner
+  {let y=-1e9;for(const [u,v] of [[n31[0]-1.6,n31[1]-1.6],[(n32[0]+nS[0])/2,-1.2],[-1.2,(n30[1]+nW[1])/2],[(n32[0]+nS[0])/2,6],[6,9]]){const w=clW(u,0,v);y=Math.max(y,groundAt(w.x,w.z,40).y);}CSHOP.y=y+0.02;}
+  const NL=[nW,n30,n31,n32,nS,nI];let ar=0;for(let i=0;i<NL.length;i++){const a=NL[i],c=NL[(i+1)%NL.length];ar+=a[0]*c[1]-c[0]*a[1];}
+  Object.assign(CSHOP,{uB,Dr,CH,NL,NM:[0.06,0.06,0.06,0.06,0.3,0.3],NO:ar>0?1:-1});
+  const G=new THREE.Group(),th=Math.atan2(-S.uz,S.ux);G.position.copy(clW(0,0,0));G.rotation.y=th;scene.add(G);CSHOP.G=G;
+  const ST=new THREE.Group();G.add(ST);
+  const box=(w,h,d,m,x,y,z,par,ry)=>{const o=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),m);o.position.set(x,y,z);if(ry)o.rotation.y=ry;o.receiveShadow=true;(par||ST).add(o);return o;};
+  const plane=(w,h,m,x,y,z,ry,rx,par)=>{const o=new THREE.Mesh(new THREE.PlaneGeometry(w,h),m);o.position.set(x,y,z);o.rotation.set(rx||0,ry||0,0);o.receiveShadow=true;(par||ST).add(o);return o;};
+  const cyl=(r0,r1,h,m,x,y,z,seg,par)=>{const o=new THREE.Mesh(new THREE.CylinderGeometry(r0,r1,h,seg||16),m);o.position.set(x,y,z);(par||ST).add(o);return o;};
+  // local <-> the shop group's frame: group x = u, group z = v
+  /* ---- the storefront: along the building's own ground-floor line inside the notch ---- */
+  const toL=p=>{const q=clL(p[0],p[1]);return [q.u,q.v];};
+  let segs=[];{const Wr=b.notch.W||b.t[0].poly;for(let i=0;i<Wr.length;i++){const p=Wr[i],q=Wr[(i+1)%Wr.length],iv=notchIv(b.notch.P,p,q);if(!iv)continue;
+      const L=Math.hypot(q[0]-p[0],q[1]-p[1]),A=[p[0]+(q[0]-p[0])*iv[0]/L,p[1]+(q[1]-p[1])*iv[0]/L],B=[p[0]+(q[0]-p[0])*iv[1]/L,p[1]+(q[1]-p[1])*iv[1]/L];segs.push({a:toL(A),b:toL(B)});}}
+  const ctr=[(n32[0]+nS[0])/2+1,(nW[1]+n30[1])/2];
+  segs=segs.filter(s=>Math.hypot(s.b[0]-s.a[0],s.b[1]-s.a[1])>0.02).map(s=>{const L=Math.hypot(s.b[0]-s.a[0],s.b[1]-s.a[1]),tu=(s.b[0]-s.a[0])/L,tv=(s.b[1]-s.a[1])/L;
+    let nu=tv,nv=-tu;const mu=(s.a[0]+s.b[0])/2,mv=(s.a[1]+s.b[1])/2;if(nu*(mu-ctr[0])+nv*(mv-ctr[1])<0){nu=-nu;nv=-nv;}
+    return Object.assign(s,{L,tu,tv,nu,nv,mu,mv,ry:Math.atan2(-tv,tu)});});
+  // the door: on the straight run nearest the corner, as near the corner as it fits
+  const DW=1.8;let dS=null;{let best=1e9;for(const s of segs){if(s.L<DW+0.7)continue;const da=Math.hypot(s.a[0]-n31[0],s.a[1]-n31[1]),db=Math.hypot(s.b[0]-n31[0],s.b[1]-n31[1]),dm=Math.min(da,db);
+      if(dm<best){best=dm;const along=s.L<DW+2.2?s.L/2:(da<db?DW/2+0.5:s.L-DW/2-0.5);dS={s,at:along};}}}
+  if(!dS){dS={s:segs.reduce((p,q)=>q.L>p.L?q:p),at:0};dS.at=dS.s.L/2;}
+  const ds=dS.s,dAt=dS.at,du=ds.a[0]+ds.tu*dAt,dv=ds.a[1]+ds.tv*dAt;Object.assign(CSHOP,{segs,door:{u:du,v:dv,s:ds,at:dAt,DW}});
+  const fr=new THREE.MeshStandardMaterial({color:0x1d2126,roughness:0.4,metalness:0.7});
+  const glass=new THREE.MeshStandardMaterial({color:0xa9c4cf,roughness:0.05,metalness:0.4,transparent:true,opacity:0.2,depthWrite:false,side:THREE.DoubleSide});
+  const navy=shopMat(0x1d2a3a,{roughness:0.55,metalness:0.2}),kick=shopMat(0x2a2e33,{roughness:0.5,metalness:0.4});
+  const GL=new THREE.Group();G.add(GL);   // glass: drawn on its own (transparent)
+  for(const s of segs){const sub=new THREE.Group();sub.position.set(s.a[0],0,s.a[1]);sub.rotation.y=s.ry;ST.add(sub);   // sub's x: along the run, z: inward is -n
+    const L=s.L,hasD=s===ds,d0=hasD?dAt-DW/2-0.06:L+1,d1=hasD?dAt+DW/2+0.06:L+1;
+    box(L,0.45,0.22,kick,L/2,0.225,0,sub);box(L+0.04,G4-3.55+0.1,0.26,navy,L/2,3.55+(G4-3.55+0.1)/2,0,sub);
+    const pieces=hasD?[[0,d0],[d1,L]]:[[0,L]];
+    for(const [p,q] of pieces){if(q-p<0.05)continue;const gp=new THREE.Mesh(new THREE.PlaneGeometry(q-p,3.1),glass);gp.position.set((p+q)/2,2.0,0);sub.updateMatrix();
+      const w=new THREE.Group();w.position.copy(sub.position);w.rotation.copy(sub.rotation);w.add(gp);GL.add(w);
+      const n=Math.max(1,Math.round((q-p)/1.7));for(let k=0;k<=n;k++){const x=p+(q-p)*k/n;box(0.07,3.1,0.12,fr,clamp(x,0.035,L-0.035),2.0,0,sub);}
+      box(q-p,0.06,0.12,fr,(p+q)/2,3.55,0,sub);box(q-p,0.05,0.12,fr,(p+q)/2,0.47,0,sub);}
+    if(hasD){box(0.1,3.1,0.16,fr,d0,2.0,0,sub);box(0.1,3.1,0.16,fr,d1,2.0,0,sub);box(DW+0.3,0.12,0.16,fr,dAt,2.5,0,sub);
+      const tg=new THREE.Mesh(new THREE.PlaneGeometry(DW+0.1,0.95),glass);tg.position.set(dAt,3.05,0);const w=new THREE.Group();w.position.copy(sub.position);w.rotation.copy(sub.rotation);w.add(tg);GL.add(w);}
+  }
+  /* ---- signs: the name on the band over the two longest runs, decals on the glass ---- */
+  const logo=(w,h,big)=>canvasTex(w,h,(x,W,H)=>{x.fillStyle='#1d2a3a';x.fillRect(0,0,W,H);x.textAlign='center';x.textBaseline='middle';
+    x.fillStyle='#f3ede2';x.font='700 '+Math.round(H*(big?0.5:0.46))+'px "Playfair Display",Georgia,"Times New Roman",serif';x.fillText('Pelican Threads',W/2,H*0.44);
+    x.font='600 '+Math.round(H*0.14)+'px "Outfit",Arial,sans-serif';x.fillStyle='#e2b35b';x.fillText('CLOTHING  ·  SHOES  ·  HATS',W/2,H*0.82);});
+  const signT=logo(1024,200,true),signM=new THREE.MeshStandardMaterial({map:signT,roughness:0.5,emissive:0xffffff,emissiveMap:signT,emissiveIntensity:0.28});
+  segs.filter(s=>s.L>4).sort((p,q)=>q.L-p.L).slice(0,2).forEach(s=>{const w=Math.min(s.L-1.0,5.2),h=w*200/1024;const x=s===ds&&s.L<w+2.5?s.L/2:(s===ds?(dAt<s.L/2?Math.min(s.L-w/2-0.4,dAt+DW/2+w/2+0.6):Math.max(w/2+0.4,dAt-DW/2-w/2-0.6)):s.L/2);
+    const m=plane(w,h,signM,0,3.55+(G4-3.55)/2+0.02,0);m.position.set(s.a[0]+s.tu*x+s.nu*0.135,3.55+(G4-3.55)/2+0.02,s.a[1]+s.tv*x+s.nv*0.135);m.rotation.set(0,Math.atan2(s.nu,s.nv),0);});
+  {const dec=canvasTex(512,160,(x,W,H)=>{x.clearRect(0,0,W,H);x.textAlign='center';x.fillStyle='rgba(243,237,226,.95)';x.font='700 58px "Playfair Display",Georgia,serif';x.fillText('New Arrivals',W/2,66);
+      x.font='600 26px "Outfit",Arial,sans-serif';x.fillStyle='rgba(226,179,91,.95)';x.fillText('OPEN DAILY  10 – 9',W/2,120);});
+    const dm=new THREE.MeshBasicMaterial({map:dec,transparent:true,depthWrite:false});
+    segs.filter(s=>s!==ds&&s.L>3).forEach(s=>{const m=new THREE.Mesh(new THREE.PlaneGeometry(1.6,0.5),dm);m.position.set(s.a[0]+s.tu*s.L*0.62+s.nu*0.03,2.95,s.a[1]+s.tv*s.L*0.62+s.nv*0.03);m.rotation.set(0,Math.atan2(s.nu,s.nv),0);GL.add(m);});}
+  /* ---- inside: floor, walls, ceiling ---- */
+  const floorT=canvasTex(512,512,(x,w,h)=>{const pal=['#b98d5f','#c39869','#ad8256','#bf946a','#b48a5c'];for(let j=0;j<16;j++){const off=(j*97)%256;for(let i=-1;i<3;i++){x.fillStyle=pal[(i*7+j*3+5)%5];x.fillRect(i*256+off,j*32,256,31);x.fillStyle='rgba(60,40,20,.35)';x.fillRect(i*256+off,j*32,2,32);}
+      x.fillStyle='rgba(60,40,20,.28)';x.fillRect(0,j*32+31,w,1);}
+    for(let k=0;k<600;k++){x.fillStyle='rgba(80,52,26,'+(0.04+Math.random()*0.06)+')';x.fillRect(Math.random()*w,Math.random()*h,8+Math.random()*30,1);}});
+  floorT.wrapS=floorT.wrapT=THREE.RepeatWrapping;
+  {const sh=new THREE.Shape(NL.map(p=>new THREE.Vector2(p[0],p[1])));const g=new THREE.ShapeGeometry(sh);g.rotateX(Math.PI/2);   // (x, y) -> (x, 0, y)
+    const uv=g.attributes.uv,P=g.attributes.position;for(let i=0;i<uv.count;i++)uv.setXY(i,P.getX(i)/3.2,P.getZ(i)/3.2);
+    const nr=g.attributes.normal;for(let i=0;i<nr.count;i++)nr.setXYZ(i,0,1,0);
+    // the shape turned over faces down: wind it back up
+    const ix=g.index.array;for(let i=0;i<ix.length;i+=3){const t=ix[i+1];ix[i+1]=ix[i+2];ix[i+2]=t;}
+    const fm=new THREE.MeshStandardMaterial({map:floorT,roughness:0.42,emissive:0x9a7550,emissiveMap:floorT,emissiveIntensity:0.07});const m=new THREE.Mesh(g,fm);m.position.y=0.005;m.receiveShadow=true;ST.add(m);
+    const cg=g.clone(),cx_=cg.index.array;for(let i=0;i<cx_.length;i+=3){const t=cx_[i+1];cx_[i+1]=cx_[i+2];cx_[i+2]=t;}const cn=cg.attributes.normal;for(let i=0;i<cn.count;i++)cn.setXYZ(i,0,-1,0);const cm=new THREE.Mesh(cg,shopMat(0xf1efe9,{roughness:0.9,glow:0.16}));cm.position.y=CH;ST.add(cm);}
+  const wallM=shopMat(0xf0ebe1,{roughness:0.9,glow:0.07}),feat=shopMat(0x2f4a3e,{roughness:0.85,glow:0.06}),oak=shopMat(0xa47a4c,{roughness:0.55,glow:0.06}),chrome=shopMat(0xd9dde1,{roughness:0.18,metalness:0.9,glow:0.04}),
+    blackM=shopMat(0x1c1d20,{roughness:0.5,metalness:0.3}),whiteM=shopMat(0xf4f2ee,{roughness:0.35,glow:0.1}),brass=shopMat(0xc8a45a,{roughness:0.3,metalness:0.85,glow:0.04});
+  plane(Dr,CH,wallM,uB,CH/2,Dr/2,-Math.PI/2);                                       // the east wall
+  const uw0=nW[0]+0.15;plane(uB-uw0,CH,wallM,(uw0+uB)/2,CH/2,Dr,Math.PI);           // the back wall
+  // the strip of building between the glass top and the ceiling, seen from inside
+  for(const s of segs){const m=plane(s.L,CH-3.55,wallM,0,0,0);m.position.set(s.mu-s.nu*0.14,3.55+(CH-3.55)/2,s.mv-s.nv*0.14);m.rotation.set(0,Math.atan2(-s.nu,-s.nv),0);}
+  // the strip of ground-floor ceiling and the band, out to where the glass is, above the east and back walls' ends
+  box(0.3,CH,0.3,wallM,uB+0.15,CH/2,0.15);
+  // ceiling light panels and a cove of track lights
+  const lightM=new THREE.MeshBasicMaterial({color:0xfffaf0});
+  for(let i=0;i<4;i++)for(let j=0;j<4;j++){const u=2.4+i*(uB-3.6)/3,v=2.2+j*(Dr-3.8)/3;if(clDepth(u,v)<1)continue;plane(1.2,0.3,lightM,u,CH-0.01,v,0,Math.PI/2);}
+  for(const [u0,v0,u1,v1] of [[2.4,Dr-1.2,uB-3.5,Dr-1.2],[uB-1.3,1.4,uB-1.3,6.6]]){const L=Math.hypot(u1-u0,v1-v0),a=Math.atan2(-(v1-v0),u1-u0);box(L,0.04,0.05,blackM,(u0+u1)/2,CH-0.04,(v0+v1)/2,null,a);
+    for(let k=0;k<=Math.floor(L/1.1);k++){const t=k*1.1/L,u=u0+(u1-u0)*t,v=v0+(v1-v0)*t;const c=cyl(0.04,0.05,0.14,blackM,u,CH-0.14,v,10);c.rotation.x=0.4;const e=cyl(0.035,0.035,0.01,lightM,u,CH-0.21,v+0.03,10);e.rotation.x=0.4;}}
+  /* ---- the cash wrap along the east wall, the clerk behind it ---- */
+  const kv0=7.0,kv1=10.6,ku0=uB-2.3,kd=0.7,kH=1.0;Object.assign(CSHOP,{kv0,kv1,ku0,kd,kH});
+  box(kd,kH-0.05,kv1-kv0,oak,ku0+kd/2,(kH-0.05)/2,(kv0+kv1)/2);box(kd+0.08,0.05,kv1-kv0+0.08,whiteM,ku0+kd/2,kH-0.025,(kv0+kv1)/2);
+  box(0.02,0.5,kv1-kv0-0.1,feat,ku0-0.005,0.45,(kv0+kv1)/2);   // a green inset panel on the front
+  box(uB-ku0-kd,kH-0.05,0.6,oak,(ku0+kd+uB)/2,(kH-0.05)/2,kv1-0.3);box(uB-ku0-kd,0.05,0.64,whiteM,(ku0+kd+uB)/2,kH-0.025,kv1-0.3);   // the return to the wall
+  // the register: base, cash drawer, a screen on a stand facing the clerk, a small screen for the customer, a card reader
+  const rv=8.3;box(0.42,0.12,0.4,blackM,ku0+kd/2,kH+0.06,rv);box(0.4,0.05,0.36,shopMat(0x2a2c30,{roughness:0.4,metalness:0.5}),ku0+kd/2,kH+0.145,rv);
+  cyl(0.02,0.03,0.22,blackM,ku0+kd/2+0.06,kH+0.28,rv,8);{const sc=box(0.03,0.26,0.36,blackM,ku0+kd/2+0.06,kH+0.46,rv);sc.rotation.z=0.25;const sf=plane(0.32,0.22,shopMat(0x2a6a8a,{glow:0.9}),ku0+kd/2+0.08,kH+0.46,rv,Math.PI/2);sf.rotation.z=0;sf.rotation.y=Math.PI/2;sf.rotation.x=0;sf.position.x+=0.01;}
+  {const cs=box(0.03,0.12,0.16,blackM,ku0+0.1,kH+0.12,rv-0.35);cs.rotation.z=-0.35;const cf=plane(0.1,0.14,shopMat(0x3a7a4a,{glow:0.8}),ku0+0.08,kH+0.12,rv-0.35,-Math.PI/2);}
+  box(0.08,0.03,0.14,blackM,ku0+0.18,kH+0.015,rv+0.4);box(0.06,0.02,0.1,shopMat(0x101114,{roughness:0.3}),ku0+0.18,kH+0.04,rv+0.4);
+  // bags under a brass rail, tissue, a little plant
+  for(let k=0;k<3;k++)box(0.32,0.38,0.12,shopMat([0x1d2a3a,0xf3ede2,0x2f4a3e][k],{roughness:0.8,glow:0.05}),ku0+kd/2,kH+0.19,kv1-0.7-k*0.16);
+  cyl(0.07,0.06,0.12,whiteM,ku0+kd/2,kH+0.06,kv0+0.35,12);{const l=npcEll(0.1,0.12,0.1,shopMat(0x3f7a3a,{roughness:0.8,glow:0.05}),10);l.position.set(ku0+kd/2,kH+0.2,kv0+0.35);ST.add(l);}
+  // behind: the feature wall in green with the name, shelves of boxes
+  plane(kv1-kv0+1.6,CH,feat,uB-0.01,CH/2,(kv0+kv1)/2,-Math.PI/2);
+  {const t=logo(1024,240,false);const m=plane(2.6,0.61,new THREE.MeshStandardMaterial({map:t,roughness:0.6,emissive:0xffffff,emissiveMap:t,emissiveIntensity:0.22}),uB-0.03,2.85,(kv0+kv1)/2,-Math.PI/2);}
+  for(const y of [1.4,1.85])box(0.32,0.03,kv1-kv0,oak,uB-0.17,y,(kv0+kv1)/2);
+  /* ---- goods: instanced (one draw each), per-instance colours ---- */
+  const goods=[];const inst=(geo,mat,N)=>{const im=new THREE.InstancedMesh(geo,mat,N);im.instanceColor=new THREE.InstancedBufferAttribute(new Float32Array(N*3),3);im.count=0;im.receiveShadow=true;goods.push(im);G.add(im);return im;};
+  const _m=new THREE.Matrix4(),_c=new THREE.Color();
+  const put=(im,x,y,z,ry,c,sx,sy,sz)=>{if(im.count>=im.instanceMatrix.count)return;_m.copy(clM4(x,y,z,0,ry,0,sx,sy,sz));im.setMatrixAt(im.count,_m);_c.setHex(c);im.setColorAt(im.count,_c);im.count++;};
+  const fabM=new THREE.MeshStandardMaterial({color:0xffffff,roughness:0.92,emissive:0x202020,emissiveIntensity:0.6});
+  // a shirt on a hanger (hook at the origin, width along x)
+  const shirtG=clGeo([[new THREE.BoxGeometry(0.46,0.6,0.03),clM4(0,-0.37,0)],[new THREE.BoxGeometry(0.15,0.3,0.028),clM4(-0.27,-0.21,0,0,0,-0.5)],[new THREE.BoxGeometry(0.15,0.3,0.028),clM4(0.27,-0.21,0,0,0,0.5)],
+    [new THREE.BoxGeometry(0.16,0.05,0.032),clM4(0,-0.08,0)],[new THREE.BoxGeometry(0.44,0.014,0.012),clM4(0,-0.055,0)],[new THREE.BoxGeometry(0.012,0.06,0.012),clM4(0,-0.02,0)]]);
+  const pantsG=clGeo([[new THREE.BoxGeometry(0.17,0.9,0.03),clM4(-0.09,-0.53,0,0,0,0.03)],[new THREE.BoxGeometry(0.17,0.9,0.03),clM4(0.09,-0.53,0,0,0,-0.03)],[new THREE.BoxGeometry(0.38,0.1,0.032),clM4(0,-0.08,0)],
+    [new THREE.BoxGeometry(0.4,0.014,0.012),clM4(0,-0.03,0)],[new THREE.BoxGeometry(0.012,0.04,0.012),clM4(0,-0.01,0)]]);
+  const SH=inst(shirtG,fabM,220),PA=inst(pantsG,fabM,60);
+  const SHC=[0xf2f2ee,0x1d1e21,0x1f2d4a,0xb0282c,0x2f5a3a,0x7aa6d6,0xd1a23a,0x8b8f94,0x6a2430,0xcbbfa6,0xe8c9d0,0x4f5a3a];
+  const PAC=[0x2c3e66,0x4a6a96,0x7d9cc2,0x1f2023,0xb8a47e,0x5d6141,0x26314a,0xcfc6b0,0x34363a];
+  // round racks
+  const ring=(u,v,cols,n)=>{cyl(0.3,0.32,0.03,chrome,u,0.015,v,20);cyl(0.02,0.02,1.32,chrome,u,0.68,v,8);const t=new THREE.Mesh(new THREE.TorusGeometry(0.55,0.012,6,40),chrome);t.rotation.x=Math.PI/2;t.position.set(u,1.34,v);ST.add(t);
+    for(const a of [0,Math.PI/2])box(1.1,0.02,0.02,chrome,u,1.34,v,null,a);
+    for(let k=0;k<n;k++){const a=k/n*Math.PI*2+0.1;put(SH,u+Math.cos(a)*0.55,1.36,v+Math.sin(a)*0.55,-a,cols[(k*5+((u*3)|0))%cols.length]);}};
+  ring(3.7,9.9,SHC,22);ring(6.8,9.9,[0x1d1e21,0x8b8f94,0x1f2d4a,0x6a2430,0x2f5a3a,0xcbbfa6],18);
+  // a T-stand of shirts
+  {const u=8.9,v0=4.6,v1=6.8;for(const v of [v0,v1]){cyl(0.18,0.2,0.03,chrome,u,0.015,v,16);cyl(0.018,0.018,1.38,chrome,u,0.7,v,8);}box(0.03,0.03,v1-v0+0.1,chrome,u,1.39,(v0+v1)/2);
+    let k=0;for(let v=v0+0.15;v<v1-0.12;v+=0.085,k++)put(SH,u,1.41,v,0,SHC[(k*7+3)%SHC.length]);}
+  // a wall of trousers on the east wall (front part), shelves of folded jeans above
+  {const u=uB-0.28,v0=0.9,v1=6.4;box(0.03,0.03,v1-v0,chrome,u,1.62,(v0+v1)/2);for(const v of [v0,v1])box(0.28,0.03,0.03,chrome,u+0.14,1.62,v);
+    let k=0;for(let v=v0+0.12;v<v1-0.1;v+=0.09,k++)put(PA,u,1.64,v,0,PAC[(k*5+2)%PAC.length]);
+    for(const y of [2.15,2.6])box(0.36,0.03,v1-v0,oak,uB-0.19,y,(v0+v1)/2);}
+  // folded stacks: the table by the door and the shelves
+  const FO=inst(new THREE.BoxGeometry(1,1,1),fabM,420);
+  const stack=(u,y,v,ry,c,n)=>{for(let i=0;i<n;i++)put(FO,u+(Math.random()-0.5)*0.012,y+0.022+i*0.042,v+(Math.random()-0.5)*0.012,ry+(Math.random()-0.5)*0.05,c,0.32,0.04,0.27);};
+  {const u=5.3,v=5.8,w=1.8,d=1.0;box(w,0.06,d,oak,u,0.74,v);for(const [a,c] of [[-1,-1],[1,-1],[-1,1],[1,1]])box(0.06,0.71,0.06,blackM,u+a*(w/2-0.08),0.355,v+c*(d/2-0.08));
+    box(w*0.6,0.05,d*0.6,oak,u,0.42,v);   // the nesting shelf under
+    let k=0;for(let i=-2;i<=2;i++)for(const j of [-1,1]){stack(u+i*0.34,0.77,v+j*0.24,0,SHC[(k++*3+1)%SHC.length],3+((i+j+5)%3));}
+    for(let y of [2.18,2.63])for(let v=1.1;v<6.3;v+=0.36)stack(uB-0.2,y,v,Math.PI/2,PAC[((v*7)|0+((y*3)|0))%PAC.length],4);
+    for(const y of [1.43,1.88])for(let v=kv0+0.3;v<kv1-0.2;v+=0.42)stack(uB-0.18,y,v,Math.PI/2,[0xf3ede2,0x1d2a3a,0xcbbfa6,0x8b8f94][((v*5)|0)%4],3);}
+  // the shoe wall: the west half of the back wall
+  const shoeG=clGeo([[new THREE.BoxGeometry(0.27,0.025,0.095),clM4(0,0.0125,0)],[new THREE.SphereGeometry(1,12,8),clM4(0.025,0.05,0,0,0,0,0.12,0.05,0.046)],[new THREE.BoxGeometry(0.1,0.07,0.08),clM4(-0.08,0.06,0)]]);
+  const SO=inst(shoeG,new THREE.MeshStandardMaterial({color:0xffffff,roughness:0.55,emissive:0x202020,emissiveIntensity:0.5}),140);
+  const SOC=[0xeeeeea,0x1c1c1e,0xc8302c,0x2a62c8,0x5a3a20,0x9a7046,0x111111,0x8ac83a,0x4a2a18,0xe8e4da,0x26314a,0x8b8f94];
+  {const u0=nW[0]+0.9,u1=u0+4.8;plane(u1-u0+0.2,2.5,oak,(u0+u1)/2,1.45,Dr-0.01,Math.PI);
+    for(let r=0;r<5;r++){const y=0.45+r*0.45;box(u1-u0,0.025,0.3,whiteM,(u0+u1)/2,y,Dr-0.16);let k=0;
+      for(let u=u0+0.22;u<u1-0.15;u+=0.38,k++){const c=SOC[(k*5+r*3)%SOC.length];put(SO,u-0.06,y+0.013,Dr-0.17,Math.PI/2,c);put(SO,u+0.06,y+0.013,Dr-0.17,Math.PI/2,c);}}
+    const t=canvasTex(512,96,(x,W,H)=>{x.fillStyle='#1d2a3a';x.fillRect(0,0,W,H);x.textAlign='center';x.textBaseline='middle';x.fillStyle='#f3ede2';x.font='700 52px "Playfair Display",Georgia,serif';x.fillText('Shoes',W/2,H/2+2);});
+    plane(1.6,0.3,new THREE.MeshBasicMaterial({map:t}),(u0+u1)/2,3.05,Dr-0.02,Math.PI);
+    CSHOP.shoeWall=[u0,u1];}
+  // the hat wall: pegs, caps, fedoras, beanies
+  {const u0=nW[0]+6.0,u1=u0+2.9;plane(u1-u0+0.2,2.4,feat,(u0+u1)/2,1.55,Dr-0.01,Math.PI);
+    const capG=clGeo([[new THREE.SphereGeometry(1,14,8,0,Math.PI*2,0,Math.PI/2),clM4(0,0,0,0,0,0,0.1,0.075,0.105)],[new THREE.BoxGeometry(0.09,0.008,0.15),clM4(0.115,0.008,0,0,0,-0.12)]]);
+    const fedG=clGeo([[new THREE.CylinderGeometry(0.068,0.085,0.1,16),clM4(0,0.055,0)],[new THREE.CylinderGeometry(0.155,0.15,0.01,20),clM4(0,0.005,0)]]);
+    const beaG=clGeo([[new THREE.SphereGeometry(1,14,8,0,Math.PI*2,0,Math.PI*0.55),clM4(0,0,0,0,0,0,0.1,0.11,0.1)]]);
+    const hatM=new THREE.MeshStandardMaterial({color:0xffffff,roughness:0.85,emissive:0x202020,emissiveIntensity:0.55});
+    const HC=inst(capG,hatM,30),HF=inst(fedG,hatM,20),HB=inst(beaG,hatM,20);
+    const capC=[0x1c1c1e,0x1f2d4a,0xb0282c,0xf2f2ee,0x2f5a3a,0xd8601a],fedC=[0x1c1c1e,0x6a6c70,0xb09470,0x5a4030],beaC=[0x1c1c1e,0x8b8f94,0x6a2430,0xd1a23a,0x1f2d4a];
+    for(let r=0;r<4;r++){const y=0.75+r*0.5,kind=r%3;let k=0;for(let u=u0+0.3;u<u1-0.2;u+=0.42,k++){box(0.02,0.02,0.12,chrome,u,y+0.08,Dr-0.07);
+        // a hat hangs on its peg facing out (its front toward -v)
+        if(kind===0){const m=clM4(u,y,Dr-0.13,-1.2,Math.PI/2,0);HC.setMatrixAt(HC.count,m);_c.setHex(capC[(k+r)%capC.length]);HC.setColorAt(HC.count,_c);HC.count++;}
+        else if(kind===1){const m=clM4(u,y,Dr-0.15,-1.3,0,0);HF.setMatrixAt(HF.count,m);_c.setHex(fedC[(k+r)%fedC.length]);HF.setColorAt(HF.count,_c);HF.count++;}
+        else{const m=clM4(u,y-0.02,Dr-0.11,-1.4,0,0);HB.setMatrixAt(HB.count,m);_c.setHex(beaC[(k+r)%beaC.length]);HB.setColorAt(HB.count,_c);HB.count++;}}}
+    const t=canvasTex(512,96,(x,W,H)=>{x.fillStyle='#f3ede2';x.fillRect(0,0,W,H);x.textAlign='center';x.textBaseline='middle';x.fillStyle='#2f4a3e';x.font='700 52px "Playfair Display",Georgia,serif';x.fillText('Hats',W/2,H/2+2);});
+    plane(1.2,0.25,new THREE.MeshBasicMaterial({map:t}),(u0+u1)/2,3.05,Dr-0.02,Math.PI);}
+  // fitting rooms in the back corner by the east wall
+  {const u0=uB-3.0,v0=Dr-1.7,curM=shopMat(0x8a2f3a,{roughness:0.95,glow:0.05}),mir=shopMat(0xc9d3da,{roughness:0.05,metalness:0.95,glow:0.12});
+    for(const u of [u0,u0+1.5])box(0.05,2.3,1.7,whiteM,u,1.15,v0+0.85);box(3.0,0.05,1.7,whiteM,u0+1.5,2.3,v0+0.85);
+    for(let k=0;k<2;k++){const uc=u0+0.75+k*1.5;box(1.45,0.02,0.02,chrome,uc,2.15,v0+0.02);
+      // a curtain, drawn most of the way (folds as narrow slats)
+      const open=k===0?0.55:0.15;for(let x=-0.7+open;x<0.7;x+=0.09)box(0.09,1.95,0.025,curM,uc+x,1.15,v0+0.02+((Math.round((x+1)/0.09))%2?0.025:0));
+      plane(0.5,1.5,mir,uc,1.2,Dr-0.02,Math.PI);box(0.4,0.04,0.3,oak,uc+0.4,0.45,Dr-0.4);}
+    const t=canvasTex(512,96,(x,W,H)=>{x.fillStyle='#1d2a3a';x.fillRect(0,0,W,H);x.textAlign='center';x.textBaseline='middle';x.fillStyle='#f3ede2';x.font='600 44px "Outfit",Arial,sans-serif';x.fillText('FITTING ROOMS',W/2,H/2+2);});
+    plane(1.4,0.26,new THREE.MeshBasicMaterial({map:t}),u0+1.5,2.6,v0-0.01,Math.PI);
+    // a long mirror on the wall by them
+    plane(0.6,1.8,mir,uB-0.02,1.2,v0-1.1,-Math.PI/2);box(0.04,1.9,0.7,oak,uB-0.03,1.2,v0-1.1);
+    CSHOP.fit=[u0,v0];}
+  // window mannequins on low plinths, dressed in what's for sale
+  const mq=(u,v,yaw,shirtC,pantsC,hat)=>{const g=new THREE.Group();g.position.set(u,0,v);g.rotation.y=yaw;ST.add(g);
+    const skin=shopMat(0xf3f1ec,{roughness:0.25,glow:0.08}),sm=shopMat(shirtC,{roughness:0.9,glow:0.05}),pm=shopMat(pantsC,{roughness:0.9,glow:0.05});
+    const P=(o,x,y,z)=>{o.position.set(x,y,z);g.add(o);return o;};
+    P(new THREE.Mesh(new THREE.CylinderGeometry(0.48,0.5,0.18,24),whiteM),0,0.09,0);P(new THREE.Mesh(new THREE.CylinderGeometry(0.012,0.012,0.5,8),chrome),0,0.43,0.0);
+    for(const s of [-1,1]){P(npcLimb(0.072,0.05,0.86,pm),0,1.02,s*0.09);P(npcEll(0.05,0.03,0.04,blackM,10),0.04,0.21,s*0.09);}
+    P(npcEll(0.14,0.1,0.17,pm,16),0,1.02,0);P(npcLathe([[0.135,0],[0.13,0.12],[0.155,0.3],[0.17,0.42],[0.13,0.5],[0.05,0.53],[0,0.535]],sm,0.66,20),0,0.98,0);
+    for(const s of [-1,1]){const a=P(npcLimb(0.045,0.034,0.56,sm),0,1.45,s*0.19);a.rotation.x=s*-0.1;const h=P(npcEll(0.03,0.05,0.022,skin,10),0,0.9,s*0.24);}
+    P(new THREE.Mesh(new THREE.CylinderGeometry(0.04,0.045,0.08,12),skin),0,1.55,0);P(npcEll(0.1,0.12,0.09,skin,18),0.01,1.67,0);
+    if(hat==='fedora'){P(new THREE.Mesh(new THREE.CylinderGeometry(0.075,0.09,0.1,16),shopMat(0x1c1c1e,{roughness:0.8})),0,1.8,0);P(new THREE.Mesh(new THREE.CylinderGeometry(0.16,0.16,0.01,20),shopMat(0x1c1c1e,{roughness:0.8})),0,1.755,0);}
+    if(hat==='cap'){const c=P(npcEll(0.11,0.08,0.11,shopMat(0xb0282c,{roughness:0.8}),14),0,1.74,0);const br=P(new THREE.Mesh(new THREE.BoxGeometry(0.1,0.01,0.15),c.material),0.12,1.745,0);br.rotation.z=-0.12;}
+    return g;};
+  // in the windows, facing the street
+  const wins=segs.filter(s=>s!==ds&&s.L>3).sort((p,q)=>q.L-p.L);const mqs=[];
+  wins.forEach((s,i)=>{const at=[0.35,0.7];at.forEach((f,j)=>{if(i>1)return;const x=s.L*f,u=s.a[0]+s.tu*x-s.nu*0.9,v=s.a[1]+s.tv*x-s.nv*0.9;if(clDepth(u,v)<0.6)return;
+      const yaw=Math.atan2(-s.nv,s.nu);mqs.push([u,v]);mq(u,v,yaw,[0x1f2d4a,0xf2f2ee,0x2f5a3a,0x6a2430][(i*2+j)%4],[0xb8a47e,0x2c3e66,0x1f2023,0xcfc6b0][(i*2+j)%4],[null,'fedora','cap',null][(i*2+j)%4]);});});
+  CSHOP.mqs=mqs;
+  // a rug between the racks
+  {const t=canvasTex(256,256,(x,W,H)=>{x.fillStyle='#d9cdb6';x.fillRect(0,0,W,H);x.strokeStyle='#2f4a3e';x.lineWidth=10;x.strokeRect(14,14,W-28,H-28);x.strokeStyle='#c9a45a';x.lineWidth=3;x.strokeRect(30,30,W-60,H-60);});
+    plane(3.0,2.2,new THREE.MeshStandardMaterial({map:t,roughness:0.95,emissive:0x5a5040,emissiveMap:t,emissiveIntensity:0.1}),5.25,0.012,9.9,0,-Math.PI/2);}
+  goods.forEach(im=>{im.instanceMatrix.needsUpdate=true;if(im.instanceColor)im.instanceColor.needsUpdate=true;im.computeBoundingSphere&&im.computeBoundingSphere();});
+  ST.traverse(o=>{if(o.isMesh){o.castShadow=false;o.receiveShadow=true;}});
+  /* ---- the sliding doors ---- */
+  {const leaves=[];const sub=new THREE.Group();sub.position.set(ds.a[0],0,ds.a[1]);sub.rotation.y=ds.ry;G.add(sub);
+    [-1,1].forEach(sd=>{const g=new THREE.Group();box(DW/2,0.07,0.05,fr,0,0.035,0,g);box(DW/2,0.07,0.05,fr,0,2.4,0,g);box(0.05,2.43,0.05,fr,sd*(DW/4-0.025),1.22,0,g);
+      const gl=new THREE.Mesh(new THREE.PlaneGeometry(DW/2-0.06,2.32),new THREE.MeshStandardMaterial({color:0xa9c4cf,roughness:0.05,metalness:0.4,transparent:true,opacity:0.25,depthWrite:false,side:THREE.DoubleSide}));gl.position.set(0,1.22,0);g.add(gl);
+      if(sd<0){const t=canvasTex(256,128,(x,W,H)=>{x.clearRect(0,0,W,H);x.fillStyle='rgba(243,237,226,.95)';x.font='600 40px "Outfit",Arial';x.textAlign='center';x.fillText('OPEN',W/2,56);x.font='500 22px "Outfit",Arial';x.fillText('come on in',W/2,92);});
+        const o=new THREE.Mesh(new THREE.PlaneGeometry(0.42,0.21),new THREE.MeshBasicMaterial({map:t,transparent:true,depthWrite:false,side:THREE.DoubleSide}));o.position.set(0.12,1.45,0.01);g.add(o);}
+      g.position.set(dAt+sd*DW/4,0,0.03);sub.add(g);leaves.push({g,sd,x0:dAt+sd*DW/4});});
+    CSHOP.doors={leaves,k:0};}
+  /* ---- collisions ---- */
+  const seg=(ua,va,ub,vb,y1)=>{const a=clW(ua,0,va),c=clW(ub,0,vb);gridAdd(WALLS,Math.min(a.x,c.x),Math.min(a.z,c.z),Math.max(a.x,c.x),Math.max(a.z,c.z),{ax:a.x,az:a.z,bx:c.x,bz:c.z,y0:CSHOP.y-2,y1:CSHOP.y+(y1||G4+0.2),hy:CSHOP.y+(y1||G4+0.2),shop:true});};
+  for(const s of segs){if(s===ds){const p=dAt-DW/2,q=dAt+DW/2;seg(s.a[0],s.a[1],s.a[0]+s.tu*p,s.a[1]+s.tv*p);seg(s.a[0]+s.tu*q,s.a[1]+s.tv*q,s.b[0],s.b[1]);}else seg(s.a[0],s.a[1],s.b[0],s.b[1]);}
+  seg(uB,0,uB,Dr);seg(nW[0],Dr,uB,Dr);
+  seg(ku0,kv0,ku0,kv1,kH);seg(ku0,kv0,uB,kv0,kH);seg(ku0,kv1,uB,kv1,kH);
+  const sq=(u,v,r,h)=>{seg(u-r,v-r,u+r,v-r,h);seg(u+r,v-r,u+r,v+r,h);seg(u+r,v+r,u-r,v+r,h);seg(u-r,v+r,u-r,v-r,h);};
+  sq(3.7,9.9,0.6,1.6);sq(6.8,9.9,0.6,1.6);sq(5.3,5.8,0.5,0.8);seg(4.4,5.8-0.5,4.4,5.8+0.5,0.8);seg(6.2,5.8-0.5,6.2,5.8+0.5,0.8);seg(4.4,5.3,6.2,5.3,0.8);seg(4.4,6.3,6.2,6.3,0.8);
+  seg(8.9-0.3,4.5,8.9-0.3,6.9,1.6);seg(8.9+0.3,4.5,8.9+0.3,6.9,1.6);seg(8.9-0.3,4.5,8.9+0.3,4.5,1.6);seg(8.9-0.3,6.9,8.9+0.3,6.9,1.6);
+  for(const [u,v] of mqs)sq(u,v,0.5,1.9);
+  {const [u0,v0]=CSHOP.fit;seg(u0,v0,u0,Dr,2.3);seg(u0+1.5,v0,u0+1.5,Dr,2.3);}
+  {const o=NL.map(p=>{const w=clW(p[0],0,p[1]);return [w.x,w.z];}),Lr={o,h:[],y:CSHOP.y-0.03},bb=bbox(o);gridAdd(SURFG,bb[0],bb[1],bb[2],bb[3],{L:Lr,kind:'plaza',dy:0.03,shop:true});CSHOP.room=Lr;}
+  clothClerkMake();}
+function clothMerge(){const ST=CSHOP.G&&CSHOP.G.children[0];if(!ST||CSHOP.merged)return;try{if(typeof TH!=='undefined'&&!TH)throw 0;mergeGroupsFix(ST);shopDedupMats(ST);TR.merge(ST);CSHOP.merged=true;}catch(e){return;}
+  try{const GL=CSHOP.G.children[1];if(GL){mergeGroupsFix(GL);TR.merge(GL);}}catch(e){}
+  ST.traverse(o=>{if(o.isMesh)o.castShadow=false;});}
+const CL_CLERK={name:'Clerk',sex:'f',build:'slim',skin:2,hair:'black',hstyle:'bun',top:{type:'blazer',c:0x23262c,c2:0xe9e4da,sleeve:'long'},bot:{type:'pants',c:0x1c1d21},shoes:0x111111,sole:0x111111,glasses:1,index:3};
+function clothClerkMake(){const g=buildNPC(CL_CLERK),node=new THREE.Group();node.add(g);g.traverse(o=>{if(o.isMesh)o.castShadow=true;});scene.add(node);
+  const S=window.CLOTH_SHOP,w=clW(CSHOP.ku0+CSHOP.kd+0.45,0,8.9),psi=Math.atan2(S.uz,-S.ux);   // facing -u: into the store
+  CSHOP.clerk={g,node,x:w.x,z:w.z,psi,psi0:psi};node.position.set(w.x,CSHOP.y,w.z);node.rotation.set(0,psi,0);}
+function clothClerkStep(dt){const C=CSHOP.clerk;if(!C||!ME.it)return;if(camera.position.distanceTo(C.node.position)>55)return;const P=ME.it.pl,d=Math.hypot(P.x-C.x,P.z-C.z);
+  const want=d<12&&inCloth(P.x,P.z,-0.5)?Math.atan2(-(P.z-C.z),P.x-C.x):C.psi0;C.psi+=clamp(wrapA(want-C.psi),-1.5*dt,1.5*dt);C.psi=C.psi0+clamp(wrapA(C.psi-C.psi0),-0.8,0.8);
+  C.node.rotation.set(0,C.psi,0);const g=C.g;npcPose(g,ME.t*0.8+2,0,dt);g.updateMatrixWorld(true);
+  const fw=new THREE.Vector3(Math.cos(C.psi),0,-Math.sin(C.psi)),rt=new THREE.Vector3(-fw.z,0,fw.x),base=new THREE.Vector3(C.x,CSHOP.y+CSHOP.kH+0.06,C.z).addScaledVector(fw,0.42);
+  armTo(g,'L',base.clone().addScaledVector(rt,0.2),0.9,new THREE.Vector3(-0.3,-1,0.8));armTo(g,'R',base.clone().addScaledVector(rt,-0.2),0.9,new THREE.Vector3(-0.3,-1,-0.8));}
+function clothDoorStep(dt){const D=CSHOP.doors;if(!D)return;const c=clW(CSHOP.door.u,0,CSHOP.door.v);let near=false;
+  if(ME.it&&!ME.car&&Math.hypot(ME.it.pl.x-c.x,ME.it.pl.z-c.z)<3.2)near=true;
+  if(!near)for(const p of PEDS)if(p.mode!=='rag'&&Math.hypot(p.x-c.x,p.z-c.z)<2.6){near=true;break;}
+  const was=D.k;D.k=clamp(D.k+(near?1:-1)*dt*1.4,0,1);if(was===0&&D.k>0&&sndOK()){const t=DAC.currentTime,k=sndAt(c);burst(t,0.6,500,0.6,0.04*k,'lowpass');ring(t+0.05,1319,0.5,0.03*k);ring(t+0.2,1047,0.6,0.025*k);}
+  const e=ezs(D.k);for(const L of D.leaves)L.g.position.x=L.x0+L.sd*e*(CSHOP.door.DW/2-0.05);}
+function clothStep(dt){if(!CSHOP.ok)return;clothMerge();clothDoorStep(dt);clothClerkStep(dt);
+  if(UI.open==='cloth'&&(!ME.it||ME.car||ME.rag||ME.dead||!inCloth(ME.it.pl.x,ME.it.pl.z,-0.5)))uiClose();}
+function clothInteract(){if(!ME.it||ME.car||ME.rag||ME.dead||!CSHOP.ok||!CSHOP.clerk)return null;const P=ME.it.pl;if(!inCloth(P.x,P.z,-0.3))return null;
+  const q=clL(P.x,P.z),C=CSHOP.clerk;if((q.u>CSHOP.ku0-1.6&&q.u<CSHOP.ku0+0.2&&q.v>CSHOP.kv0-0.6&&q.v<CSHOP.kv1+0.6)||Math.hypot(P.x-C.x,P.z-C.z)<3.0)return {kind:'cloth',text:'E shop for clothes'};
+  return null;}
+
+/* ---------------------------------------------------------------------------
+   What's for sale. Each item sets part of the character's recipe (top, bottom, hat, shoes); colours are its options.
+--------------------------------------------------------------------------- */
+const CL_CAT={
+  top:{name:'Shirts',items:[
+    {id:'tee',name:'Crew tee',price:25,c:[0xf2f2ee,0x1d1e21,0x1f2d4a,0xb0282c,0x2f5a3a,0x7aa6d6,0xd1a23a,0x8b8f94],set:(R,c)=>{R.top={type:'shirt',c,sleeve:'short'};}},
+    {id:'polo',name:'Polo',price:38,c:[0xf2f2ee,0x1f2d4a,0x8aa0c0,0xd8ccaa,0x2f5a3a,0xe8506a],set:(R,c)=>{R.top={type:'polo',c,sleeve:'short'};}},
+    {id:'btn',name:'Button-up shirt',price:48,c:[0xf2f2ee,0xc9d9ee,0xe8c9d0,0x1d1e21,0x5a6a7a],set:(R,c)=>{R.top={type:'shirt',c,sleeve:'long'};}},
+    {id:'haw',name:'Hawaiian shirt',price:45,c:[0x2a7a9a,0xc8402a,0x2f5a3a,0xe8b84a,0x1f2d4a],set:(R,c)=>{R.top={type:'hawaiian',c,sleeve:'short'};}},
+    {id:'tank',name:'Tank top',price:18,c:[0xf2f2ee,0x1d1e21,0x8b8f94,0xb0282c,0x7aa6d6],set:(R,c)=>{R.top={type:'tank',c,sleeve:'none'};}},
+    {id:'swt',name:'Sweater',price:50,c:[0x8b8f94,0x1f2d4a,0x6a2430,0xcbbfa6,0x2f5a3a],set:(R,c)=>{R.top={type:'sweater',c,sleeve:'long'};}},
+    {id:'hood',name:'Hoodie',price:55,c:[0x8b8f94,0x1d1e21,0x1f2d4a,0x2f5a3a,0x6a2430,0xcbbfa6],set:(R,c)=>{R.top={type:'hoodie',c,c2:clShade(c,0.88),sleeve:'long'};}},
+    {id:'jkt',name:'Jacket over a tee',price:85,c:[[0x4f5a3a,0xf2f2ee],[0x1b1b1c,0x8b8f94],[0x3d5a80,0xf2f2ee],[0x9a7a52,0x1d1e21]],set:(R,c)=>{R.top={type:'jacket',c:c[0],c2:c[1],sleeve:'long'};}},
+    {id:'tie',name:'Shirt and tie',price:60,c:[[0xf2f2ee,0x1f2d4a],[0xc9d9ee,0x8a1e24],[0xe8c9d0,0x2e3033],[0xf2f2ee,0x1d1e21]],set:(R,c)=>{R.top={type:'tie',c:c[0],c2:c[1],sleeve:'long'};}},
+    {id:'blz',name:'Blazer',price:140,c:[[0x2e3033,0xf0f0ec],[0x1f2d4a,0xf0f0ec],[0xa88a62,0xc9d9ee],[0x1c1c1e,0xf0f0ec]],set:(R,c)=>{R.top={type:'blazer',c:c[0],c2:c[1],sleeve:'long'};}}]},
+  bot:{name:'Pants',items:[
+    {id:'jean',name:'Jeans',price:45,c:[0x2c3e66,0x4a6a96,0x7d9cc2,0x1f2023,0x5a5d62],set:(R,c)=>{R.bot={type:'jeans',c};}},
+    {id:'chino',name:'Chinos',price:40,c:[0xb8a47e,0x5d6141,0x26314a,0xcfc6b0],set:(R,c)=>{R.bot={type:'chinos',c};}},
+    {id:'trou',name:'Dress trousers',price:70,c:[0x18191b,0x34363a,0x1e2638],set:(R,c)=>{R.bot={type:'trousers',c};}},
+    {id:'jog',name:'Joggers',price:35,c:[0x8b8f94,0x1d1e21,0x1f2d4a,0x2f5a3a],set:(R,c)=>{R.bot={type:'joggers',c};}},
+    {id:'short',name:'Shorts',price:28,c:[0xb8a47e,0x26314a,0x1f2023,0x5a7aa0,0x9a2a2a],set:(R,c)=>{R.bot={type:'shorts',c};}},
+    {id:'cargo',name:'Cargo shorts',price:32,c:[0xb8a47e,0x5d6141,0x5a5d62],set:(R,c)=>{R.bot={type:'cargo',c};}},
+    {id:'skirt',name:'Skirt',price:38,c:[0x1c1c1e,0x1f2d4a,0x5e1f2c,0x5a7aa0,0xe6dcc6],set:(R,c)=>{R.bot={type:'skirt',c,len:0.45};}}]},
+  hat:{name:'Hats',items:[
+    {id:'nohat',name:'No hat',price:0,c:[null],set:(R)=>{R.hat=null;R.hatC=null;}},
+    {id:'cap',name:'Baseball cap',price:20,c:[0x1c1c1e,0x1f2d4a,0xb0282c,0xf2f2ee,0x2f5a3a,0xd8601a],set:(R,c)=>{R.hat='cap';R.hatC=c;}},
+    {id:'bean',name:'Beanie',price:15,c:[0x1c1c1e,0x8b8f94,0x6a2430,0xd1a23a,0x1f2d4a],set:(R,c)=>{R.hat='beanie';R.hatC=c;}},
+    {id:'buck',name:'Bucket hat',price:25,c:[0xb8a47e,0x1c1c1e,0xf2f2ee,0x26314a],set:(R,c)=>{R.hat='bucket';R.hatC=c;}},
+    {id:'fed',name:'Fedora',price:60,c:[0x1c1c1e,0x6a6c70,0xb09470,0x5a4030],set:(R,c)=>{R.hat='fedora';R.hatC=c;}},
+    {id:'sun',name:'Sun hat',price:30,c:[0xe8dcc0,0xd8c8a0,0xf0ece0],set:(R,c)=>{R.hat='sunhat';R.hatC=c;}}]},
+  shoe:{name:'Shoes',items:[
+    {id:'snk',name:'Sneakers',price:65,c:[[0xf2f2f0,0xf2f2f0],[0x1c1c1e,0xf2f2f0],[0x8b8f94,0xf2f2f0],[0x26314a,0xe8d8b0]],set:(R,c)=>{R.shoeT='sneaker';R.shoes=c[0];R.sole=c[1];R.boots=0;}},
+    {id:'run',name:'Running shoes',price:90,c:[[0xc8302c,0xf2f2ee],[0x2a62c8,0xf2f2ee],[0x8ac83a,0xf2f2ee],[0x1c1c1e,0x1c1c1e]],set:(R,c)=>{R.shoeT='runner';R.shoes=c[0];R.sole=c[1];R.boots=0;}},
+    {id:'boot',name:'Work boots',price:120,c:[[0x5a3a20,0x2a1d14],[0x1a1a1a,0x111111],[0x9a7046,0x3a2a1c]],set:(R,c)=>{R.shoeT='boot';R.shoes=c[0];R.sole=c[1];R.boots=1;}},
+    {id:'dress',name:'Dress shoes',price:110,c:[[0x111111,0x111111],[0x4a2a18,0x2a1a10]],set:(R,c)=>{R.shoeT='dress';R.shoes=c[0];R.sole=c[1];R.boots=0;}},
+    {id:'loaf',name:'Loafers',price:85,c:[[0x5a3a22,0x2a1a10],[0x1c1c1e,0x111111],[0x8a6a44,0x3a2a1c]],set:(R,c)=>{R.shoeT='loafer';R.shoes=c[0];R.sole=c[1];R.boots=0;}},
+    {id:'sand',name:'Sandals',price:30,c:[[0x8a6a44,0x6a4a32],[0x1c1c1e,0x2a2a2e],[0xd8c8a8,0x8a6a44]],set:(R,c)=>{R.shoeT='sandal';R.shoes=c[0];R.sole=c[1];R.boots=0;}}]}};
+function clShade(c,k){const C=new THREE.Color(c);C.multiplyScalar(k);return C.getHex();}
+function clItem(cat,id){return (CL_CAT[cat]||{items:[]}).items.find(i=>i.id===id)||null;}
+/* what someone has on: their character's recipe with their bought pieces on top. O: {top:[id,ci], bot, hat, shoe} */
+function clOutfitApply(R0,O){const R=Object.assign({},R0);if(!O)return R;let k='';
+  for(const cat of ['top','bot','hat','shoe']){const p=O[cat];if(!p)continue;const it=clItem(cat,p[0]);if(!it||!(p[1] in it.c))continue;it.set(R,it.c[p[1]]);k+=(k?',':'')+cat+'.'+p[0]+'.'+p[1];}
+  // a new look: its own description and geometry (the face and body stay the character's)
+  if(k){delete R._spec;R.ofk=k;}
+  // a dress is top and bottom at once: one half bought, the other becomes a plain piece in the dress's colour
+  if(O.top&&R.bot&&R.bot.type==='dress'&&R.top.type!=='dress')R.bot={type:'skirt',c:R0.bot.c,len:0.5};
+  if(O.bot&&R.top&&R.top.type==='dress'&&R.bot.type!=='dress')R.top={type:'shirt',c:R0.top.c,sleeve:'short'};
+  return R;}
+function clSaved(name){const A=SAVE.outfit||{};return A[name]||null;}
+function clOutfitR(P0){return clOutfitApply(P0.R,clSaved(P0.name));}
+// for others online: a short text of the outfit
+function clNetKey(){const it=ME.it;if(!it)return '';const O=clSaved(it.name);if(!O)return '';let s='';for(const cat of ['top','bot','hat','shoe'])if(O[cat])s+=(s?'|':'')+cat+':'+O[cat][0]+':'+O[cat][1];return s;}
+function clNetParse(k){if(!k||typeof k!=='string'||k.length>120)return null;const O={};for(const part of k.split('|')){const [cat,id,ci]=part.split(':');if(CL_CAT[cat]&&clItem(cat,id))O[cat]=[id,ci|0];}return O;}
+/* put an outfit on the player: a new body in place of the old (the guns and the bat move across) */
+function clWear(R){const it=ME.it;if(!it||ME.car||ME.rag||ME.dead)return false;
+  try{wpSnapHolster();}catch(e){}try{melStow();}catch(e){}
+  const old=it.g,g=buildNPC(R);g.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true;}});
+  g.position.copy(old.position);g.rotation.copy(old.rotation);const st=old.userData.npc.st;if(st)g.userData.npc.st=st;
+  it.node.remove(old);it.node.add(g);it.g=g;it.R=R;
+  try{armPlayer(true);}catch(e){console.warn('arm',e);}
+  // the old body's own pieces go; shared materials (the people's) stay. Looks tried on and left are let go of
+  try{if(typeof PCACHE!=='undefined'){const keep=R._spec&&R._spec.key;for(const k of [...PCACHE.keys()])if(k.includes('|'+it.name+'|')&&/\|(top|bot|hat|shoe)\./.test(k)&&!(keep&&k.startsWith(keep))){const G=PCACHE.get(k);PCACHE.delete(k);
+    for(const q of ['skin','cloth','hair'])if(G&&G[q]&&!(it.g.userData.npc.meshes&&[...it.g.userData.npc.meshes.hi,...it.g.userData.npc.meshes.lo].some(m=>m.geometry===G[q])))G[q].dispose();}}}catch(e){}
+  try{if(typeof P_LIVE!=='undefined'&&P_LIVE.delete)P_LIVE.delete(old);}catch(e){}
+  return true;}
+const clOwnKey=(cat,id,ci)=>cat+':'+id+':'+ci;
+function clOwned(cat,id,ci){const it=clItem(cat,id);return !!it&&(it.price===0||!!(SAVE.owned&&SAVE.owned[clOwnKey(cat,id,ci)]));}
+function clWearing(cat,id,ci){const O=clSaved(ME.it&&ME.it.name);return !!(O&&O[cat]&&O[cat][0]===id&&O[cat][1]===ci);}
+/* ---- the counter: the menu ---- */
+function clothOpen(){const it=ME.it;if(!it)return;UI.open='cloth';CL.msg='';CL.sel=null;CL.base=JSON.parse(JSON.stringify(clSaved(it.name)||{}));
+  if(document.pointerLockElement)document.exitPointerLock();
+  // turn round to face the camera, to see what you've got on
+  it.pl.psi=ME.yaw+Math.PI;try{it.node.rotation.set(0,it.pl.psi,0);}catch(e){}
+  let e=g$('gcloth');if(!e){e=document.createElement('div');e.id='gcloth';e.style.cssText='position:absolute;inset:0;pointer-events:auto';(g$('ghud')||document.body).appendChild(e);e.addEventListener('click',clothClick);}
+  e.hidden=false;clothRender();ME.lockWas=false;}
+function clothClose(){const e=g$('gcloth');if(e)e.hidden=true;
+  // walked off without paying: your own clothes back on
+  if(CL.sel&&ME.it){CL.sel=null;clWear(clOutfitR({R:clBaseR(),name:ME.it.name}));}}
+function clBaseR(){const it=ME.it,P=PEOPLE.find(p=>p.name===it.name);return P?P.R:it.R;}
+function clSw(c){const h=x=>'#'+(x>>>0).toString(16).padStart(6,'0');if(c==null)return 'background:repeating-linear-gradient(45deg,#555 0 4px,#333 4px 8px)';
+  return Array.isArray(c)?'background:linear-gradient(135deg,'+h(c[0])+' 0 55%,'+h(c[1])+' 55% 100%)':'background:'+h(c);}
+function clothRender(){const el=g$('gcloth');if(!el)return;const cat=CL.tab,C=CL_CAT[cat];
+  let h='<div class="gpanel" role="dialog" aria-label="Pelican Threads" style="left:auto;right:28px;top:50%;transform:translateY(-50%);animation:none;width:min(430px,calc(100vw - 32px));border-top-color:#e2b35b">'+
+    '<div class="eyebrow">Pelican Road · Clothing, shoes &amp; hats</div><h3>Pelican Threads</h3>'+
+    '<div class="wal">Cash<b>'+fmt$(SAVE.cash)+'</b> Bank<b>'+fmt$(SAVE.bank)+'</b></div>'+
+    '<div style="display:flex;gap:6px;margin:2px 0 6px;flex-wrap:wrap">'+Object.keys(CL_CAT).map(k=>'<button type="button" class="gbtn'+(k===cat?' go':'')+'" data-tab="'+k+'">'+CL_CAT[k].name+'</button>').join('')+'</div>';
+  for(const it of C.items){const selHere=CL.sel&&CL.sel.cat===cat&&CL.sel.id===it.id;
+    h+='<div class="gitem"><div><div class="nm">'+it.name+' <span style="opacity:.6;font-weight:500">'+(it.price?fmt$(it.price):'')+'</span></div>'+
+      '<div style="display:flex;gap:7px;margin-top:7px;flex-wrap:wrap">'+it.c.map((c,ci)=>{const on=selHere&&CL.sel.ci===ci,wear=clWearing(cat,it.id,ci),own=clOwned(cat,it.id,ci)&&it.price>0;
+        return '<button type="button" aria-label="'+it.name+' colour '+(ci+1)+'" data-it="'+it.id+'" data-ci="'+ci+'" title="'+(wear?'wearing':own?'yours':'try it on')+'" style="width:26px;height:26px;border-radius:50%;cursor:pointer;'+clSw(c)+';border:2px solid '+(on?'#e2b35b':wear?'#7fe08a':'rgba(255,255,255,.25)')+';box-shadow:'+(on?'0 0 0 2px rgba(226,179,91,.35)':'none')+';position:relative">'+(own&&!wear?'<span style="position:absolute;right:-3px;bottom:-3px;width:9px;height:9px;border-radius:50%;background:#7fe08a"></span>':'')+'</button>';}).join('')+'</div></div><div class="acts">';
+    if(selHere){const ci=CL.sel.ci,own=clOwned(cat,it.id,ci),wear=clWearing(cat,it.id,ci);
+      if(wear)h+='<span class="gtag" style="color:#7fe08a!important">wearing</span>';
+      else if(own)h+='<button type="button" class="gbtn go" data-wear="1">Wear</button>';
+      else h+='<button type="button" class="gbtn" data-buy="cash"'+(SAVE.cash<it.price?' disabled':'')+'>Cash</button><button type="button" class="gbtn go" data-buy="bank"'+(SAVE.bank<it.price?' disabled':'')+'>Card</button>';}
+    h+='</div></div>';}
+  h+='<div class="gtag" style="margin-top:8px;opacity:.75">Pick a colour to try it on. Pay to keep it; what you\'ve bought you can wear again for free.</div><div class="gmsg">'+(CL.msg||'')+'</div>'+
+    '<div style="display:flex;justify-content:flex-end;margin-top:6px"><button type="button" class="gbtn go" data-close="1">Done</button></div></div>';
+  el.innerHTML=h;}
+function clothTry(cat,id,ci){const it=ME.it;if(!it)return;const O=JSON.parse(JSON.stringify(clSaved(it.name)||{}));O[cat]=[id,ci];
+  CL.sel={cat,id,ci};clWear(clOutfitApply(clBaseR(),O));}
+function clothKeep(){const it=ME.it,s=CL.sel;if(!it||!s)return;SAVE.outfit=SAVE.outfit||{};const O=SAVE.outfit[it.name]=SAVE.outfit[it.name]||{};O[s.cat]=[s.id,s.ci];
+saveGame();CL.sel=null;clWear(clOutfitR({R:clBaseR(),name:it.name}));}
+function clothClick(e){const t=e.target.closest('button');if(!t){if(e.target.id==='gcloth')uiClose();return;}
+  if(t.dataset.close){uiClose();return;}
+  if(t.dataset.tab){CL.tab=t.dataset.tab;CL.msg='';clothRender();return;}
+  if(t.dataset.it){const cat=CL.tab,id=t.dataset.it,ci=+t.dataset.ci;
+    if(clWearing(cat,id,ci)){if(CL.sel){CL.sel=null;clWear(clOutfitR({R:clBaseR(),name:ME.it.name}));}CL.msg='You have that on.';clothRender();return;}
+    clothTry(cat,id,ci);const it=clItem(cat,id);CL.msg=clOwned(cat,id,ci)?'Yours already: wear it for free.':it.name+', '+fmt$(it.price)+'. Pay to keep it.';clothRender();return;}
+  if(t.dataset.wear){const s=CL.sel;clothKeep();CL.msg='Changed.';clothRender();return;}
+  if(t.dataset.buy){const s=CL.sel;if(!s)return;const it=clItem(s.cat,s.id);if(!pay(it.price,t.dataset.buy)){CL.msg='Not enough money.';clothRender();return;}
+    SAVE.owned=SAVE.owned||{};SAVE.owned[clOwnKey(s.cat,s.id,s.ci)]=1;clothKeep();sndRegister();CL.msg=it.name+': it\'s yours.';clothRender();}}
+/* ---- the map: a hanger ---- */
+function hangerIcon(x,s){x.save();x.scale(s,s);x.strokeStyle='#e2b35b';x.lineWidth=1.6;x.lineJoin='round';x.beginPath();x.moveTo(-5.5,3.5);x.lineTo(0,-0.5);x.lineTo(5.5,3.5);x.closePath();x.stroke();
+  x.beginPath();x.arc(0,-2.6,1.7,Math.PI*1.1,Math.PI*2.2);x.stroke();x.restore();}
+function clothBlips(x,toScreen,W,H){if(!CSHOP.ok)return;const c=clW(CSHOP.door.u,0,CSHOP.door.v),q=toScreen(c.x,c.z);if(!q)return;const R=W/2-14;let dx=q[0]-W/2,dy=q[1]-H/2;const l=Math.hypot(dx,dy);if(l>R){dx*=R/l;dy*=R/l;}
+  x.save();x.translate(W/2+dx,H/2+dy);x.beginPath();x.arc(0,0,8,0,TAU);x.fillStyle='#1d2a3a';x.fill();x.lineWidth=1.5;x.strokeStyle='#e2b35b';x.stroke();hangerIcon(x,0.85);x.restore();}
+function clothMapBlip(x,P){if(!CSHOP.ok)return;const c=clW(CSHOP.door.u,0,CSHOP.door.v),q=P(c.x,c.z);x.save();x.translate(q[0],q[1]);x.beginPath();x.arc(0,0,9,0,TAU);x.fillStyle='#1d2a3a';x.fill();x.lineWidth=2;x.strokeStyle='#e2b35b';x.stroke();hangerIcon(x,1);x.restore();}
+
 function toolW(u,y,v){const S=window.TOOL_SHOP;return new THREE.Vector3(S.A.x+S.ux*u+S.vx*v,(TSHOP.y||0)+y,S.A.z+S.uz*u+S.vz*v);}
 function toolL(x,z){const S=window.TOOL_SHOP,dx=x-S.A.x,dz=z-S.A.z;return {u:dx*S.ux+dz*S.uz,v:dx*S.vx+dz*S.vz};}
 function inTool(x,z,m){if(!TSHOP.ok)return false;const q=toolL(x,z);m=m||0;return q.u>TSHOP.uA+m&&q.u<TSHOP.uB-m&&q.v>m&&q.v<TSHOP.Dr-m;}
@@ -23813,7 +24246,7 @@ async function netStart(){if(!NET.want||NET.on)return;NET.want=false;NET.on=true
 function netStop(){if(!NET.on)return;if(NET.dens0!==undefined){CFG.play.density=NET.dens0;NET.dens0=undefined;}if(NET.acct&&NET.dirty)acctPush();if(NET.room)NET.room.leave();NET.room=null;NET.on=false;NET.ride=null;try{nwClear();}catch(e){}
   for(const R of NET.rem.values())netRemDrop(R);NET.rem.clear();try{CYC.last=null;todName='';if(STARS)STARS.material.opacity=1;applyPlay();}catch(e){}const h=g$('gnet');if(h)h.remove();if(NET.tags){NET.tags.remove();NET.tags=null;}}
 // what I tell the others
-function netState(){const it=ME.it;if(!it)return null;const P=it.pl,v=DRIVE;const o={n:NET.name,jt:NET.jt,ri:pickI,w:WANT.stars|0,ws:WANT.state==='pursuit'?1:WANT.state==='search'?2:WANT.state==='evade'?3:0};
+function netState(){const it=ME.it;if(!it)return null;const P=it.pl,v=DRIVE;const o={n:NET.name,jt:NET.jt,ri:pickI,of:clNetKey(),w:WANT.stars|0,ws:WANT.state==='pursuit'?1:WANT.state==='search'?2:WANT.state==='evade'?3:0};
   if(NET.ride&&NET.ride.seq){const P2=it.pl;o.x=+P2.x.toFixed(2);o.y=+P2.y.toFixed(2);o.z=+P2.z.toFixed(2);o.h=+P2.psi.toFixed(3);o.g=NET.ride.seq.ph==='walk'?0.9:0;o.sitW={id:NET.ride.id,s:NET.ride.seat};}
   else if(NET.ride){const R=NET.rem.get(NET.ride.id);o.sit={id:NET.ride.id,s:NET.ride.seat};if(R&&R.car){o.x=+R.car.node.position.x.toFixed(2);o.z=+R.car.node.position.z.toFixed(2);o.y=+R.car.node.position.y.toFixed(2);}}
   else if(v){const ph=v.ph,cp=Math.cos(ph.psi),sp=Math.sin(ph.psi);o.c={k:v.key,col:v.color,x:+ph.x.toFixed(2),y:+v.node.position.y.toFixed(2),z:+ph.z.toFixed(2),h:+ph.psi.toFixed(3),
@@ -23832,7 +24265,7 @@ function netSend(dt){if(!NET.room)return;NET.sendT-=dt;const moving=!!(DRIVE&&Ma
 /* ---- the others ---- */
 function netRem(id){let R=NET.rem.get(id);if(R)return R;R={id,g:null,node:null,ri:-1,car:null,carKey:'',cops:[],t:0,pos:new THREE.Vector3(),psi:0,seen:0};NET.rem.set(id,R);return R;}
 function netRemDrop(R){if(R.node)scene.remove(R.node);if(R.car){try{alarmStop(R.car);}catch(e){}scene.remove(R.car.node);R.car=null;}if(R.left){scene.remove(R.left.v.node);R.left=null;}R.cops.forEach(c=>scene.remove(c.node));R.cops=[];if(R.tag)R.tag.remove();}
-function netRemBody(R,ri){if(R.g&&R.ri===ri)return;if(R.node)scene.remove(R.node);const g=buildNPC(NPCS[ri]||NPCS[0]),node=new THREE.Group();node.add(g);g.traverse(o=>{if(o.isMesh)o.castShadow=true;});scene.add(node);R.g=g;R.node=node;R.ri=ri;}
+function netRemBody(R,ri,of){of=typeof of==='string'?of:'';if(R.g&&R.ri===ri&&(R.of||'')===of)return;if(R.node)scene.remove(R.node);const g=buildNPC(clOutfitApply(NPCS[ri]||NPCS[0],clNetParse(of))),node=new THREE.Group();node.add(g);g.traverse(o=>{if(o.isMesh)o.castShadow=true;});scene.add(node);R.g=g;R.node=node;R.ri=ri;R.of=of;}
 function netRemCar(R,c){const ck=c.k+'|'+c.col;if(R.car&&R.carKey===ck&&!(c.u&&R.car.nwU&&R.car.nwU!==c.u))return R.car;if(R.car){scene.remove(R.car.node);R.car=null;}
   // the car they just got out of, or one of theirs standing here: the same car carries on (its dents, its open door)
   let v=null;if(R.left&&R.left.key===ck){v=R.left.v;R.left=null;}
@@ -23842,7 +24275,7 @@ function netRemCar(R,c){const ck=c.k+'|'+c.col;if(R.car&&R.carKey===ck&&!(c.u&&R
 function netRemCop(R,i){if(R.cops[i])return R.cops[i];const v=buildVehicle(COP_KEYS[0],'#f3f5f1');if(!v)return null;scene.add(v.node);R.cops[i]=v;v.cur=null;return v;}
 const _nq=new THREE.Vector3();
 function netRemStep(dt){const seen=new Set(),aud=[];
-  for(const p of NET.peers){const pr=p.pr;if(!pr||typeof pr.x!=='number'||!isFinite(pr.x)){if(pr)window.__badPr=JSON.stringify(pr).slice(0,300);continue;}seen.add(p.id);const R=netRem(p.id);R.pr=pr;netRemBody(R,(pr.ri|0)%Math.max(1,NPCS.length));const g=R.g;
+  for(const p of NET.peers){const pr=p.pr;if(!pr||typeof pr.x!=='number'||!isFinite(pr.x)){if(pr)window.__badPr=JSON.stringify(pr).slice(0,300);continue;}seen.add(p.id);const R=netRem(p.id);R.pr=pr;netRemBody(R,(pr.ri|0)%Math.max(1,NPCS.length),pr.of);const g=R.g;
     // in their own car: placed, then posed by the game's own car code (suspension, wheels, steering, lights, brake lights, doors)
     // their snapshots, by their clock (a car's and a person's kept apart: getting in or out starts afresh)
     const kind=pr.c&&typeof pr.c.x==='number'?'c':'f';if(R.kind!==kind){R.kind=kind;R.pb=[];}
@@ -25726,6 +26159,8 @@ TRPAR.run=function(B,h){const T=TRPAR,t0=performance.now();
 // newest first; the top entry is what the "updated" card lists
 const CHANGELOG=[
   {title:'What\'s new',notes:[
+    'New: Pelican Threads, a clothing store in the corner of the glass condo block at Pelican Road and Flagler Road (a hanger on the map). Walk in through the sliding door: racks of shirts, a wall of trousers, a shoe wall, a hat wall, window mannequins, fitting rooms, and a clerk at the register',
+    'Buy clothes at the counter (E): shirts (tees, polos, button-ups, Hawaiian shirts, sweaters, hoodies, jackets, shirt and tie, blazers), pants (jeans, chinos, dress trousers, joggers, shorts, cargo shorts, skirts), hats (caps, beanies, bucket hats, fedoras, sun hats) and shoes (sneakers, runners, boots, dress shoes, loafers, sandals), each in several colours. Pick one to try it on, pay cash or card to keep it; anything you've bought you can put back on for free. Your clothes are saved for each character and your friends online see them',
     'Witnesses are quicker on the phone: a call to the police now goes through 5 seconds after they start dialling, not 10, so you have half the time to stop them',
     'Trees no longer reach up through the expressway: a tree standing under the deck or beside a raised road is grown to fit under it, or left out if it cannot fit, so no treetops sit on the carriageway, and cars on the deck no longer hit trunks standing on the ground below it',
     'Police lights overhaul: every Bayshore PD cruiser carries the same full LED package, fitted to each model: the roof bar (front, rear and end heads, white takedowns in the middle), four grille heads, the push-bar heads, front and rear bumper heads, a deck bar inside the back glass, a visor bar inside the windshield, side heads front and rear, a head on each mirror and hideaways in the head and tail lamps. Each head is a row of individual LEDs, dark behind a clear lens when off',
@@ -26464,7 +26899,7 @@ function drawMini(){if(!ME.it)return;
   {const rr=34;x.beginPath();x.moveTo(rr,0);x.arcTo(W,0,W,H,rr);x.arcTo(W,H,0,H,rr);x.arcTo(0,H,0,0,rr);x.arcTo(0,0,W,0,rr);x.closePath();x.clip();}
   miniLayer(x,W,H,cx,cy,rot,k,px,pz);
   const toScreen=(wx,wz)=>{const dx=(wx-o.x)*MINI_SCALE*k,dz=(wz-o.z)*MINI_SCALE*k,c=Math.cos(rot),s=Math.sin(rot);return[cx+dx*c-dz*s,cy+dx*s+dz*c];};
-  try{gpsMini(x,toScreen,W,H);}catch(e){}try{wantedMini(x,toScreen,W,H);}catch(e){}miniBlip(x,toScreen,W,H);try{shopBlips(x,toScreen,W,H);}catch(e){}try{toolBlips(x,toScreen,W,H);}catch(e){}try{stationBlip(x,toScreen);}catch(e){}
+  try{gpsMini(x,toScreen,W,H);}catch(e){}try{wantedMini(x,toScreen,W,H);}catch(e){}miniBlip(x,toScreen,W,H);try{shopBlips(x,toScreen,W,H);}catch(e){}try{toolBlips(x,toScreen,W,H);}catch(e){}try{clothBlips(x,toScreen,W,H);}catch(e){}try{stationBlip(x,toScreen);}catch(e){}
   // a soft shade along the top, for the readouts
   {const g=x.createLinearGradient(0,0,0,H*0.3);g.addColorStop(0,'rgba(10,6,22,.55)');g.addColorStop(1,'rgba(10,6,22,0)');x.fillStyle=g;x.fillRect(0,0,W,H*0.3);}
   if(GPS.wp&&GPS.route){const G=gpsGraph(),R=GPS.route;let rem=0;for(let i=GPS.ri+1;i<R.length;i++)rem+=Math.hypot(G.X[R[i]]-G.X[R[i-1]],G.Z[R[i]]-G.Z[R[i-1]]);
@@ -26517,7 +26952,7 @@ function step(dt){if(MODE==='play'&&WP.wheel&&!NET.on)dt*=0.3;const live=liveMod
     else if(ME.rag){const R=ME.rag,P=ME.it.pl;if(R.mode!=='up'){P.x=R.p[0].x;P.z=R.p[0].z;P.y=groundAt(P.x,P.z,R.p[0].y+0.5).y;}}
     else{// on foot: a car coming into you knocks you down
       const P=ME.it.pl,riding=NET.ride&&!NET.ride.seq,h=!riding&&!ME.climb&&!ME.dead&&carHitting(P.x,P.z,P.y,0.3);if(h){ME.punch=null;WANT.surr.on=false;knockDown(h);carHitHurt(h);}else if((WANT.surr.on||WANT.busted)&&!ME.climb){wSurrPose(dt);}else{playStep(dt);playerFightStep(dt);}}t0=pfT('player',t0);
-    shopStep(dt);try{toolStep(dt);}catch(e){console.warn('tools',e);}try{netStep(dt);}catch(e){console.warn('net',e);}if(NET.ride&&!NET.ride.seq)try{netRidePlace();}catch(e){}wpStep(dt);fxStep(dt);t0=pfT('guns',t0);
+    shopStep(dt);try{toolStep(dt);}catch(e){console.warn('tools',e);}try{clothStep(dt);}catch(e){console.warn('cloth',e);}try{netStep(dt);}catch(e){console.warn('net',e);}if(NET.ride&&!NET.ride.seq)try{netRidePlace();}catch(e){}wpStep(dt);fxStep(dt);t0=pfT('guns',t0);
     if(NET.on&&!(DRIVE&&!ME.seq)&&!(NET.ride&&!NET.ride.seq))try{NET.pzC=nwPoseOut(ME.it.g);NET.pzT=ME.t;}catch(e){}
     if(!DRIVE&&!ME.car){const P=ME.it.pl;PED.x=P.x;PED.z=P.z;PED.y=P.y;}   // traffic must always know where you really are
     TR.setPlayer(DRIVE?DRIVE.ph:ME.car?ME.car.ph:PED);TR.police.frame(dt);TR.frame(dt);t0=pfT('traffic',t0);trafficDamageStep(dt);trafficPanelsStep(dt);t0=pfT('traffic damage',t0);placeCam(dt);TR.visuals(dt);trafficLampsPost();flatPost(dt);TR.audio();
@@ -26539,7 +26974,7 @@ window.SIG_STATE=(ni,ax)=>TR.sig(ni,ax);
 // the world script has already started; hook up input once its renderer exists
 const waitR=setInterval(()=>{if(typeof renderer!=='undefined'&&renderer&&renderer.domElement){clearInterval(waitR);bindInput();}},50);
 // test hooks (headless checks)
-window.BAYG={_pol:()=>({WANT,WCOPS,wStars,crime,wMe,wCrewOut,units:()=>TR.pd.units(),PLAYER,shoot,WPN,PEDS,FX,GUNS_DROP,surfOf,traceAll,pedStartShoot,pedFlee,WD,matAt,heightAt,WP,MOUSE,giveGun,wpEquip,SAVE,TR,emWorld,applyTOD:n=>applyTOD(n)}),scene:()=>scene,wSceneSlot,wGunpoint,personShot,wpSpread,pdBrain,gautoApply,GAUTO,GAM,gautoFrame,gautoSpec,gautoUser,WALLS_:WALLS,POSTS_:POSTS,gridAt,gpsNear,wPursuit,plWorld,insideBuilding,wAutoDrive,pdPlan,roadAt,TRAIL,hitV:hitVehicle,NET,NW,PARK,alarmStart,pauseOn,pauseOff,liveMode,netKeyF,pedRag,nwVehDentOut,nwPoseOut,nwGlass,nwPartsMask,RAGS,hitVehicleV:(v,dx,dz,m)=>hitVehicle(v,dx,dz,m),nwPack,nwTookPuppet,nwAdopt,nwPatrolsNear,netStart,netKeyF,netJack,netCarNear,netRideOn,netRideOff,acctCreate,acctLogin,DRIVE_:()=>DRIVE,Q_MEL,melAttach,UI,TSHOP,MEL,MELEE,melEquip,melSwing,ROB,robStart,dentVehicle,bodyUpset,hitVehicle,toolW,ATM_ALARMS,ME,PED,TR,CFG,startGame,toChars,toSpawn,toMenu,pick:i=>{pickI=i;},spots:()=>{makeSpots();return SPOTS;},setSpot:i=>{spotI=i;customSpot=null;},spawnAt:(x,z)=>{const s=snapSpawn(x,z);customSpot={name:'test',x:s.x,z:s.z,psi:s.psi};},
+window.BAYG={_cl:()=>({CSHOP,CL,clothInteract,clothOpen,clothClick,clothRender,uiClose,interactHere,clWear,clOutfitR,clNetKey,SAVE,ME,camera,netRemBody:typeof netRemBody!=='undefined'?netRemBody:null,groundAt,TSHOP,toolW}),_pol:()=>({WANT,WCOPS,wStars,crime,wMe,wCrewOut,units:()=>TR.pd.units(),PLAYER,shoot,WPN,PEDS,FX,GUNS_DROP,surfOf,traceAll,pedStartShoot,pedFlee,WD,matAt,heightAt,WP,MOUSE,giveGun,wpEquip,SAVE,TR,emWorld,applyTOD:n=>applyTOD(n)}),scene:()=>scene,wSceneSlot,wGunpoint,personShot,wpSpread,pdBrain,gautoApply,GAUTO,GAM,gautoFrame,gautoSpec,gautoUser,WALLS_:WALLS,POSTS_:POSTS,gridAt,gpsNear,wPursuit,plWorld,insideBuilding,wAutoDrive,pdPlan,roadAt,TRAIL,hitV:hitVehicle,NET,NW,PARK,alarmStart,pauseOn,pauseOff,liveMode,netKeyF,pedRag,nwVehDentOut,nwPoseOut,nwGlass,nwPartsMask,RAGS,hitVehicleV:(v,dx,dz,m)=>hitVehicle(v,dx,dz,m),nwPack,nwTookPuppet,nwAdopt,nwPatrolsNear,netStart,netKeyF,netJack,netCarNear,netRideOn,netRideOff,acctCreate,acctLogin,DRIVE_:()=>DRIVE,Q_MEL,melAttach,UI,TSHOP,MEL,MELEE,melEquip,melSwing,ROB,robStart,dentVehicle,bodyUpset,hitVehicle,toolW,ATM_ALARMS,ME,PED,TR,CFG,startGame,toChars,toSpawn,toMenu,pick:i=>{pickI=i;},spots:()=>{makeSpots();return SPOTS;},setSpot:i=>{spotI=i;customSpot=null;},spawnAt:(x,z)=>{const s=snapSpawn(x,z);customSpot={name:'test',x:s.x,z:s.z,psi:s.psi};},
   groundAt,carY,mode:()=>MODE,spawnVehicle,hitVehicle:(dx,dz,m)=>hitVehicle(VEH,dx,dz,m),dmg:()=>DMG,enterCar,exitCar,phoneToggle,veh:()=>VEH,drive:()=>DRIVE,step:(n,dt)=>{for(let i=0;i<n;i++){clockT+=dt;step(dt);}},keys:KEYS,
 tryClimb,playStep,camera:()=>camera,SAVE,WP,SHOP,MOUSE,giveGun,wpEquip,wpFire,wpReload,traceAll,interact,shopOpen,atmOpen:()=>atmOpen(SHOP.atms[0]),uiClose,playerDie,respawnGo,FX,WPN,gunNoise,pedStartShoot,carBail,PLAYER_HP:()=>PLAYER.hp,shoot,fromTraffic,dbg:{fastRay,carList,carBoxT,carMeshes,traceCars,insideBuilding,wallPush,surfaceAt2,gridAt,WALLS,BLDG,shopL,inShop},pedNew,CARS:()=>CARS,fxCount:()=>({dec:FX.decals.length,cases:FX.caseL.length,bits:FX.bits.L.length,spr:FX.sprites.filter(e=>e.on).length}),render:()=>{try{gfxFrame(0.016,clockT);}catch(e){}renderFrame();},gfxApply,POST,REFL,LT,PHOTO,photoEnter,photoExit,photoStep,COVER,GPS,gpsOpen,gpsClose,gpsSet,gpsRoute,gpsNearest,WREF,LPOOL,LGLOW,shadowBudget,renderer:()=>renderer,police:()=>TR.police,peds:()=>PEDS,pedHit,playerPunch,PLAYER,dev:()=>({NPCS,buildNPC,npcPose,PEOPLE,apply,PZ}),rags:()=>RAGS,knockDown,carHitting,victims:()=>VICTIMS,vehKeys:()=>L.CIVIL.map(c=>c[0]),traffic:()=>TR.cars(),trafficDamageStep,applyPlay,applyGfx,cityAt,WANT,STAM,WCOPS,crime,wReport,wBusted,wClear,pdTake,wStars,wMe,wEyes,radioSay,SIREN,wSeatShot,wPlayerShot,wTase,wLights,TRPAR,parInit,THR,NATIVE,thrInit,wStealCruiser,wCruiserEnterable,TRAIL,pdTrail,PF,gpsRoute,gpsNearest,gpsGraph};
 })();
