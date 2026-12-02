@@ -21791,7 +21791,7 @@ function uiInit(){if(UIK)return;UIK=true;const st=document.createElement('style'
 #gammo em{display:block;font:500 11px var(--mono);letter-spacing:.1em;color:#ffb0a0;font-style:normal;text-transform:uppercase}
 #gcross{position:absolute;left:50%;top:50%;width:0;height:0;pointer-events:none}
 #gcross i{position:absolute;background:#fff;box-shadow:0 0 2px rgba(0,0,0,.9)}
-#gcross .dot{width:4px;height:4px;left:-2px;top:-2px;border-radius:50%}
+#gcross .dot{width:5px;height:5px;left:-2.5px;top:-2.5px;border-radius:50%;box-shadow:0 0 0 1.5px rgba(0,0,0,.55),0 0 6px rgba(0,0,0,.35)!important;transition:background .08s,transform .12s}#gcross .dot.on{background:#ff3b3b!important;transform:scale(1.25)}#gcross .ring{position:absolute;border-radius:50%;border:1.5px solid rgba(255,255,255,.5);box-shadow:0 0 2px rgba(0,0,0,.5);pointer-events:none;transition:opacity .12s}
 #gcross .hm{position:absolute;left:-11px;top:-11px;width:22px;height:22px;opacity:0;transition:opacity .25s}
 #gcross .hm:before,#gcross .hm:after{content:'';position:absolute;left:10px;top:-2px;width:2px;height:26px;background:#fff;box-shadow:0 0 2px #000}
 #gcross .hm:before{transform:rotate(45deg)}#gcross .hm:after{transform:rotate(-45deg)}
@@ -21828,7 +21828,7 @@ function uiInit(){if(UIK)return;UIK=true;const st=document.createElement('style'
   const hud=g$('ghud');const mk=(id,html)=>{let e=g$(id);if(!e){e=document.createElement('div');e.id=id;e.innerHTML=html||'';hud.appendChild(e);}return e;};
   mk('ghurt');mk('gmoney','<b id="gcash"></b><small id="gbank"></small><div class="dlt" id="gdlt"></div>');
   mk('gammo','<small id="gwname"></small><b id="gmag"></b><span id="gres"></span><em id="greload"></em>').hidden=true;
-  mk('gcross','<i class="dot"></i><i class="t" style="width:2px;height:7px;left:-1px"></i><i class="b" style="width:2px;height:7px;left:-1px"></i><i class="l" style="width:7px;height:2px;top:-1px"></i><i class="r" style="width:7px;height:2px;top:-1px"></i><div class="hm"></div>').hidden=true;
+  mk('gcross','<b class="ring"></b><i class="dot"></i><div class="hm"></div>').hidden=true;
   mk('gwheel').hidden=true;
   const shop=mk('gshop');shop.hidden=true;shop.style.cssText='position:absolute;inset:0;pointer-events:auto';
   const atm=mk('gatm');atm.hidden=true;atm.style.cssText='position:absolute;inset:0;pointer-events:auto';
@@ -22361,14 +22361,18 @@ function wpHud(force){const am=g$('gammo'),cr=g$('gcross');if(!am)return;const i
   am.hidden=!id;if(id){const W=WPN[id];g$('gwname').textContent=W.name+(W.auto?(WP.auto?' · auto':' · semi'):'');g$('gmag').textContent=SAVE.mag[id]||0;g$('gres').textContent='/ '+(SAVE.ammo[W.cal]||0);
     g$('greload').textContent=WP.reload?'Reloading…':(SAVE.mag[id]||0)===0?((SAVE.ammo[W.cal]||0)?'R to reload':'Out of ammo'):'';}
   const show=!!id&&(WP.aimK>0.3||WP.dby||WP.fireT<0.6)&&!WP.seq&&!COVER.blind;cr.hidden=!show;
-  if(show){const W=WPN[id],sp=wpSpread(W),px=Math.max(3,sp*innerHeight/ (2*Math.tan(camera.fov*Math.PI/360)));
-    const set=(c,x,y)=>{const e=cr.querySelector('.'+c);e.style.transform='translate('+x+'px,'+y+'px)';};set('t',0,-px-8);set('b',0,px+1);set('l',-px-8,0);set('r',px+1,0);}}
+  if(show){const W=WPN[id],sp=wpSpread(W),px=Math.max(0,sp*innerHeight/(2*Math.tan(camera.fov*Math.PI/360)));
+    const h=WP.crossHit,on=!!(h&&h.kind==='person'&&h.who&&!h.who.dead&&h.tk!=='me')||!!(h&&h.kind==='occupant');
+    const d=cr.querySelector('.dot');if(d&&d._on!==on){d._on=on;d.classList.toggle('on',on);}
+    const r=cr.querySelector('.ring');if(r){const R=Math.round(px*2)/2;if(r._R!==R){r._R=R;r.style.width=r.style.height=(2*R)+'px';r.style.left=r.style.top=(-R-0.75)+'px';}const op=R<5?0:Math.min(1,(R-5)/8);if(r._op!==op){r._op=op;r.style.opacity=op;}}}}
 function hitMark(kill){const e=document.querySelector('#gcross .hm');if(!e)return;e.classList.toggle('kill',!!kill);e.style.transition='none';e.style.opacity=1;void e.offsetWidth;e.style.transition='opacity .35s';e.style.opacity=0;}
 
 /* ---------------------------------------------------------------------------
    Firing
 --------------------------------------------------------------------------- */
-function wpSpread(W){const mv=Math.hypot(PED.u||0,PED.v||0);return W.spread+WP.bloom+(WP.dby?0.014:0)+(WP.aimK<0.5&&!WP.dby?0.045:0)+(COVER.blind?0.055:0)+Math.min(0.05,mv*0.011);}
+function wpSpread(W){const mv=Math.hypot(PED.u||0,PED.v||0),aim=WP.aimK>=0.5&&!WP.dby&&!COVER.blind;
+  if(aim)return Math.max(0,WP.bloom-0.012)*0.35+Math.min(0.012,mv*0.003);
+  return W.spread*0.8+WP.bloom*0.7+(WP.dby?0.014:0)+(!WP.dby?0.024:0)+(COVER.blind?0.055:0)+Math.min(0.035,mv*0.008);}
 function wpReload(){const id=wpCur();if(!id||WP.reload||WP.seq)return;const W=WPN[id];if((SAVE.mag[id]||0)>=W.mag||!(SAVE.ammo[W.cal]>0))return;
   const dur=W.reload*((SAVE.mag[id]||0)===0?1.12:1),empty=(SAVE.mag[id]||0)===0;
   WP.reload={id,t:0,dur,ev:[{t:0.08*dur,f:()=>sndMag('out',W)},{t:0.62*dur,f:()=>sndMag('in',W)},{t:0.86*dur,f:()=>{if(empty||W.rifle)sndMag(W.rifle?'bolt':'slide',W);}}]};}
@@ -22377,7 +22381,7 @@ function wpFire(){const id=wpCur(),W=WPN[id],o=wpObj(WP.eq);if(!o)return;
   WP.lastShot=WP.clock;WP.fireT=0;SAVE.mag[id]--;try{animKick(ME.it.g,W.rifle?1.0:0.75);}catch(e){}if(SAVE.mag[id]===0)WP.locked[id]=!W.rifle;
   // the gun has to be up and pointing before the bullet leaves: from the hip it comes up first (a moment)
   ME.it.node.updateMatrixWorld(true);o.g.updateMatrixWorld(true);
-  const M=o.g.localToWorld(o.ud.muzzle.clone()),T=WP.aimTgt||crossTarget();
+  const M=o.g.localToWorld(o.ud.muzzle.clone()),T=(COVER.blind||WP.dby)?(WP.aimTgt||crossTarget()):crossTarget();
   let D=T.clone().sub(M);const dist=D.length();D.normalize();
   // spread: the gun's own, plus moving, plus firing fast, plus from the hip
   const sp=wpSpread(W);
@@ -22453,8 +22457,10 @@ function targets(o){const L=[];for(const p of PEDS)L.push({p,g:p.g,node:p.node,k
 const SHOOTERS=[];
 function zonesOf(g){g.updateMatrixWorld(true);const N=g.userData.npc,J=N.joints,A=N.arms,Lg=N.legs,w=o=>o.getWorldPosition(_V());
   const head=w(J.head),neck=w(J.neck),spine=w(J.spine),hips=w(J.hips),up=neck.clone().sub(spine).normalize();
-  return [['head',head.clone().addScaledVector(up,0.1),null,0.12,J.head],['chest',spine.clone().addScaledVector(up,0.04),neck.clone().addScaledVector(up,-0.04),0.165,J.chest],['pelvis',hips.clone().addScaledVector(up,-0.06),spine,0.155,J.hips],
-    ...['L','R'].flatMap(k=>[['arm',w(A[k].sh),w(A[k].el),0.058,A[k].sh],['arm',w(A[k].el),w(A[k].wr),0.05,A[k].el],['leg',w(Lg[k].hp),w(Lg[k].kn),0.085,Lg[k].hp],['leg',w(Lg[k].kn),w(Lg[k].an),0.065,Lg[k].kn]])];}
+  const k=Math.max(0.9,Math.min(1.2,(N.spec&&N.spec.W)||1))*1.06,shL=w(A.L.sh),shR=w(A.R.sh);
+  return [['head',head.clone().addScaledVector(up,0.1),null,0.125,J.head],['head',neck.clone().addScaledVector(up,0.02),head.clone().addScaledVector(up,0.02),0.075,J.neck],['chest',spine.clone().addScaledVector(up,0.04),neck.clone().addScaledVector(up,-0.04),0.17*k,J.chest],
+    ['chest',shL,shR,0.075*k,J.chest],['pelvis',hips.clone().addScaledVector(up,-0.08),spine,0.16*k,J.hips],
+    ...['L','R'].flatMap(s=>[['arm',w(A[s].sh),w(A[s].el),0.064*k,A[s].sh],['arm',w(A[s].el),w(A[s].wr),0.056*k,A[s].el],['leg',w(Lg[s].hp),w(Lg[s].kn),0.092*k,Lg[s].hp],['leg',w(Lg[s].kn),w(Lg[s].an),0.07*k,Lg[s].kn]])];}
 // a ray against a sphere (B null) or capsule A-B of radius r: the distance along the ray, or null
 function rayCap(O,D,A,B,r){if(!B){const oc=O.clone().sub(A),b=oc.dot(D),c=oc.lengthSq()-r*r,h=b*b-c;if(h<0)return null;const t=-b-Math.sqrt(h);return t>0?t:null;}
   const u=B.clone().sub(A),w0=O.clone().sub(A),a=1,bb=D.dot(u),c=u.dot(u),d=D.dot(w0),e=u.dot(w0),den=a*c-bb*bb;let sc,tc;
@@ -26159,6 +26165,9 @@ TRPAR.run=function(B,h){const T=TRPAR,t0=performance.now();
 // newest first; the top entry is what the "updated" card lists
 const CHANGELOG=[
   {title:'What\'s new',notes:[
+    'Aiming is true: aimed and standing still, every shot lands exactly on the dot (it used to scatter up to 5 degrees, nearly 2 m at 20 m, without the dot showing it). Firing fast opens it only a little; the camera kick is what moves your aim, so you can see and correct it. Shooting from the hip or on the run is looser, shown by a faint ring',
+    'The aim point is taken the instant you fire (it was a frame old), and hits on people follow their real build: broader or slimmer bodies, shoulders and neck included, so a dot on someone is a hit on them',
+    'A new reticle: a small clean dot that turns red when it is on a person; white hit markers, red for a kill',
     'New: Pelican Threads, a clothing store in the corner of the glass condo block at Pelican Road and Flagler Road (a hanger on the map). Walk in through the sliding door: racks of shirts, a wall of trousers, a shoe wall, a hat wall, window mannequins, fitting rooms, and a clerk at the register',
     'Buy clothes at the counter (E): shirts (tees, polos, button-ups, Hawaiian shirts, sweaters, hoodies, jackets, shirt and tie, blazers), pants (jeans, chinos, dress trousers, joggers, shorts, cargo shorts, skirts), hats (caps, beanies, bucket hats, fedoras, sun hats) and shoes (sneakers, runners, boots, dress shoes, loafers, sandals), each in several colours. Pick one to try it on, pay cash or card to keep it; anything you have bought you can put back on for free. Your clothes are saved for each character and your friends online see them',
     'Witnesses are quicker on the phone: a call to the police now goes through 5 seconds after they start dialling, not 10, so you have half the time to stop them',
