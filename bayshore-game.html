@@ -9549,16 +9549,27 @@ function emMatBox(root,mat,keep){root.updateMatrixWorld(true);const b=new TH.Box
 
 /* fit the package to a finished cruiser (buildCruiser: A the car, T its template, root the car in metres, parts its
    opening panels, pb the push-bar heads). Car frame: +x forward, +y up, -z the driver's (left) side. */
-function emBuild(A,T,root,parts,pb){
+const EM_MEMO={};   // per model: what each ray found, in the car's own frame (every cruiser of a model is built alike)
+function emBuild(A,T,root,parts,pb,key){
   root.updateMatrixWorld(true);const V=(x,y,z)=>new TH.Vector3(x,y,z),W=A.wheels||[];
   const under=(o,L)=>{for(let q=o;q;q=q.parent)if(L.includes(q))return true;return false;};
   const meshes=[];root.traverse(o=>{if(o.isMesh&&!o.isInstancedMesh&&o.geometry&&o.geometry.attributes.position&&!under(o,W))meshes.push(o);});
   const rc=new TH.Raycaster(),mt=h=>Array.isArray(h.object.material)?h.object.material[h.face.materialIndex]:h.object.material;
   // the first surface along a ray that passes the test (hidden parts never; glass only when asked for)
-  const cast=(o,d,ok,glass)=>{rc.set(o,d.clone().normalize());rc.far=9;
+  const cast0=(o,d,ok,glass)=>{rc.set(o,d.clone().normalize());rc.far=9;
     for(const h of rc.intersectObjects(meshes,false)){const m=mt(h);if(!m||m.visible===false)continue;const gl=!!(m.transparent&&m.opacity<0.97);
       if(gl&&!glass)continue;if(ok&&!ok(h.point,gl,m))continue;const n=h.face?h.face.normal.clone().transformDirection(h.object.matrixWorld):d.clone().negate();return {p:h.point.clone(),n,gl,m};}
     return null;};
+  // the rays are the slow part of building a cruiser (seconds): the first of each model casts them, the rest reuse what
+  // they found (checked ray by ray: same start and direction in the car's frame, else cast again)
+  const mats=[];meshes.forEach(o=>(Array.isArray(o.material)?o.material:[o.material]).forEach(m=>{if(m&&!mats.includes(m))mats.push(m);}));
+  const mInv=new TH.Matrix4().copy(root.matrixWorld).invert(),RW=root.matrixWorld,memo=key?(EM_MEMO[key]=EM_MEMO[key]||{list:[],done:false}):null;let ci=0;
+  const cast=(o,d,ok,glass)=>{const i=ci++;const ol=o.clone().applyMatrix4(mInv),dl=d.clone().normalize().transformDirection(mInv);
+    if(memo&&memo.done){const q=memo.list[i];if(q&&q.o.distanceToSquared(ol)<1e-8&&q.d.distanceToSquared(dl)<1e-8&&q.g===!!glass){if(!q.r)return null;const m=mats[q.r.mi];
+        if(m)return {p:q.r.p.clone().applyMatrix4(RW),n:q.r.n.clone().transformDirection(RW),gl:q.r.gl,m};}}
+    const r=cast0(o,d,ok,glass);
+    if(memo&&!memo.done)memo.list[i]={o:ol,d:dl,g:!!glass,r:r?{p:r.p.clone().applyMatrix4(mInv),n:r.n.clone().transformDirection(mInv),gl:r.gl,mi:mats.indexOf(r.m)}:null};
+    return r;};
   const M=[],sg=z=>z<-0.04?-1:z>0.04?1:0;
   // a module: its group, colour, centre, facing, size; on: the surface normal it sits on (it follows it when close to its nominal facing)
   const put=(g,c,h,nom,w,ht,o)=>{if(!h)return null;nom=nom.clone().normalize();let n=nom;if(h.n&&h.n.dot(nom)>0.82)n=h.n.clone().normalize();
@@ -9654,6 +9665,7 @@ function emBuild(A,T,root,parts,pb){
   root.children.slice().forEach(o=>{if(o.isMesh&&o.geometry&&o.geometry.type==='BoxGeometry'&&o.material&&o.material.isMeshStandardMaterial&&o.material.color.getHex()===0x101113){A.shell.attach(o);o.userData.keep=true;}});
   const mods=M.map(d=>({i:d.i,g:d.g,c:d.c,s:d.s,u:d.u,rank:d.rank,nS:d.nS,f:d.f,pw:d.pw,inn:d.inn,to:d.to,p:[d.p.x,d.p.y,d.p.z],n:[d.n.x,d.n.y,d.n.z]}));
   T.em={mods,E,wsum,mat,meshes:meshesOut,bodyW,n:mods.length};
+  if(memo)memo.done=true;
   return T.em;}
 
 /* ---- the pattern engine. Every module asks the car's current pattern whether it is lit at time t; a frame's
@@ -9785,7 +9797,7 @@ function buildCruiser(key,unitText,dep){
   root.updateMatrixWorld(true);let minY=Infinity;A.wheels.forEach(w=>{const b=new TH.Box3().setFromObject(w);minY=Math.min(minY,b.min.y);});
   if(isFinite(minY))root.position.y=-minY;
   A.grp.traverse(o=>{if(o.isMesh&&!o.isInstancedMesh){o.castShadow=true;o.receiveShadow=true;}});
-  try{emBuild(A,T,root,parts,pb);}catch(e){console.warn('em build '+key,e);}
+  try{emBuild(A,T,root,parts,pb,key);}catch(e){console.warn('em build '+key,e);}
   tk('end');
   // where people sit: hip-point markers riding in the shell (driver = left front, z < 0), plus the steering wheel
   const CB=A.bp.CAB||{},seats=(CB.seats||[]).map(si=>({name:si.rear?'rear':(si.z<0?'driver':'passenger'),obj:si.obj,rear:si.rear}));
@@ -22402,7 +22414,7 @@ function jitter(D,s){if(s<=0)return D;const a=Math.random()*TAU,r=Math.sqrt(Math
 // one shot from M along D, by the player or someone else
 function shoot(M,D,o){const W=o.W,player=o.by==='player';
   fxFlash(M,D,W,o.from&&o.from.g);sndShot(M,W,player);
-  const T=traceAll(M,D,300,{me:player,shooter:o.shooter,player:!player,ownCar:player?ME.car:null,skipCar:o.skipCar||(player&&COVER.on?COVER.car:undefined)});
+  const T=traceAll(M,D,300,{me:player,shooter:o.shooter,player:!player,ownCar:player?ME.car:null,skipCar:o.skipCar||(player&&ME.car?ME.car:undefined)||(player&&COVER.on?COVER.car:undefined)});
   // through glass first, then whatever stopped it
   T.glass.forEach(g=>hitGlass(g,D,W));
   const h=T.hit;h.viaGlass=T.glass.some(g=>g.c.a&&h.c&&g.c.a===h.c.a||g.c.v&&h.c&&g.c.v===h.c.v);if(h.kind!=='none')impact(h,D,W,o);
@@ -26165,6 +26177,8 @@ TRPAR.run=function(B,h){const T=TRPAR,t0=performance.now();
 // newest first; the top entry is what the "updated" card lists
 const CHANGELOG=[
   {title:'What\'s new',notes:[
+    'Faster loading: the police cars fit their light bars and LED heads once per model and reuse the fit for every other car of that model (the spare cruisers and the ones that come for you), about 15 seconds off the load and no stall when one is called in',
+    'Shooting from your car: bullets go through your own car (windows and body) instead of stopping in it',
     'Aiming is true: aimed and standing still, every shot lands exactly on the dot (it used to scatter up to 5 degrees, nearly 2 m at 20 m, without the dot showing it). Firing fast opens it only a little; the camera kick is what moves your aim, so you can see and correct it. Shooting from the hip or on the run is looser, shown by a faint ring',
     'The aim point is taken the instant you fire (it was a frame old), and hits on people follow their real build: broader or slimmer bodies, shoulders and neck included, so a dot on someone is a hit on them',
     'A new reticle: a small clean dot that turns red when it is on a person; white hit markers, red for a kill',
