@@ -19779,7 +19779,7 @@ async function afterWorld(){
   try{['pentastar','crownvic'].forEach(n=>{});}catch(e){}
   startMenu();}
 // compile every car's materials once, out of sight, so the first car on screen doesn't stall a frame
-function warmUp(){try{const tmp=[];Object.values(TR.templates()).forEach(T=>{if(!T||!T.grp)return;const c=T.grp.clone();c.position.set(camera.position.x,-80,camera.position.z);scene.add(c);tmp.push(c);});
+function warmUp(){try{applyGfx();}catch(e){console.warn('warm gfx',e);}try{const tmp=[];Object.values(TR.templates()).forEach(T=>{if(!T||!T.grp)return;const c=T.grp.clone();c.position.set(camera.position.x,-80,camera.position.z);scene.add(c);tmp.push(c);});
   Object.values(POOL).forEach(v=>{v.node.visible=true;});Object.values(SPARE).forEach(v=>{v.node.visible=true;});
   // the crash shaders too (glass pieces, scuffs, cracks), so the first crash doesn't stall building them
   try{shardsInit();DMG.shards.count=1;DMG.shards.setMatrixAt(0,new THREE.Matrix4().makeTranslation(camera.position.x,camera.position.y-1,camera.position.z));
@@ -19791,8 +19791,9 @@ function warmUp(){try{const tmp=[];Object.values(TR.templates()).forEach(T=>{if(
   // that uploads their geometry and textures and builds the shadow shaders, which compiling alone doesn't
   const f=new THREE.Vector3(),c0=camera.position.clone();camera.getWorldDirection(f);const all=[...tmp,...Object.values(POOL).map(v=>v.node),...Object.values(SPARE).map(v=>v.node)];
   all.forEach((o,i)=>{const d=8+(i%6)*5,sx=((i/6|0)-1)*5;o.position.set(c0.x+f.x*d-f.z*sx,c0.y-1.5,c0.z+f.z*d+f.x*sx);o.updateMatrixWorld(true);});
-  renderer.render(scene,camera);
-  try{fxWarm(false);}catch(e){}if(DMG.shards)DMG.shards.count=0;tmp.forEach(c=>scene.remove(c));[...Object.values(POOL),...Object.values(SPARE)].forEach(v=>{v.node.visible=false;v.node.position.set(0,-200,0);});sparkSprite();}catch(e){console.warn(e);}}
+  try{if(REFL.rt)all.forEach(o=>reflMats(o,true));renderer.compile(scene,camera);}catch(e){console.warn('warm refl',e);}
+  renderer.render(scene,camera);try{const was=CFG.gfx.post;if(POST&&POST.c){CFG.gfx.post=true;renderFrame();CFG.gfx.post=was;}}catch(e){console.warn('warm post',e);}
+  try{fxWarm(false);}catch(e){}if(DMG.shards)DMG.shards.count=0;try{if(REFL.rt)tmp.forEach(c=>reflMats(c,false));}catch(e){}tmp.forEach(c=>scene.remove(c));[...Object.values(POOL),...Object.values(SPARE)].forEach(v=>{v.node.visible=false;v.node.position.set(0,-200,0);});sparkSprite();}catch(e){console.warn(e);}}
 
 /* ---------------------------------------------------------------------------
    Main menu: a slow flight over the city behind the menu
@@ -19901,7 +19902,7 @@ function startGame(){makeSpots();const sp=currentSpot();if(!sp)return;const P0=P
   Object.assign(PED,{x:sp.x,z:sp.z,y:gy,psi:sp.psi,u:0,v:0});
   uiInit();armPlayer();gpsUI();
   TR.setPlayer(PED);TR.reset();try{wReset();}catch(e){}try{parInit();}catch(e){console.warn('physics threads',e);}try{TR.police.setup(window.BPD_STATION,10,[0,1,2,3,4]);}catch(e){console.warn('police',e);}
-  try{const ac=L.audioCtxGet();if(ac&&ac.state==='suspended')ac.resume();}catch(e){}
+  try{const ac=L.audioCtxGet();if(ac&&ac.state==='suspended')ac.resume();}catch(e){}try{gunBus();}catch(e){}
   wpHud(true);moneyShow();
   setMode('play');show('ghud');g$('gWho').textContent='Playing as '+P0.name;applyGfx();applyPlay();
   g$('gclick').hidden=false;setHint();
@@ -22632,6 +22633,7 @@ function impactWorld(h,D,W){const P=h.point;let N=h.normal||D.clone().negate();c
 // the marks: a pool of quads reused oldest first (no new objects per shot), the world's fading after a while
 const FX_DMAX=180;
 function holeOn(obj,P,N,size,kind,o){if(!FX.ok)return null;const tex=kind==='glass'?crackTex():FX.tex[kind];if(!tex)return null;if(!FX.dfree)FX.dfree=[];
+  if(!obj&&o&&o.life>0&&!o.anim){fxDecalI(tex,P,N,size,o);return null;}
   let m;if(FX.decals.length>=FX_DMAX){m=FX.decals.shift();if(m.parent)m.parent.remove(m);}else m=FX.dfree.pop();
   if(!m){if(!FX.dgeo)FX.dgeo=new THREE.PlaneGeometry(1,1);m=new THREE.Mesh(FX.dgeo,new THREE.MeshStandardMaterial({map:tex,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-6,polygonOffsetUnits:-6,roughness:0.8}));
     m.userData.fx=true;m.userData.decal=true;m.matrixAutoUpdate=true;}
@@ -22640,7 +22642,23 @@ function holeOn(obj,P,N,size,kind,o){if(!FX.ok)return null;const tex=kind==='gla
   const u=m.userData;u.t0=performance.now()/1000;u.life=o&&o.life||0;u.anim=o&&o.anim||null;u.op0=op;u.s0=size;
   scene.add(m);if(obj)obj.attach(m);FX.decals.push(m);return m;}
 function decalAt(P,N,kind,obj,size){return holeOn(obj,P,N,size,kind);}
+const FXD={B:new Map(),o:null};
+function fxDB(tex){let B=FXD.B.get(tex.uuid);if(B)return B;const N=160;
+  const m=new THREE.MeshStandardMaterial({map:tex,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-6,polygonOffsetUnits:-6,roughness:0.8});
+  m.onBeforeCompile=sh=>{sh.vertexShader=sh.vertexShader.replace('void main() {','attribute float iOp;\nvarying float vOp;\nvoid main() {\nvOp=iOp;');
+    sh.fragmentShader=sh.fragmentShader.replace('void main() {','varying float vOp;\nvoid main() {').replace('#include <map_fragment>','#include <map_fragment>\ndiffuseColor.a*=vOp;');};
+  m.customProgramCacheKey=()=>'decalI';
+  const g=new THREE.PlaneGeometry(1,1),op=new THREE.InstancedBufferAttribute(new Float32Array(N),1);op.setUsage(THREE.DynamicDrawUsage);g.setAttribute('iOp',op);
+  const im=new THREE.InstancedMesh(g,m,N);im.instanceMatrix.setUsage(THREE.DynamicDrawUsage);im.frustumCulled=false;im.receiveShadow=true;im.userData.fx=true;im.userData.decal=true;
+  const Z=new THREE.Matrix4().makeScale(0,0,0);for(let i=0;i<N;i++)im.setMatrixAt(i,Z);scene.add(im);
+  B={im,op,N,k:0,S:new Array(N).fill(null)};FXD.B.set(tex.uuid,B);return B;}
+function fxDecalI(tex,P,N,size,o){const B=fxDB(tex),i=B.k;B.k=(B.k+1)%B.N;const d=FXD.o||(FXD.o=new THREE.Object3D());
+  d.position.copy(P).addScaledVector(N,o.lift!=null?o.lift:0.004);d.scale.setScalar(size);d.quaternion.identity();d.lookAt(P.clone().add(N));d.rotateZ(Math.random()*TAU);d.updateMatrix();
+  B.im.setMatrixAt(i,d.matrix);B.im.instanceMatrix.needsUpdate=true;const op=o.op!=null?o.op:1;B.op.array[i]=op;B.op.needsUpdate=true;B.S[i]={t0:performance.now()/1000,life:o.life,op0:op};}
+function fxDecalIClear(){const Z=new THREE.Matrix4().makeScale(0,0,0);for(const B of FXD.B.values()){for(let i=0;i<B.N;i++){B.im.setMatrixAt(i,Z);B.op.array[i]=0;B.S[i]=null;}B.im.instanceMatrix.needsUpdate=true;B.op.needsUpdate=true;}}
 function decalsStep(){const now=performance.now()/1000,L=FX.decals;
+  for(const B of FXD.B.values()){let ch=false;for(let i=0;i<B.N;i++){const s=B.S[i];if(!s)continue;const a=now-s.t0-s.life;if(a<=0)continue;
+      if(a>4){B.S[i]=null;B.op.array[i]=0;B.im.setMatrixAt(i,new THREE.Matrix4().makeScale(0,0,0));B.im.instanceMatrix.needsUpdate=true;}else B.op.array[i]=s.op0*(1-a/4);ch=true;}if(ch)B.op.needsUpdate=true;}
   for(let i=L.length-1;i>=0;i--){const m=L[i],u=m.userData;
     if(u.anim==='ring'){const a=(now-u.t0)/0.9;if(a>=1){L.splice(i,1);if(m.parent)m.parent.remove(m);FX.dfree.push(m);continue;}m.scale.setScalar(u.s0*(1+a*5));m.material.opacity=u.op0*(1-a);continue;}
     if(u.life>0){const a=now-u.t0-u.life;if(a>0){if(a>4){L.splice(i,1);if(m.parent)m.parent.remove(m);FX.dfree.push(m);continue;}m.material.opacity=u.op0*(1-a/4);}}}}
@@ -23068,7 +23086,22 @@ function fxInit(){if(FX.ok)return;FX.ok=true;
     const m=new THREE.PointsMaterial({size,vertexColors:true,transparent:true,opacity:add?1:0.95,depthWrite:false,blending:add?THREE.AdditiveBlending:THREE.NormalBlending,sizeAttenuation:true});const p=new THREE.Points(g,m);p.frustumCulled=false;p.userData.fx=true;scene.add(p);return {p,n,L:[]};};
   FX.pts=mkPts(300,0.035,true);FX.bits=mkPts(500,0.03,false);
   const cg=new THREE.CylinderGeometry(0.0048,0.0048,1,6);cg.rotateZ(Math.PI/2);const cm=new THREE.MeshStandardMaterial({color:0xc9a04a,roughness:0.3,metalness:0.9});FX.cases=new THREE.InstancedMesh(cg,cm,220);FX.cases.count=0;FX.cases.frustumCulled=false;FX.cases.instanceMatrix.setUsage(THREE.DynamicDrawUsage);scene.add(FX.cases);
-  for(let i=0;i<90;i++){const s=new THREE.Sprite(new THREE.SpriteMaterial({map:T.smoke,transparent:true,depthWrite:false,opacity:0}));s.visible=false;s.userData.fx=true;scene.add(s);FX.sprites.push({s,on:false});}fxImpactTex();}
+  for(let i=0;i<120;i++){const s={position:new THREE.Vector3(),scale:{x:1,setScalar(v){this.x=v;}},material:{map:T.smoke,blending:THREE.NormalBlending,color:new THREE.Color(1,1,1),opacity:0,rotation:0,needsUpdate:false},visible:false};FX.sprites.push({s,on:false});}
+  FX.bb=new Map();fxBB(T.smoke,false);fxBB(T.flash,true);fxBB(T.smoke,true);fxImpactTex();}
+/* camera-facing puffs, batched: one instanced draw per texture and blend (was a sprite each, each its own draw call) */
+function fxBB(tex,add){const k=tex.uuid+(add?'+':'');let B=FX.bb.get(k);if(B)return B;const N=120;
+  const g=new THREE.InstancedBufferGeometry();const q=new THREE.PlaneGeometry(1,1);g.index=q.index;g.attributes.position=q.attributes.position;g.attributes.uv=q.attributes.uv;
+  const P=new THREE.InstancedBufferAttribute(new Float32Array(N*3),3),C=new THREE.InstancedBufferAttribute(new Float32Array(N*4),4),S=new THREE.InstancedBufferAttribute(new Float32Array(N*2),2);
+  [P,C,S].forEach(a=>a.setUsage(THREE.DynamicDrawUsage));g.setAttribute('iPos',P);g.setAttribute('iCol',C);g.setAttribute('iSR',S);g.instanceCount=0;
+  const m=new THREE.ShaderMaterial({uniforms:THREE.UniformsUtils.merge([THREE.UniformsLib.fog,{map:{value:tex}}]),transparent:true,depthWrite:false,fog:true,blending:add?THREE.AdditiveBlending:THREE.NormalBlending,
+    vertexShader:'attribute vec3 iPos;attribute vec4 iCol;attribute vec2 iSR;varying vec2 vUv;varying vec4 vC;\n#include <fog_pars_vertex>\nvoid main(){vec4 mvPosition=modelViewMatrix*vec4(iPos,1.0);float c=cos(iSR.y),s=sin(iSR.y);vec2 p=position.xy;mvPosition.xy+=vec2(p.x*c-p.y*s,p.x*s+p.y*c)*iSR.x;vUv=uv;vC=iCol;gl_Position=projectionMatrix*mvPosition;\n#include <fog_vertex>\n}',
+    fragmentShader:'uniform sampler2D map;varying vec2 vUv;varying vec4 vC;\n#include <fog_pars_fragment>\nvoid main(){vec4 t=mapTexelToLinear(texture2D(map,vUv));gl_FragColor=vec4(t.rgb*vC.rgb,t.a*vC.a);if(gl_FragColor.a<0.004)discard;\n#include <tonemapping_fragment>\n#include <encodings_fragment>\n#include <fog_fragment>\n}'});
+  m.map=tex;   // (so the texture's colour space is decoded like any map)
+  const mesh=new THREE.Mesh(g,m);mesh.frustumCulled=false;mesh.userData.fx=true;mesh.renderOrder=2;scene.add(mesh);B={mesh,g,P,C,S,N,n:0};FX.bb.set(k,B);return B;}
+function fxBBFlush(){if(!FX.bb)return;for(const B of FX.bb.values())B.n=0;
+  for(const e of FX.sprites){const s=e.s;if(!s.visible)continue;const m=s.material,B=fxBB(m.map,m.blending===THREE.AdditiveBlending);if(B.n>=B.N)continue;const i=B.n++;
+    B.P.array[i*3]=s.position.x;B.P.array[i*3+1]=s.position.y;B.P.array[i*3+2]=s.position.z;B.C.array[i*4]=m.color.r;B.C.array[i*4+1]=m.color.g;B.C.array[i*4+2]=m.color.b;B.C.array[i*4+3]=m.opacity;B.S.array[i*2]=s.scale.x;B.S.array[i*2+1]=m.rotation;}
+  for(const B of FX.bb.values()){B.g.instanceCount=B.n;B.mesh.visible=B.n>0;if(B.n){B.P.needsUpdate=B.C.needsUpdate=B.S.needsUpdate=true;}}}
 function fxSprite(tex,pos,vel,size,life,opacity,color,add,grow,rise){const e=FX.sprites.find(q=>!q.on)||FX.sprites.reduce((a,b)=>a.t/a.life>b.t/b.life?a:b);const s=e.s,m=s.material;
   m.map=tex;m.blending=add?THREE.AdditiveBlending:THREE.NormalBlending;m.color.setHex(color||0xffffff);m.opacity=opacity;m.rotation=Math.random()*TAU;m.needsUpdate=true;
   s.position.copy(pos);s.scale.setScalar(size);s.visible=true;Object.assign(e,{on:true,t:0,life,v:vel.clone(),size,grow:grow||1,o0:opacity,rise:rise||0});return e;}
@@ -23113,17 +23146,18 @@ function fxWarm(on,at){if(!FX.ok)return;if(on){FX.warm=[];const p=at.clone();
     FX.sprites.slice(0,2).forEach((e,i)=>{e.s.visible=true;e.s.position.copy(p).add(_V().set(i*0.3,0,0));e.s.material.opacity=0.5;e.s.material.blending=i?THREE.AdditiveBlending:THREE.NormalBlending;e.s.material.needsUpdate=true;});
     [FX.pts,FX.bits].forEach(S=>{const a=S.p.geometry.attributes.position.array;a[0]=p.x;a[1]=p.y;a[2]=p.z;S.p.geometry.attributes.position.needsUpdate=true;S.p.geometry.setDrawRange(0,1);});
     FX.cases.count=1;FX.cases.setMatrixAt(0,new THREE.Matrix4().makeTranslation(p.x,p.y,p.z));FX.cases.instanceMatrix.needsUpdate=true;
-    ['concrete','blood','pool'].forEach(k=>{const m=holeOn(null,p,UPV,0.1,k);if(m)FX.warm.push(m);});
+    ['concrete','blood','pool'].forEach(k=>{const m=holeOn(null,p,UPV,0.1,k);if(m)FX.warm.push(m);});holeOn(null,p,UPV,0.1,'concrete',{life:0.05});
     const gm=new THREE.Mesh(new THREE.PlaneGeometry(0.3,0.3),holeMat(new THREE.MeshStandardMaterial({color:0xaaccdd,transparent:true,opacity:0.3})));gm.position.copy(p);scene.add(gm);FX.warm.push(gm);
-    FX.light.position.copy(p);}
-  else{FX.sprites.forEach(e=>{e.s.visible=false;e.on=false;});[FX.pts,FX.bits].forEach(S=>S.p.geometry.setDrawRange(0,0));FX.cases.count=0;
+    FX.light.position.copy(p);fxBBFlush();}
+  else{FX.sprites.forEach(e=>{e.s.visible=false;e.on=false;});fxBBFlush();[FX.pts,FX.bits].forEach(S=>S.p.geometry.setDrawRange(0,0));FX.cases.count=0;
     (FX.warm||[]).forEach(m=>{if(m.parent)m.parent.remove(m);const i=FX.decals.indexOf(m);if(i>=0)FX.decals.splice(i,1);});FX.warm=null;FX.light.position.set(0,-500,0);}}
-function fxClear(){if(!FX.ok)return;FX.decals.forEach(o=>{if(o.parent)o.parent.remove(o);(FX.dfree||(FX.dfree=[])).push(o);});FX.decals.length=0;GUNS_DROP.forEach(q=>{if(q.m.parent)q.m.parent.remove(q.m);});GUNS_DROP.length=0;FX.caseL.length=0;FX.pts.L.length=0;FX.bits.L.length=0;POOLS.length=0;FX.sprites.forEach(e=>{e.on=false;e.s.visible=false;});}
+function fxClear(){if(!FX.ok)return;try{fxDecalIClear();}catch(e){}try{(FX.bb||new Map()).forEach(B=>{B.n=0;B.g.instanceCount=0;B.mesh.visible=false;});}catch(e){}FX.decals.forEach(o=>{if(o.parent)o.parent.remove(o);(FX.dfree||(FX.dfree=[])).push(o);});FX.decals.length=0;GUNS_DROP.forEach(q=>{if(q.m.parent)q.m.parent.remove(q.m);});GUNS_DROP.length=0;FX.caseL.length=0;FX.pts.L.length=0;FX.bits.L.length=0;POOLS.length=0;FX.sprites.forEach(e=>{e.on=false;e.s.visible=false;});}
 const _cm=new THREE.Matrix4(),_cs=new THREE.Vector3(),_cp=new THREE.Vector3(),_cq=new THREE.Quaternion();
 function fxStep(dt){if(!FX.ok)return;
   if(FX.lightT>0){FX.lightT-=dt;FX.light.intensity*=0.45;if(FX.lightT<=0)FX.light.intensity=0;}
   for(const e of FX.sprites){if(!e.on)continue;e.t+=dt;const u=e.t/e.life;if(u>=1){e.on=false;e.s.visible=false;continue;}const s=e.s;
     e.v.multiplyScalar(Math.exp(-dt*2.5));e.v.y+=e.rise*dt;s.position.addScaledVector(e.v,dt);s.scale.setScalar(e.size*(1+(e.grow-1)*Math.sqrt(u)));s.material.opacity=e.o0*(1-u)*(u<0.1?u/0.1*0.5+0.5:1);}
+  fxBBFlush();
   for(const S of [FX.pts,FX.bits]){const pa=S.p.geometry.attributes.position.array,ca=S.p.geometry.attributes.color.array;let n=0;
     for(let i=S.L.length-1;i>=0;i--){const q=S.L[i];q.t+=dt;if(q.t>q.life){S.L.splice(i,1);continue;}q.vy-=q.g*dt;q.x+=q.vx*dt;q.y+=q.vy*dt;q.z+=q.vz*dt;
       if(q.kind==='blood'&&q.y<(q.gy==null?(q.gy=groundAt(q.x,q.z,q.y+1).y):q.gy)){if(Math.random()<0.25)holeOn(null,_V().set(q.x,q.gy+0.008,q.z),UPV,0.05+Math.random()*0.06,'blood');S.L.splice(i,1);continue;}}
@@ -26177,6 +26211,8 @@ TRPAR.run=function(B,h){const T=TRPAR,t0=performance.now();
 // newest first; the top entry is what the "updated" card lists
 const CHANGELOG=[
   {title:'What\'s new',notes:[
+    'Gunfights no longer freeze: the shaders the game draws with are now all built while it loads. Before, the loading warm-up built the wrong versions (for drawing straight to the screen, and before the graphics settings were applied), so every police car, officer and effect built its real one the first time it showed up, often mid-fight, freezing the game for up to a second each time',
+    'Smoke, muzzle flashes and dust from gunfire are drawn in a few batches instead of up to 90 separate sprites, and bullet holes in walls and the ground in one batch per kind instead of one each (up to 180): far fewer draw calls in a long gunfight',
     'Faster loading: the police cars fit their light bars and LED heads once per model and reuse the fit for every other car of that model (the spare cruisers and the ones that come for you), about 15 seconds off the load and no stall when one is called in',
     'Shooting from your car: bullets go through your own car (windows and body) instead of stopping in it',
     'Aiming is true: aimed and standing still, every shot lands exactly on the dot (it used to scatter up to 5 degrees, nearly 2 m at 20 m, without the dot showing it). Firing fast opens it only a little; the camera kick is what moves your aim, so you can see and correct it. Shooting from the hip or on the run is looser, shown by a faint ring',
