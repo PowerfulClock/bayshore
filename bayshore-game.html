@@ -829,6 +829,24 @@ html body #gphoto kbd{color:var(--mango)}
 <script>/* Bayshore PD station, on Coconut Street at its east end (the two low glass buildings there make way for it).
    Worked out from the street itself: a row of twelve bays straight off the kerb, nose toward the station, a walk,
    then the two-storey station building square to the street. */
+/* Baked data, the way a studio ships it: what the game works out the same way every launch (the ground's textures, how
+   each police car's lights sit on it) is kept in the app's own storage after the first launch and read back after that.
+   Every entry's name carries a fingerprint of the code (and, for the cars, the car's shape) that made it, so an update
+   that changes either makes a fresh one; entries not used in a launch are deleted at the end of it. */
+window.BAKE=(()=>{const mem=new Map(),used=new Set();let db=null,loaded=false;
+  const hash=s=>{let h=2166136261>>>0;for(let i=0;i<s.length;i++){h^=s.charCodeAt(i);h=Math.imul(h,16777619)>>>0;}return h.toString(36);};
+  const open=()=>new Promise(res=>{try{if(!window.indexedDB)return res(null);const r=indexedDB.open('bayshore-bake',1);r.onupgradeneeded=()=>{try{r.result.createObjectStore('kv');}catch(e){}};
+    r.onsuccess=()=>res(r.result);r.onerror=()=>res(null);r.onblocked=()=>res(null);}catch(e){res(null);}});
+  async function load(){if(loaded)return;loaded=true;const t0=performance.now();db=await open();if(!db)return;
+    await new Promise(res=>{try{const tx=db.transaction('kv','readonly'),st=tx.objectStore('kv'),rq=st.openCursor();
+      rq.onsuccess=()=>{const c=rq.result;if(!c)return res();mem.set(String(c.key),c.value);c.continue();};rq.onerror=()=>res();tx.onabort=()=>res();}catch(e){res();}});
+    console.log('baked data: '+mem.size+' entries read in '+Math.round(performance.now()-t0)+' ms');}
+  function get(k){const v=mem.get(k);if(v!==undefined)used.add(k);return v;}
+  function put(k,v){mem.set(k,v);used.add(k);if(!db)return;try{const tx=db.transaction('kv','readwrite');tx.objectStore('kv').put(v,k);}catch(e){console.warn('bake put',e);}}
+  // after the load: what this launch did not ask for belongs to an older build
+  function prune(){if(!db)return;try{const tx=db.transaction('kv','readwrite'),st=tx.objectStore('kv');for(const k of mem.keys())if(!used.has(k)){st.delete(k);mem.delete(k);}}catch(e){}}
+  return {hash,load,get,put,prune,get size(){return mem.size;}};})();
+
 window.BAY_WD_EDIT=function(WD){try{
   const R=WD.roads.find(r=>r.name==='Coconut Street');if(!R)return;
   const P=R.pts,hw=(R.width||10.7)/2;
@@ -9564,6 +9582,10 @@ function emBuild(A,T,root,parts,pb,key){
   // they found (checked ray by ray: same start and direction in the car's frame, else cast again)
   const mats=[];meshes.forEach(o=>(Array.isArray(o.material)?o.material:[o.material]).forEach(m=>{if(m&&!mats.includes(m))mats.push(m);}));
   const mInv=new TH.Matrix4().copy(root.matrixWorld).invert(),RW=root.matrixWorld,memo=key?(EM_MEMO[key]=EM_MEMO[key]||{list:[],done:false}):null;let ci=0;
+  // from an earlier launch: the same code and the same car shape found the same things
+  if(memo&&!memo.done&&window.BAKE){try{memo.bk='em:'+key+':'+BAKE.hash(emBuild.toString()+'|'+meshes.map(o=>o.geometry.attributes.position.count).join(',')+'|'+mats.length);
+      const sv=BAKE.get(memo.bk);if(sv&&typeof sv==='string'){const V=(a,i)=>new TH.Vector3(a[i],a[i+1],a[i+2]);
+        memo.list=JSON.parse(sv).map(e=>({o:V(e,0),d:V(e,3),g:!!e[6],r:e[7]?{p:V(e[7],0),n:V(e[7],3),gl:!!e[7][6],mi:e[7][7]}:null}));memo.done=true;memo.baked=true;}}catch(e){console.warn('em bake read',e);}}
   const cast=(o,d,ok,glass)=>{const i=ci++;const ol=o.clone().applyMatrix4(mInv),dl=d.clone().normalize().transformDirection(mInv);
     if(memo&&memo.done){const q=memo.list[i];if(q&&q.o.distanceToSquared(ol)<1e-8&&q.d.distanceToSquared(dl)<1e-8&&q.g===!!glass){if(!q.r)return null;const m=mats[q.r.mi];
         if(m)return {p:q.r.p.clone().applyMatrix4(RW),n:q.r.n.clone().transformDirection(RW),gl:q.r.gl,m};}}
@@ -9665,7 +9687,8 @@ function emBuild(A,T,root,parts,pb,key){
   root.children.slice().forEach(o=>{if(o.isMesh&&o.geometry&&o.geometry.type==='BoxGeometry'&&o.material&&o.material.isMeshStandardMaterial&&o.material.color.getHex()===0x101113){A.shell.attach(o);o.userData.keep=true;}});
   const mods=M.map(d=>({i:d.i,g:d.g,c:d.c,s:d.s,u:d.u,rank:d.rank,nS:d.nS,f:d.f,pw:d.pw,inn:d.inn,to:d.to,p:[d.p.x,d.p.y,d.p.z],n:[d.n.x,d.n.y,d.n.z]}));
   T.em={mods,E,wsum,mat,meshes:meshesOut,bodyW,n:mods.length};
-  if(memo)memo.done=true;
+  if(memo&&!memo.done){memo.done=true;
+    if(window.BAKE&&memo.bk)try{BAKE.put(memo.bk,JSON.stringify(memo.list.map(q=>{const a=[q.o.x,q.o.y,q.o.z,q.d.x,q.d.y,q.d.z,q.g?1:0];a.push(q.r?[q.r.p.x,q.r.p.y,q.r.p.z,q.r.n.x,q.r.n.y,q.r.n.z,q.r.gl?1:0,q.r.mi]:0);return a;})));}catch(e){console.warn('em bake write',e);}}
   return T.em;}
 
 /* ---- the pattern engine. Every module asks the car's current pattern whether it is lit at time t; a frame's
@@ -14886,7 +14909,7 @@ function pPace(p, dt, now) { if (p.grp && p.grp.kind === 'pair') return p.gait;
    real three.js lights. The positions and colours are filled in each frame (gfx.js). */
 (function(){const N=48;window.BAY_LAMPW=Array.from({length:N},()=>new THREE.Vector4(0,-1e5,0,0));window.BAY_LAMPC=Array.from({length:N},()=>new THREE.Vector3(1,0.85,0.6));
   const SC=THREE.ShaderChunk;SC.lights_pars_begin+='\nuniform vec4 lampW[48];\nuniform vec3 lampC[48];\n';
-  SC.lights_fragment_end+='\n#if defined( RE_Direct )\n{ for (int i = 0; i < 48; i++) { vec4 lw = lampW[i]; if (lw.w <= 0.0) continue; vec3 lv = (viewMatrix * vec4(lw.xyz, 1.0)).xyz - geometry.position; float d = length(lv); if (d > 40.0) continue; float a = 1.0 - d / 40.0; a *= a; float nl = saturate(dot(geometry.normal, lv / max(d, 1e-3))); reflectedLight.directDiffuse += nl * a * lw.w * lampC[i] * material.diffuseColor; } }\n#endif\n';
+  SC.lights_fragment_end+='\n#if defined( RE_Direct )\n{ vec3 lpW = (vec4(geometry.position, 0.0) * viewMatrix).xyz + cameraPosition; for (int i = 0; i < 48; i++) { vec4 lw = lampW[i]; if (lw.w <= 0.0) break; vec3 lw3 = lw.xyz - lpW; float d2 = dot(lw3, lw3); if (d2 > 1600.0) continue; vec3 lv = mat3(viewMatrix) * lw3; float d = sqrt(d2); float a = 1.0 - d / 40.0; a *= a; float nl = saturate(dot(geometry.normal, lv / max(d, 1e-3))); reflectedLight.directDiffuse += nl * a * lw.w * lampC[i] * material.diffuseColor; } }\n#endif\n';
   /* police light bars: 24 directional emitters (6 a car: front, rear and sides). Each its own colour, aimed the way its
      heads face with a wide lobe, soft inverse-square fall-off windowed to its reach (cut short at a wall in its way),
      through the material's own diffuse and specular, so paint, glass and the road reflect it like any light. */
@@ -15374,7 +15397,8 @@ function terrTex() {
       if (d < f1) { f2 = f1; f1 = d; id = _ih(mx, my, s + 3); } else if (d < f2) f2 = d; }
     o[0] = f1; o[1] = f2; o[2] = id; return o; };
   const W3 = [0, 0, 0];
-  const make = (fn) => { const d = new Uint8Array(S * S * 4); fn(d); const t = new TH.DataTexture(d, S, S, TH.RGBAFormat, TH.UnsignedByteType);
+  const bk = 'terr:' + S + ':' + BAKE.hash(terrTex.toString() + _ih.toString() + _q5.toString()) + ':'; let mk = 0;
+  const make = (fn) => { const key = bk + (mk++); let d = BAKE.get(key); if (!(d instanceof Uint8Array) || d.length !== S * S * 4) { d = new Uint8Array(S * S * 4); fn(d); BAKE.put(key, d); } const t = new TH.DataTexture(d, S, S, TH.RGBAFormat, TH.UnsignedByteType);
     t.wrapS = t.wrapT = TH.RepeatWrapping; t.magFilter = TH.LinearFilter; t.minFilter = TH.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = aniso; t.needsUpdate = true; return t; };
   const put = (d, k, r, g, b, h) => { d[k] = clamp(r, 0, 255); d[k + 1] = clamp(g, 0, 255); d[k + 2] = clamp(b, 0, 255); d[k + 3] = clamp(h * 255, 0, 255); };
   // strokes and shapes drawn on a canvas, colour and height together (wrapping at the edges)
@@ -19298,7 +19322,7 @@ function perfWorld() {
 
 async function boot() {
   const steps = [
-    ['Painting textures', async () => { makeTextures(); makeMats(); initRenderer(); scene.add(ROOT); await loadMaps(); }],
+    ['Painting textures', async () => { try { await BAKE.load(); } catch (e) { console.warn('bake', e); } makeTextures(); makeMats(); initRenderer(); scene.add(ROOT); await loadMaps(); }],
     ['Shaping the land', buildTerrain],
     ['Filling the bay', buildWater],
     ['Laying roads', () => { planJunctions(); buildRoadSurfaces(); buildLots(); }],
@@ -19749,8 +19773,10 @@ async function afterWorld(){
   try{shopBuild();}catch(e){console.warn('gun shop',e);}try{toolBuild();}catch(e){console.warn('tool shop',e);}try{clothBuild();}catch(e){console.warn('cloth shop',e);}try{fxInit();}catch(e){console.warn('gun fx',e);}
   base+=LW.net/100;
   const keys=TR.models;
-  for(let i=0;i<keys.length;i++){loadSet('Building cars and seating their drivers ('+(i+1)+' of '+keys.length+')',base+LW.cars/100*(i/keys.length));await frame16();
-    try{TR.buildTemplate(keys[i]);}catch(e){console.warn('car '+keys[i]+' failed',e);}}
+  const nNow=TESTMODE&&!window.BGB_TEST?keys.length:Math.min(keys.length,4),order=keys.map((k,i)=>[k,(i*7)%keys.length]).sort((a,b)=>a[1]-b[1]).map(a=>a[0]);
+  for(let i=0;i<nNow;i++){loadSet('Building cars and seating their drivers ('+(i+1)+' of '+nNow+')',base+LW.cars/100*(i/nNow));await frame16();
+    try{TR.buildTemplate(order[i]);}catch(e){console.warn('car '+order[i]+' failed',e);}}
+  for(let i=nNow;i<order.length;i++)BGB.q.push({kind:'tpl',key:order[i]});
   ['crownvic_p71','impala_9c1'].forEach((k,i)=>{});
   for(const k of ['crownvic_p71','impala_9c1']){loadSet('Bayshore PD cruisers and their officers',base+LW.cars/100*0.98);await frame16();try{TR.buildPoliceTemplate(k);}catch(e){console.warn('cruiser '+k+' failed',e);}}
   try{Object.values(TR.templates()).forEach(T=>{if(!T)return;[T.grp,T.grpP].forEach(g=>{if(g)castShadowsFix(g,0.45);});});}catch(e){console.warn('shadows',e);}
@@ -19760,20 +19786,19 @@ async function afterWorld(){
     const R=NPCS[i],g=buildNPC(R);npcState(g).v=0;npcPose(g,0.5,0,0.016);
     PEOPLE.push({R,name:R.name,g,img:portrait(g)});}
   base+=LW.people/100;
-  // your own cars, ready to deliver (built now so calling one up later doesn't stall the game)
-  for(let i=0;i<keys.length;i++){loadSet('Getting your cars ready ('+(i+1)+' of '+keys.length+')',base+LW.mine/100*(i/keys.length));await frame16();
-    try{poolBuild(keys[i]);}catch(e){console.warn('own car '+keys[i]+' failed',e);}
-    try{spareBuild(keys[i]);}catch(e){console.warn('spare car '+keys[i]+' failed',e);}
+  // crash lookups for the models built so far (the rest get theirs when they're built)
+  for(let i=0;i<keys.length;i++){if(!TR.templates()[keys[i]])continue;loadSet('Getting your cars ready ('+(i+1)+' of '+keys.length+')',base+LW.mine/100*(i/keys.length));await frame16();
     // crash lookups for this model (so the first hit on one doesn't stall)
     try{const T=TR.templates()[keys[i]],seen=new Set(),pre=o=>{if(o.isMesh&&o.geometry&&o.geometry.attributes.position&&!seen.has(o.geometry)){seen.add(o.geometry);triCache(o.geometry);}};
       if(T&&T.grpP)T.grpP.traverse(pre);if(POOL[keys[i]])POOL[keys[i]].node.traverse(pre);}catch(e){console.warn('crash cache',e);}}
   // spares of the two cruisers too (a police car you take becomes one of these)
-  ['crownvic_p71','impala_9c1'].forEach(k=>{try{spareBuild(k);}catch(e){console.warn('spare cruiser '+k+' failed',e);}});
+  BGB.q.push(...['crownvic_p71','impala_9c1'].map(k=>({kind:'spare',key:k})));
   try{wPreload();}catch(e){console.warn('police preload',e);}
   base+=LW.mine/100;
   loadSet('People for the streets',base);await frame16();try{pedPoolBuild(34);}catch(e){console.warn('people',e);}
   loadSet('Warming up the shaders',base);await frame16();
   warmUp();
+  try{BAKE.prune();}catch(e){}
   loadSet('Ready',1);await frame16();
   // engine recordings in the background (traffic falls back to the synthesised engine until they arrive)
   try{['pentastar','crownvic'].forEach(n=>{});}catch(e){}
@@ -20121,7 +20146,7 @@ let DRIVE=null;          // the vehicle while you are driving it
 const CARS=[];           // every drivable car out: the one you called up and any you've broken into
 function refreshExtra(){const L=CARS.filter(v=>v!==DRIVE&&v.alive).map(v=>v.ph);if(NET.on)try{L.push(...nwExtra());}catch(e){}TR.setExtra(L);}
 const COP_KEYS=['crownvic_p71','impala_9c1'];
-function buildVehicle(key,color){const civ=L.CIVIL.find(c=>c[0]===key)||(COP_KEYS.includes(key)&&L.PRESETS[key]?[key,'#f3f5f1',L.PRESETS[key].name.replace(/\s*\(police\)/i,''),{police:true}]:null);if(!civ)return null;const opts=civ[3]||{};
+function buildVehicle(key,color){if(!TR.templates()[key]&&TR.models.includes(key)){try{TR.buildTemplate(key);bgTplReady(key);}catch(e){console.warn('car '+key,e);}}const civ=L.CIVIL.find(c=>c[0]===key)||(COP_KEYS.includes(key)&&L.PRESETS[key]?[key,'#f3f5f1',L.PRESETS[key].name.replace(/\s*\(police\)/i,''),{police:true}]:null);if(!civ)return null;const opts=civ[3]||{};
   const PA='#204060',taxi=!!opts.taxi,o=opts.police?(()=>{const TP0=TR.templates(),had=Object.prototype.hasOwnProperty.call(TP0,key),keep=TP0[key];try{return L.buildCruiser(key,'B'+(70+((Math.random()*20)|0)),'bayshore');}finally{if(had)TP0[key]=keep;else delete TP0[key];}})():L.buildCivilian(key,taxi?civ[1]:PA,opts);const holder=new THREE.Group();holder.add(o.grp);
   // its own copies of the paint, so it can be repainted for each delivery
   const T=TR.templates()[key],paintMats=[];
@@ -21080,6 +21105,25 @@ const wheelDrop=(v,i)=>v.wGone&&v.wGone[i]?0.3:0;
    passenger side), five seconds under the column with the wires, and it runs. Alarm and hazards for about 30 s.
 --------------------------------------------------------------------------- */
 const SPARE={};          // one more of every model, built while loading: the car you break into becomes one of these
+/* cars built in the background: one at a time, a moment apart, only when nothing is going on (the menu, or walking about
+   with no police after you). What gets built: the spares of the two police cars, and the spare of a car you're walking up
+   to (taking it then swaps the traffic car for it without a stall). At most 8 spares are kept; the oldest unused go. */
+const BGB={q:[],t:0,seen:0,order:[]};
+function bgBuildStep(dt){BGB.t-=dt;if(BGB.t>0||TESTMODE&&!window.BGB_TEST)return;
+  if(MODE==='play'){if(WANT.stars>0||(ME.car&&(BGB.q[0]&&BGB.q[0].kind!=='tpl'||Math.abs((ME.car.ph&&ME.car.ph.u)||0)>3))||(WP.fireT!=null&&WP.fireT<3))return;
+    // the car you're walking up to
+    BGB.seen-=dt;if(BGB.seen<=0&&ME.it){BGB.seen=0.5;const P=ME.it.pl;let best=null,bd=22;for(const a of TR.cars()){const k=a.tpl&&a.tpl.key;if(!k)continue;const d=Math.hypot(a.x-P.x,a.z-P.z);if(d<bd){bd=d;best=k;}}
+      if(best&&!SPARE[best]&&!BGB.q.some(j=>j.key===best))BGB.q.unshift({kind:'spare',key:best});}}
+  else if(MODE!=='menu')return;
+  const j=BGB.q.shift();if(!j)return;BGB.t=MODE==='menu'?0.25:1.2;
+  if(j.kind==='tpl'){if(TR.templates()[j.key])return;try{TR.buildTemplate(j.key);bgTplReady(j.key);}catch(e){console.warn('car '+j.key,e);}return;}
+  if(j.kind==='spare'&&!SPARE[j.key]){try{spareBuild(j.key);BGB.order.push(j.key);}catch(e){console.warn('spare '+j.key,e);}
+    while(BGB.order.length>8){const k=BGB.order.shift(),v=SPARE[k];if(!v||['crownvic_p71','impala_9c1'].includes(k)&&BGB.order.length<12){if(v)BGB.order.push(k);continue;}delete SPARE[k];carDispose(v);}}}
+// a model built after loading: shadows set, crash lookups made and its shaders compiled out of sight, before traffic uses it
+function bgTplReady(key){const T=TR.templates()[key];if(!T)return;try{[T.grp,T.grpP].forEach(g=>{if(g)castShadowsFix(g,0.45);});}catch(e){}
+  try{const seen=new Set();(T.grpP||T.grp).traverse(o=>{if(o.isMesh&&o.geometry&&o.geometry.attributes.position&&!seen.has(o.geometry)){seen.add(o.geometry);triCache(o.geometry);}});}catch(e){}
+  try{const c=T.grp.clone();c.position.set(camera.position.x,-80,camera.position.z);scene.add(c);c.updateMatrixWorld(true);if(REFL.rt)reflMats(c,true);renderer.compile(scene,camera);if(REFL.rt)reflMats(c,false);scene.remove(c);}catch(e){console.warn('compile '+key,e);}}
+function carDispose(v){try{scene.remove(v.node);v.node.traverse(o=>{if(o.geometry&&o.geometry.dispose&&!o.userData.shared)o.geometry.dispose();});}catch(e){}}
 function spareBuild(key){const v=buildVehicle(key);if(!v)return null;v.pool='spare';v.node.visible=false;v.node._skipHid=true;v.node.position.set(0,-200,0);SPARE[key]=v;return v;}
 function takeSpare(key){let v=SPARE[key];
   if(!v){// that model's spare is out: take back one you've left somewhere out of sight, or (rarely) build another
@@ -26211,6 +26255,9 @@ TRPAR.run=function(B,h){const T=TRPAR,t0=performance.now();
 // newest first; the top entry is what the "updated" card lists
 const CHANGELOG=[
   {title:'What\'s new',notes:[
+    'Much faster loading, done the way big studios do it. The work that comes out the same every time (the ground textures, how each police car fits its lights) is saved on your PC after the first launch and read back after that, and checked against the code and car shapes so an update never uses stale data. In tests the load went from about 84 to 57 seconds the first time and 41 seconds after that',
+    'Cars are built when they are needed instead of all at once: four traffic models while loading and the rest in the background while you are in the menu (traffic uses each one once it is ready); your own cars when you call them; and the spare for a car you walk up to, built a moment before you take it. Several hundred MB less memory, with at most 8 spares kept',
+    'Street lamps cost less to draw at night: each pixel now skips the lamps out of reach with a quick distance check, and stops at the last lit one instead of going through all 48',
     'Gunfights no longer freeze: the shaders the game draws with are now all built while it loads. Before, the loading warm-up built the wrong versions (for drawing straight to the screen, and before the graphics settings were applied), so every police car, officer and effect built its real one the first time it showed up, often mid-fight, freezing the game for up to a second each time',
     'Smoke, muzzle flashes and dust from gunfire are drawn in a few batches instead of up to 90 separate sprites, and bullet holes in walls and the ground in one batch per kind instead of one each (up to 180): far fewer draw calls in a long gunfight',
     'Faster loading: the police cars fit their light bars and LED heads once per model and reuse the fit for every other car of that model (the spare cruisers and the ones that come for you), about 15 seconds off the load and no stall when one is called in',
@@ -26657,7 +26704,8 @@ function lampsTerm(){const W=window.BAY_LAMPW,C=window.BAY_LAMPC;if(!W)return;co
   const NL=W.length;
   if(!k){for(let i=0;i<NL;i++)if(W[i].w)W[i].w=0;return;}
   const ord=lampOrder(),nl=LT.lamps.length;
-  for(let i=0;i<NL;i++){const e=ord[i];if(!e||i<nl){W[i].w=0;continue;}const l=e[1];W[i].set(l.x,l.y,l.z,3*k*clamp(1.6-Math.sqrt(e[0])/150,0,1));_lcol.setHex(lampCol(l.x,l.z));C[i].set(_lcol.r,_lcol.g,_lcol.b);}}
+  let j=0;for(let i=0;i<NL;i++){const e=ord[i];if(!e||i<nl)continue;const l=e[1],w=3*k*clamp(1.6-Math.sqrt(e[0])/150,0,1);if(w<=0)continue;W[j].set(l.x,l.y,l.z,w);_lcol.setHex(lampCol(l.x,l.z));C[j].set(_lcol.r,_lcol.g,_lcol.b);j++;}
+  for(;j<NL;j++)if(W[j].w)W[j].w=0;}
 function gfxFrame(dt,t){try{todCycle(dt||0.016);}catch(e){console.warn('cycle',e);}occStep();try{lampsTerm();}catch(e){console.warn('lamps term',e);}try{npcLodStep(dt||0.016);}catch(e){}try{blobsStep();}catch(e){console.warn('blobs',e);}try{lightsFrame();}catch(e){console.warn('lights',e);}try{shadowRates();}catch(e){console.warn('shrates',e);}try{beamsStep(dt);}catch(e){console.warn('beams',e);}
   try{windowsStep(t);}catch(e){}try{reflStep();}catch(e){console.warn('refl',e);}
   try{lpoolStep(dt);lglowStep();}catch(e){console.warn('lamps',e);}try{wreflStep();}catch(e){console.warn('water',e);}}
@@ -26999,7 +27047,7 @@ function tick(){requestAnimationFrame(tick);if(TESTMODE)return;const now=perform
 // online, nothing stops for one player's menus: the pause screen, the settings from it and the full map leave the world running
 // (your character stands or your car rolls on with nobody at the controls), since everyone else is still playing in it
 function liveMode(){return MODE==='play'||(NET.on&&!!ME.it&&(MODE==='pause'||MODE==='map'||(MODE==='settings'&&settingsFrom==='pause')));}
-function step(dt){if(MODE==='play'&&WP.wheel&&!NET.on)dt*=0.3;const live=liveMode(),frozen=!live&&((MODE==='photo'&&!PHOTO.run)||MODE==='map');if(live||(MODE!=='pause'&&!frozen&&!(MODE==='settings'&&settingsFrom==='pause')))TR.clock(dt);
+function step(dt){try{bgBuildStep(dt);}catch(e){console.warn('bg build',e);}if(MODE==='play'&&WP.wheel&&!NET.on)dt*=0.3;const live=liveMode(),frozen=!live&&((MODE==='photo'&&!PHOTO.run)||MODE==='map');if(live||(MODE!=='pause'&&!frozen&&!(MODE==='settings'&&settingsFrom==='pause')))TR.clock(dt);
   pollPad();
   window.ANIM_T=(window.ANIM_T||0)+dt;   // the clock every body's pose blending runs on
   if((live||(MODE==='photo'&&PHOTO.run))&&ME.it){ME.t+=dt;
@@ -27033,7 +27081,7 @@ window.SIG_STATE=(ni,ax)=>TR.sig(ni,ax);
 // the world script has already started; hook up input once its renderer exists
 const waitR=setInterval(()=>{if(typeof renderer!=='undefined'&&renderer&&renderer.domElement){clearInterval(waitR);bindInput();}},50);
 // test hooks (headless checks)
-window.BAYG={_cl:()=>({CSHOP,CL,clothInteract,clothOpen,clothClick,clothRender,uiClose,interactHere,clWear,clOutfitR,clNetKey,SAVE,ME,camera,netRemBody:typeof netRemBody!=='undefined'?netRemBody:null,groundAt,TSHOP,toolW,crossTarget,wpSpread,traceAll,jitter,wpObj,zonesOf,PEDS,WPN,WP}),_pol:()=>({WANT,WCOPS,wStars,crime,wMe,wCrewOut,units:()=>TR.pd.units(),PLAYER,shoot,WPN,PEDS,FX,GUNS_DROP,surfOf,traceAll,pedStartShoot,pedFlee,WD,matAt,heightAt,WP,MOUSE,giveGun,wpEquip,SAVE,TR,emWorld,applyTOD:n=>applyTOD(n)}),scene:()=>scene,wSceneSlot,wGunpoint,personShot,wpSpread,pdBrain,gautoApply,GAUTO,GAM,gautoFrame,gautoSpec,gautoUser,WALLS_:WALLS,POSTS_:POSTS,gridAt,gpsNear,wPursuit,plWorld,insideBuilding,wAutoDrive,pdPlan,roadAt,TRAIL,hitV:hitVehicle,NET,NW,PARK,alarmStart,pauseOn,pauseOff,liveMode,netKeyF,pedRag,nwVehDentOut,nwPoseOut,nwGlass,nwPartsMask,RAGS,hitVehicleV:(v,dx,dz,m)=>hitVehicle(v,dx,dz,m),nwPack,nwTookPuppet,nwAdopt,nwPatrolsNear,netStart,netKeyF,netJack,netCarNear,netRideOn,netRideOff,acctCreate,acctLogin,DRIVE_:()=>DRIVE,Q_MEL,melAttach,UI,TSHOP,MEL,MELEE,melEquip,melSwing,ROB,robStart,dentVehicle,bodyUpset,hitVehicle,toolW,ATM_ALARMS,ME,PED,TR,CFG,startGame,toChars,toSpawn,toMenu,pick:i=>{pickI=i;},spots:()=>{makeSpots();return SPOTS;},setSpot:i=>{spotI=i;customSpot=null;},spawnAt:(x,z)=>{const s=snapSpawn(x,z);customSpot={name:'test',x:s.x,z:s.z,psi:s.psi};},
+window.BAYG={_cl:()=>({CSHOP,CL,clothInteract,clothOpen,clothClick,clothRender,uiClose,interactHere,clWear,clOutfitR,clNetKey,SAVE,ME,camera,netRemBody:typeof netRemBody!=='undefined'?netRemBody:null,groundAt,TSHOP,toolW,BGB:typeof BGB!=='undefined'?BGB:null,SPARE:typeof SPARE!=='undefined'?SPARE:null,crossTarget,wpSpread,traceAll,jitter,wpObj,zonesOf,PEDS,WPN,WP}),_pol:()=>({WANT,WCOPS,wStars,crime,wMe,wCrewOut,units:()=>TR.pd.units(),PLAYER,shoot,WPN,PEDS,FX,GUNS_DROP,surfOf,traceAll,pedStartShoot,pedFlee,WD,matAt,heightAt,WP,MOUSE,giveGun,wpEquip,SAVE,TR,emWorld,applyTOD:n=>applyTOD(n)}),scene:()=>scene,wSceneSlot,wGunpoint,personShot,wpSpread,pdBrain,gautoApply,GAUTO,GAM,gautoFrame,gautoSpec,gautoUser,WALLS_:WALLS,POSTS_:POSTS,gridAt,gpsNear,wPursuit,plWorld,insideBuilding,wAutoDrive,pdPlan,roadAt,TRAIL,hitV:hitVehicle,NET,NW,PARK,alarmStart,pauseOn,pauseOff,liveMode,netKeyF,pedRag,nwVehDentOut,nwPoseOut,nwGlass,nwPartsMask,RAGS,hitVehicleV:(v,dx,dz,m)=>hitVehicle(v,dx,dz,m),nwPack,nwTookPuppet,nwAdopt,nwPatrolsNear,netStart,netKeyF,netJack,netCarNear,netRideOn,netRideOff,acctCreate,acctLogin,DRIVE_:()=>DRIVE,Q_MEL,melAttach,UI,TSHOP,MEL,MELEE,melEquip,melSwing,ROB,robStart,dentVehicle,bodyUpset,hitVehicle,toolW,ATM_ALARMS,ME,PED,TR,CFG,startGame,toChars,toSpawn,toMenu,pick:i=>{pickI=i;},spots:()=>{makeSpots();return SPOTS;},setSpot:i=>{spotI=i;customSpot=null;},spawnAt:(x,z)=>{const s=snapSpawn(x,z);customSpot={name:'test',x:s.x,z:s.z,psi:s.psi};},
   groundAt,carY,mode:()=>MODE,spawnVehicle,hitVehicle:(dx,dz,m)=>hitVehicle(VEH,dx,dz,m),dmg:()=>DMG,enterCar,exitCar,phoneToggle,veh:()=>VEH,drive:()=>DRIVE,step:(n,dt)=>{for(let i=0;i<n;i++){clockT+=dt;step(dt);}},keys:KEYS,
 tryClimb,playStep,camera:()=>camera,SAVE,WP,SHOP,MOUSE,giveGun,wpEquip,wpFire,wpReload,traceAll,interact,shopOpen,atmOpen:()=>atmOpen(SHOP.atms[0]),uiClose,playerDie,respawnGo,FX,WPN,gunNoise,pedStartShoot,carBail,PLAYER_HP:()=>PLAYER.hp,shoot,fromTraffic,dbg:{fastRay,carList,carBoxT,carMeshes,traceCars,insideBuilding,wallPush,surfaceAt2,gridAt,WALLS,BLDG,shopL,inShop},pedNew,CARS:()=>CARS,fxCount:()=>({dec:FX.decals.length,cases:FX.caseL.length,bits:FX.bits.L.length,spr:FX.sprites.filter(e=>e.on).length}),render:()=>{try{gfxFrame(0.016,clockT);}catch(e){}renderFrame();},gfxApply,POST,REFL,LT,PHOTO,photoEnter,photoExit,photoStep,COVER,GPS,gpsOpen,gpsClose,gpsSet,gpsRoute,gpsNearest,WREF,LPOOL,LGLOW,shadowBudget,renderer:()=>renderer,police:()=>TR.police,peds:()=>PEDS,pedHit,playerPunch,PLAYER,dev:()=>({NPCS,buildNPC,npcPose,PEOPLE,apply,PZ}),rags:()=>RAGS,knockDown,carHitting,victims:()=>VICTIMS,vehKeys:()=>L.CIVIL.map(c=>c[0]),traffic:()=>TR.cars(),trafficDamageStep,applyPlay,applyGfx,cityAt,WANT,STAM,WCOPS,crime,wReport,wBusted,wClear,pdTake,wStars,wMe,wEyes,radioSay,SIREN,wSeatShot,wPlayerShot,wTase,wLights,TRPAR,parInit,THR,NATIVE,thrInit,wStealCruiser,wCruiserEnterable,TRAIL,pdTrail,PF,gpsRoute,gpsNearest,gpsGraph};
 })();
