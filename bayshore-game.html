@@ -15067,6 +15067,7 @@ const stage = $('stage');
 function initRenderer() {
   renderer = new TH.WebGLRenderer({ antialias: (() => { try { const s = JSON.parse(localStorage.getItem('bayshore.settings') || 'null'), g = s && s.gfx; return !(g ? g.post !== false : true); } catch (e) { return true; } })(), powerPreference: 'high-performance', stencil: false, logarithmicDepthBuffer: false });
   renderer.setPixelRatio(Math.min(1.75, devicePixelRatio || 1));
+  renderer.debug.checkShaderErrors = /[?&]debug/.test(location.search);   // (?debug: report shader errors)
   renderer.outputEncoding = TH.sRGBEncoding; renderer.toneMapping = TH.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.55;
   renderer.shadowMap.enabled = true; renderer.shadowMap.type = TH.PCFSoftShadowMap;
   { const AQ = { cap: Math.min(1.75, devicePixelRatio || 1), floor: 0.6, acc: 0, n: 0, last: 0, good: 0 }, r0 = renderer.render.bind(renderer);
@@ -19797,29 +19798,41 @@ async function afterWorld(){
   base+=LW.mine/100;
   loadSet('People for the streets',base);await frame16();try{pedPoolBuild(34);}catch(e){console.warn('people',e);}
   loadSet('Warming up the shaders',base);await frame16();
-  warmUp();
+  await warmUp();
   try{BAKE.prune();}catch(e){}
   loadSet('Ready',1);await frame16();
   // engine recordings in the background (traffic falls back to the synthesised engine until they arrive)
   try{['pentastar','crownvic'].forEach(n=>{});}catch(e){}
   startMenu();}
 // compile every car's materials once, out of sight, so the first car on screen doesn't stall a frame
-function warmUp(){try{applyGfx();}catch(e){console.warn('warm gfx',e);}try{const tmp=[];Object.values(TR.templates()).forEach(T=>{if(!T||!T.grp)return;const c=T.grp.clone();c.position.set(camera.position.x,-80,camera.position.z);scene.add(c);tmp.push(c);});
+async function warmUp(){try{applyGfx();}catch(e){console.warn('warm gfx',e);}const tmp=[];let all=[];
+  try{Object.values(TR.templates()).forEach(T=>{if(!T||!T.grp)return;const c=T.grp.clone();c.position.set(camera.position.x,-80,camera.position.z);scene.add(c);tmp.push(c);});
   Object.values(POOL).forEach(v=>{v.node.visible=true;});Object.values(SPARE).forEach(v=>{v.node.visible=true;});
   // the crash shaders too (glass pieces, scuffs, cracks), so the first crash doesn't stall building them
   try{shardsInit();DMG.shards.count=1;DMG.shards.setMatrixAt(0,new THREE.Matrix4().makeTranslation(camera.position.x,camera.position.y-1,camera.position.z));
-    const pg=new THREE.PlaneGeometry(0.5,0.5),dummy=[scratchTex(),crackTex()].map((tex,i)=>{const mat=i?new THREE.MeshBasicMaterial({map:tex,transparent:true,depthWrite:false,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-8,polygonOffsetUnits:-8})
-      :new THREE.MeshStandardMaterial({map:tex,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-4,polygonOffsetUnits:-4,roughness:0.6,metalness:0.2});const d=new THREE.Mesh(pg,mat);tmp.push(d);scene.add(d);return d;});}catch(e){console.warn('warm crash',e);}
+    const pg=new THREE.PlaneGeometry(0.5,0.5);[scratchTex(),crackTex()].forEach((tex,i)=>{const mat=i?new THREE.MeshBasicMaterial({map:tex,transparent:true,depthWrite:false,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-8,polygonOffsetUnits:-8})
+      :new THREE.MeshStandardMaterial({map:tex,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-4,polygonOffsetUnits:-4,roughness:0.6,metalness:0.2});const d=new THREE.Mesh(pg,mat);tmp.push(d);scene.add(d);});}catch(e){console.warn('warm crash',e);}
   try{const f0=new THREE.Vector3();camera.getWorldDirection(f0);fxWarm(true,camera.position.clone().addScaledVector(f0,6));}catch(e){console.warn('fx warm',e);}
-  renderer.compile(scene,camera);
-  // one real frame with every car (traffic stand-ins and your own) right in front of the camera, behind the loading screen:
-  // that uploads their geometry and textures and builds the shadow shaders, which compiling alone doesn't
-  const f=new THREE.Vector3(),c0=camera.position.clone();camera.getWorldDirection(f);const all=[...tmp,...Object.values(POOL).map(v=>v.node),...Object.values(SPARE).map(v=>v.node)];
+  // every car (traffic stand-ins and your own) right in front of the camera, behind the loading screen
+  const f=new THREE.Vector3(),c0=camera.position.clone();camera.getWorldDirection(f);all=[...tmp,...Object.values(POOL).map(v=>v.node),...Object.values(SPARE).map(v=>v.node)];
   all.forEach((o,i)=>{const d=8+(i%6)*5,sx=((i/6|0)-1)*5;o.position.set(c0.x+f.x*d-f.z*sx,c0.y-1.5,c0.z+f.z*d+f.x*sx);o.updateMatrixWorld(true);});
-  try{if(REFL.rt)all.forEach(o=>reflMats(o,true));renderer.compile(scene,camera);}catch(e){console.warn('warm refl',e);}
-  renderer.render(scene,camera);try{const was=CFG.gfx.post;if(POST&&POST.c){CFG.gfx.post=true;renderFrame();CFG.gfx.post=was;}}catch(e){console.warn('warm post',e);}
-  try{fxWarm(false);}catch(e){}if(DMG.shards)DMG.shards.count=0;try{if(REFL.rt)tmp.forEach(c=>reflMats(c,false));}catch(e){}tmp.forEach(c=>scene.remove(c));[...Object.values(POOL),...Object.values(SPARE)].forEach(v=>{v.node.visible=false;v.node.position.set(0,-200,0);});sparkSprite();}catch(e){console.warn(e);}}
-
+  // queue every version the game will draw with: straight to the screen, into the post-processing buffer, and the cars
+  // with their live reflection
+  shaderQueue();if(REFL.rt)all.forEach(o=>reflMats(o,true));shaderQueue();}catch(e){console.warn('warm queue',e);}
+  await shaderWait('Warming up the shaders');
+  // then one real frame (uploads the geometry and textures, builds the shadow shaders) and one through the post chain
+  try{if(CFG.gfx.post&&POST&&POST.c)renderFrame();else renderer.render(scene,camera);}catch(e){console.warn('warm frame',e);}
+  try{fxWarm(false);}catch(e){}try{if(DMG.shards)DMG.shards.count=0;if(REFL.rt)tmp.forEach(c=>reflMats(c,false));tmp.forEach(c=>scene.remove(c));[...Object.values(POOL),...Object.values(SPARE)].forEach(v=>{v.node.visible=false;v.node.position.set(0,-200,0);});sparkSprite();}catch(e){console.warn(e);}}
+// queue the compiles for everything visible, for where the game draws: the post-processing buffer, or the screen when
+// post-processing is off (no drawing, no waiting)
+function shaderQueue(){const rt=CFG.gfx.post&&POST&&POST.c&&POST.c.renderTarget1;if(!rt)renderer.compile(scene,camera);if(rt){const was=renderer.getRenderTarget();renderer.setRenderTarget(rt);try{renderer.compile(scene,camera);}finally{renderer.setRenderTarget(was);}}}
+// wait for the driver to finish the queued ones, a frame at a time (the loading screen keeps moving); without the
+// extension the first draw waits instead
+async function shaderWait(label,max){const gl=renderer.getContext(),ext=gl.getExtension('KHR_parallel_shader_compile');if(!ext)return;const t0=performance.now(),P=renderer.info.programs||[];
+  for(;;){let left=0;for(const p of P)if(p.program&&!gl.getProgramParameter(p.program,ext.COMPLETION_STATUS_KHR))left++;
+    if(label)try{loadSet(label+' ('+(P.length-left)+' of '+P.length+')',0.99);}catch(e){}
+    if(!left||performance.now()-t0>(max||20000))break;await frame16();}
+  console.log('shaders: '+P.length+' ready in '+Math.round(performance.now()-t0)+' ms');}
 /* ---------------------------------------------------------------------------
    Main menu: a slow flight over the city behind the menu
 --------------------------------------------------------------------------- */
@@ -26255,6 +26268,8 @@ TRPAR.run=function(B,h){const T=TRPAR,t0=performance.now();
 // newest first; the top entry is what the "updated" card lists
 const CHANGELOG=[
   {title:'What\'s new',notes:[
+    'Shader warm-up done the way engines do it: every shader is queued at once and the graphics driver compiles them side by side, instead of one at a time with the game stopping after each to read its error log. The loading screen counts them off and keeps moving while it waits',
+    'Only the shader versions the game actually draws with are built: with post-processing on (the default) it no longer also builds a second set for drawing straight to the screen, which it never does. 91 shader programs instead of 163, and none built mid-game (checked in a gunfight)',
     'Much faster loading, done the way big studios do it. The work that comes out the same every time (the ground textures, how each police car fits its lights) is saved on your PC after the first launch and read back after that, and checked against the code and car shapes so an update never uses stale data. In tests the load went from about 84 to 57 seconds the first time and 41 seconds after that',
     'Cars are built when they are needed instead of all at once: four traffic models while loading and the rest in the background while you are in the menu (traffic uses each one once it is ready); your own cars when you call them; and the spare for a car you walk up to, built a moment before you take it. Several hundred MB less memory, with at most 8 spares kept',
     'Street lamps cost less to draw at night: each pixel now skips the lamps out of reach with a quick distance check, and stops at the last lit one instead of going through all 48',
