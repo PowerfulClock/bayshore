@@ -20712,7 +20712,7 @@ function syncVehicle(v,dt){const ph=v.ph,m=v.m;
   const s=ph.susp,sh=m.shell,b=sh.userData.base,wx=(m.S&&m.S.wx)||45;sh.rotation.order='YXZ';
   const bt=v.B&&v.B.free?{dy:0,dp:0,dr:0}:dt?bodyTerrain(v,v.vy_,v.pit,v.rol||0,dt):{dy:v.bdy||0,dp:v.bdp||0,dr:v.bdr||0};v.bdy=bt.dy;v.bdp=bt.dp;v.bdr=bt.dr;
   const shi=v.shi||(v.shi=1/sh.parent.getWorldScale(V3()).y);
-  sh.rotation.z=b.rz+(s.r-s.f)/(2*wx)+bt.dp;sh.rotation.x=b.rx+s.roll+bt.dr;sh.position.y=b.y-(s.f+s.r)/2*0.7+bt.dy*shi;sh.position.z=b.z-11.4*Math.sin(s.roll);
+  if(b.ry==null)b.ry=sh.rotation.y;sh.rotation.y=b.ry;sh.rotation.z=b.rz+(s.r-s.f)/(2*wx)+bt.dp;sh.rotation.x=b.rx+s.roll+bt.dr;sh.position.y=b.y-(s.f+s.r)/2*0.7+bt.dy*shi;sh.position.z=b.z-11.4*Math.sin(s.roll);
   if(dt){ph.spinD=(ph.spinD||0)+ph.omega*dt;ph.spinU=(ph.spinU||0)+ph.omegaF*dt;}
   const dr=ph.spec.drive;
   m.wheels.forEach((w,i)=>{if(w.userData.gone)return;const front=i<2,driven=dr==='awd'||(dr==='fwd'&&front)||(dr==='rwd'&&!front),tgt=-(driven?ph.spinD||0:ph.spinU||0),u=w.userData;
@@ -26651,6 +26651,7 @@ const CHANGELOG=[
     'Performance overhaul: the same world in about 40% fewer draw calls (around 2,200 down to 1,200-1,400 a frame downtown, shadows included), with nothing taken out and nothing drawn worse',
     'Transforms are only worked out for what moved, and hidden things (stand-in cars, spare cars, merged-away parts) are skipped: that work is down 80-90% a frame; far less garbage made each frame, so fewer hitches',
     'Near trees are drawn per kind for all of them at once; small city pieces, traffic lights and far terrain are drawn joined; traffic cars draw their plain parts together, each keeping its exact colour, roughness and shine; the minimap only repaints when it has moved',
+    'Fixed: a car with a shot-out tyre slowly twisted on its wheels as you drove, until the wheels stuck out from under the body',
     'Shootouts with lots of police run much smoother when you look at them: each officer was drawn as about 110 separate pieces (vest, pouches, badge, belt, holsters, radio, pistol), now about 20, and police cars are drawn in fewer pieces too. Looking at a fight with eight officers went from about 4,400 draws a frame to about 2,400',
     'Police bullets now do a set amount wherever they hit you: 10 for a pistol (15 for a rifle, 20 for a shotgun blast), and a police headshot no longer kills you outright',
     'Swimming: walk or drop into deep water and you swim on the surface (W to swim, Shift to swim faster), with a front crawl, treading water when you stop, ripples and splashes. No guns or fists in the water. You wade out where it gets shallow and pull yourself up onto docks and sea walls up to about chest height. Officers stop at the edge instead of following you in',
