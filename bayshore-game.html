@@ -22772,14 +22772,19 @@ function g6Prompts(){const L=[];if(MODE!=='play'||!ME.it||ME.dead||UI.open||WP.w
       if(c.cop)rows=c.cop.jack?null:[{k:'KeyF',t:c.cop.locked?'Break in':'Enter'}];
       else if(c.a&&!c.jack)rows=[{k:'KeyE',t:'Clone key',off:true},{k:'KeyF',t:'Break in'}];
       else if(c.v)rows=[{k:'KeyF',t:c.v.locked?'Break in':'Enter'}];
-      if(rows){const q=g6CarPt(o.x,o.z,o.psi,o.hl,o.hw,o.y+1.05,P);L.push({p:q,rows,stack:true});}}}catch(e){}
+      // on the door handle of the side you're on (not the nearest point to you, which slid along with you)
+      if(rows){const cc=Math.cos(o.psi),ss=Math.sin(o.psi),dx=P.x-o.x,dz=P.z-o.z,sd=(dx*ss+dz*cc)>=0?1:-1;let q=null;
+        if(c.v){try{let bd=1e9;for(const sn of ['L','R']){const r=carRig(c.v,sn);if(!r)continue;const h=handleW(r),d=Math.hypot(h.x-P.x,h.z-P.z);if(d<bd){bd=d;q=[h.x,h.y+0.12,h.z];}}}catch(e){}}
+        if(!q){const f=o.hl*0.08,l=sd*(o.hw+0.02);q=[o.x+f*cc+l*ss,o.y+1.05,o.z-f*ss+l*cc];}
+        L.push({p:q,rows,stack:true,id:'door'});}}}catch(e){}
   // the shops, the ATMs, the counters
   try{const I=interactHere();if(I){const lab={shop:'Talk',atm:'Use ATM',atmbroken:'Use ATM',cloth:'Browse',tools:'Browse',rob:'Rob'}[I.kind]||(I.text||'').replace(/^\S+\s+/,'');
       let p;if(I.a&&I.a.x!=null)p=[I.a.x,(I.a.y!=null?I.a.y:P.y)+1.25,I.a.z];else{const c=Math.cos(P.psi),s=Math.sin(P.psi);p=[P.x+c*0.9,P.y+1.35,P.z-s*0.9];}
-      L.push({p,rows:[{k:'KeyE',t:lab,off:I.kind==='atmbroken'}]});}}catch(e){}
+      L.push({p,rows:[{k:'KeyE',t:lab,off:I.kind==='atmbroken'}],id:'i:'+I.kind,pin:!(I.a&&I.a.x!=null)});}}catch(e){}
   return L;}
 function g6PromptDraw(){let root=g$('g6pr');if(!root){g6css();root=document.createElement('div');root.id='g6pr';(g$('ghud')||document.body).appendChild(root);}
   G6.frame++;if(G6.frame%2===0||!G6.last)G6.last=g6Prompts();const L=G6.last;let n=0;
+  const A=G6.anc||(G6.anc={}),seen={};for(const pr of L)if(pr.pin&&pr.id){seen[pr.id]=1;if(A[pr.id])pr.p=A[pr.id];else A[pr.id]=pr.p;}for(const k in A)if(!seen[k])delete A[k];
   for(const pr of L){const a=g6Anchor(pr.p[0],pr.p[1],pr.p[2]);if(!a)continue;pr.rows.forEach((r,j)=>{let e=G6.pool[n];if(!e){e=document.createElement('div');e.className='g6p';root.appendChild(e);G6.pool[n]=e;}
       const key=r.k+'|'+r.t+'|'+!!r.off;if(e._k!==key){e._k=key;const kn=g6kn(r.k);e.className='g6p'+(r.off?' off':'');e.innerHTML='<span class="k'+(kn.length>1?' w':'')+'">'+kn+'</span><span>'+r.t+'</span>';e._w=0;}
       e.style.display='flex';if(!e._w)e._w=e.offsetWidth||120;
@@ -26995,6 +27000,7 @@ const CHANGELOG=[
     'Performance overhaul: the same world in about 40% fewer draw calls (around 2,200 down to 1,200-1,400 a frame downtown, shadows included), with nothing taken out and nothing drawn worse',
     'Transforms are only worked out for what moved, and hidden things (stand-in cars, spare cars, merged-away parts) are skipped: that work is down 80-90% a frame; far less garbage made each frame, so fewer hitches',
     'Near trees are drawn per kind for all of them at once; small city pieces, traffic lights and far terrain are drawn joined; traffic cars draw their plain parts together, each keeping its exact colour, roughness and shine; the minimap only repaints when it has moved',
+    'Fixed: the prompts on a car door slid along the car with you; they now stay on the door handle (and the ones at counters stay where they first appear)',
     'New look, GTA 6 style: prompts now appear where you interact (the key in a circle and what it does), at the back of a car, on a car door, at counters and ATMs',
     'Trunks: walk to the back of a car and press E to open it. R opens Storage (4, 6 or 8 slots by the size of the car) to leave guns in it or take them out; in your own car Tab opens the Loadout to choose which of the guns you own you carry. E closes it',
     'You can now carry two sidearms and two longarms. Guns you have bought stay yours: anything you are not carrying waits in your own car for the Loadout, even after you are busted',
