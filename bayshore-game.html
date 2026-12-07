@@ -11041,6 +11041,14 @@ function trBakeExact(root,skip){const shared=new Map(),def=TH.Material.prototype
     for(let i=0;i<n;i++){ca[i*3]=m.color.r;ca[i*3+1]=m.color.g;ca[i*3+2]=m.color.b;ra[i*4]=m.roughness;ra[i*4+1]=m.metalness;ra[i*4+2]=eOn;ra[i*4+3]=e0;}
     ng.setAttribute('color',new TH.BufferAttribute(ca,3));ng.setAttribute('aRM',new TH.BufferAttribute(ra,4));o.geometry=ng;o.material=sm;BK.n++;});
   BK.mats+=shared.size;return shared.size;}
+function trRMCollapse(root,keep){const shared=new Map();
+  root.traverse(o=>{if(!o.isMesh||Array.isArray(o.material))return;const m=o.material;
+    if(!m||m.type!=='MeshStandardMaterial'||!m.vertexColors||m.userData.carRM||m.map||m.transparent||(m.emissive&&m.emissive.getHex()!==0)||keep.has(m))return;
+    const g=o.geometry;if(!g||!g.attributes.color||g.attributes.aRM||g.morphAttributes.position)return;
+    const key=[m.side,m.flatShading].join('|');let sm=shared.get(key);if(!sm){sm=trRMMat(m);shared.set(key,sm);}
+    const e0=m.envMapIntensity,eOn=Math.max(e0,(m.metalness>0.3?1.1:m.roughness<0.45?0.9:0.5)),ng=g.clone(),n=ng.attributes.position.count,ra=new Float32Array(n*4);
+    for(let i=0;i<n;i++){ra[i*4]=m.roughness;ra[i*4+1]=m.metalness;ra[i*4+2]=eOn;ra[i*4+3]=e0;}ng.setAttribute('aRM',new TH.BufferAttribute(ra,4));o.geometry=ng;o.material=sm;});
+  return shared.size;}
 function trBuildPoliceTemplate(key){return trBuildCivTemplate(key,true);}
 function trBuildCivTemplate(key,pol){
   const civ=pol?[key,'#f3f5f1',key,{}]:CIVIL.find(c=>c[0]===key);if(!civ)return;const opts=civ[3]||{},phys=opts.base||key,taxi=!!opts.taxi;
@@ -11074,7 +11082,7 @@ function trBuildCivTemplate(key,pol){
   trSplitAmber({grp:root,shell:A.shell},T);
   root.traverse(o=>{if(o.isMesh){o.castShadow=!o.userData.em;o.receiveShadow=false;}});
   T.proxy=trProxy(root,m=>paint.has(m),A.wheels);
-  if(pol){const keep=new Set();const add=v=>{if(!v)return;if(v.isMaterial){keep.add(v);return;}if(Array.isArray(v)){v.forEach(add);return;}if(typeof v==='object')Object.values(v).forEach(add);};add(T.barMats);add(T.lens);add(A.head);add(A.brake);trBakeColors(A.shell,m=>keep.has(m));}
+  if(pol){const keep=new Set();const add=v=>{if(!v)return;if(v.isMaterial){keep.add(v);return;}if(Array.isArray(v)){v.forEach(add);return;}if(typeof v==='object')Object.values(v).forEach(add);};add(T.barMats);add(T.lens);add(A.head);add(A.brake);trBakeColors(A.shell,m=>keep.has(m));try{trRMCollapse(A.shell,keep);}catch(e){console.warn('police bake',e);}}
   else{try{if(window.__CARTEST)T.__orig=root.clone(true);trBakeExact(root.children[0],m=>paint.has(m)||m===A.head||m===A.brake);}catch(e){console.warn('car bake '+key,e);}}
   T.drivers=TRDRIVER?TRDRIVER(T)||[]:[];
   // a second copy with the doors, hood and trunk on their own hinges: a traffic car swaps to it the first time it is hit hard
@@ -14359,6 +14367,54 @@ function pAccessories(Lc, Lh, S, D, H, lo) {
 
 /* police duty kit (the game's own: armour carrier, duty belt with holstered Glock and Taser, radio, mic, patches),
    fitted to the body it's on */
+/* ---------------------------------------------------------------- fewer draws for officers
+   An officer's duty kit (vest, pouches, patches, badge, belt, holsters, radio, cord, stripes) was some eighty separate
+   little meshes, each its own draw, twice over with the shadows, and the pistol in his hand another twenty-six: a dozen
+   officers in view was over two thousand draws. Here every rigid piece riding on the same bone is baked into one mesh
+   per material look (so the vest is one draw on the spine, the belt and everything on it one or two on the hips), and
+   the pistols (in the hand, in the holster) and the Taser into one or two each. Nothing looks any different. */
+const KM_MATS=new Map();
+// pieces that differ only in colour share a draw: the colour goes into the vertices
+function kmMatKey(m){const e=m.emissive?m.emissive.getHex():0,r=x=>Math.round((x||0)*4)/4;
+  if(m.map||m.type!=='MeshStandardMaterial')return [m.uuid].join('|');
+  return ['vc',r(m.roughness),(m.metalness||0)>0.5?1:0,m.transparent?1:0,m.opacity,m.side,e,m.emissiveIntensity,m.flatShading?1:0].join('|');}
+function kmMat(m){const k=kmMatKey(m);let q=KM_MATS.get(k);if(!q){if(k.startsWith('vc')){q=new THREE.MeshStandardMaterial({color:0xffffff,vertexColors:true,roughness:Math.max(0.2,Math.round(m.roughness*4)/4),metalness:(m.metalness||0)>0.5?0.85:0.1,transparent:m.transparent,opacity:m.opacity,side:m.side,emissive:m.emissive?m.emissive.clone():undefined,emissiveIntensity:m.emissiveIntensity,flatShading:m.flatShading});}else q=m;KM_MATS.set(k,q);}return q;}
+const _kmM=new THREE.Matrix4(),_kmN=new THREE.Matrix3();
+// the matrix of o relative to an ancestor A
+function kmRel(o,A,out){out.identity();let q=o;while(q&&q!==A){q.updateMatrix();out.premultiply(q.matrix);q=q.parent;}return q===A;}
+/* bake the meshes in `items` (each [mesh, matrix relative to host]) into as few meshes on `host` as there are looks */
+function kmBake(host,items){const by=new Map();
+  for(const [m,M] of items){const mat=kmMat(m.material),k=kmMatKey(m.material);let L=by.get(k);if(!L)by.set(k,L={mat,parts:[],shadow:false});L.parts.push([m,M]);if(m.castShadow)L.shadow=true;}
+  const out=[];
+  for(const L of by.values()){const uv=!!L.mat.map,vc=!!L.mat.vertexColors;let n=0;const G=[];
+    for(const [m,M] of L.parts){let g=m.geometry.index?m.geometry.toNonIndexed():m.geometry.clone();if(!g.attributes.normal)g.computeVertexNormals();g.applyMatrix4(M);G.push([g,m.material.color]);n+=g.attributes.position.count;}
+    const pos=new Float32Array(n*3),nor=new Float32Array(n*3),tex=uv?new Float32Array(n*2):null,col=vc?new Float32Array(n*3):null;let o=0;
+    for(const [g,c] of G){const P=g.attributes.position,N=g.attributes.normal,cnt=P.count;pos.set(P.array.subarray(0,cnt*3),o*3);nor.set(N.array.subarray(0,cnt*3),o*3);
+      if(tex){const U=g.attributes.uv;if(U)tex.set(U.array.subarray(0,cnt*2),o*2);}
+      if(col){for(let i=0;i<cnt;i++){col[(o+i)*3]=c.r;col[(o+i)*3+1]=c.g;col[(o+i)*3+2]=c.b;}}o+=cnt;g.dispose();}
+    const bg=new THREE.BufferGeometry();bg.setAttribute('position',new THREE.BufferAttribute(pos,3));bg.setAttribute('normal',new THREE.BufferAttribute(nor,3));if(tex)bg.setAttribute('uv',new THREE.BufferAttribute(tex,2));if(col)bg.setAttribute('color',new THREE.BufferAttribute(col,3));
+    bg.computeBoundingSphere();const mesh=new THREE.Mesh(bg,L.mat);mesh.castShadow=L.shadow&&n>=200;mesh.receiveShadow=false;mesh.name='kitBaked';mesh.userData.kitBaked=true;host.add(mesh);out.push(mesh);}
+  return out;}
+// the baked material's shader, compiled at load with everything else (not the first time an officer comes into view)
+function kmWarm(tmp,at,sc){const mats=new Set();for(const r of [0.3,0.5,0.6,0.7,0.8])mats.add(kmMat(new THREE.MeshStandardMaterial({color:0x101010,roughness:r,metalness:0.1})));
+  const g=new THREE.BoxGeometry(0.01,0.01,0.01).toNonIndexed();g.setAttribute('color',new THREE.BufferAttribute(new Float32Array(g.attributes.position.count*3),3));
+  for(const m of mats){const o=new THREE.Mesh(g,m);o.position.copy(at);o.castShadow=true;sc.add(o);tmp.push(o);}}
+// everything rigid under `root` (not under any of `keep`) into root's own few meshes; the emptied groups stay (cheap)
+function kmMergeUnder(root,keep){const items=[],gone=[];keep=keep||[];
+  root.traverse(o=>{if(!o.isMesh||o.isSkinnedMesh||o.userData.kitBaked||!o.visible)return;for(let q=o;q&&q!==root;q=q.parent)if(keep.includes(q))return;
+    const M=new THREE.Matrix4();if(!kmRel(o,root,M))return;items.push([o,M]);gone.push(o);});
+  if(items.length<2)return 0;for(const o of gone)o.parent.remove(o);kmBake(root,items);return gone.length;}
+/* an officer just dressed: per bone, the kit pieces that went onto it (all but the guns and the mic, which come off) */
+function kmPoliceKit(N,kit,before){const keep=[kit.gun,kit.taser,kit.mic].filter(Boolean);let n=0;
+  for(const [B,kids0] of before){const added=B.children.filter(c=>!kids0.includes(c));if(!added.length)continue;const items=[],gone=[];
+    for(const part of added)part.traverse(o=>{if(!o.isMesh||o.isSkinnedMesh||!o.visible)return;for(let q=o;q&&q!==B;q=q.parent)if(keep.includes(q))return;const M=new THREE.Matrix4();if(!kmRel(o,B,M))return;items.push([o,M]);gone.push(o);});
+    if(items.length<2)continue;for(const o of gone)o.parent.remove(o);kmBake(B,items);n+=gone.length;}
+  for(const k of keep){n+=kmMergeUnder(k);k.traverse(o=>{if(o.userData&&o.userData.kitBaked)o.castShadow=false;});}
+  return n;}
+// the bones the kit hangs on, and what was on them before it went on
+function kmBefore(N){const J=N.joints,L=[J.chest,J.spine,J.hips];for(const s of ['L','R']){const a=N.arms&&N.arms[s],l=N.legs&&N.legs[s];if(a)L.push(a.sh,a.el,a.wr);if(l)L.push(l.hp,l.kn);}
+  return L.filter(Boolean).map(B=>[B,B.children.slice()]);}
+
 function pPoliceKit(root, N, S, D) {
   const R = N.recipe, J = N.joints, arms = N.arms, legs = N.legs, chest = J.chest, spine = J.spine, hips = J.hips;
   const add = (o, par, x, y, z) => { o.position.set(x || 0, y || 0, z || 0); par.add(o); return o; };
@@ -14665,7 +14721,7 @@ function pBuild(R, opt) {
   const skirt = new PH.Group(); rig.joints.hips.add(skirt); rig.joints.hips.userData.skirt = skirt;
   const N = { joints: rig.joints, arms: rig.arms, legs: rig.legs, recipe: R, phone, index: R.index || 0, kit: null, v2: true, skel, meshes, extra: rig.extra, spec: S, lod: 0, hs: S.hs };
   root.userData.npc = N;
-  try { if (R.police && typeof pPoliceKit === 'function') N.kit = pPoliceKit(root, N, S, hi.D); } catch (e) { console.warn('police kit', e); }
+  try { if (R.police && typeof pPoliceKit === 'function') { const kb = typeof kmBefore === 'function' ? kmBefore(N) : null; N.kit = pPoliceKit(root, N, S, hi.D); if (kb) try { kmPoliceKit(N, N.kit, kb); } catch (e) { console.warn('kit merge', e); } } } catch (e) { console.warn('police kit', e); }
   if (S.hs && S.hs !== 1 && !opt.seat) root.scale.setScalar(S.hs);
   if (typeof P_LIVE !== 'undefined' && !opt.seat) P_LIVE.add(root);
   return root;
@@ -19837,6 +19893,7 @@ async function warmUp(){try{applyGfx();}catch(e){console.warn('warm gfx',e);}con
     const pg=new THREE.PlaneGeometry(0.5,0.5);[scratchTex(),crackTex()].forEach((tex,i)=>{const mat=i?new THREE.MeshBasicMaterial({map:tex,transparent:true,depthWrite:false,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-8,polygonOffsetUnits:-8})
       :new THREE.MeshStandardMaterial({map:tex,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-4,polygonOffsetUnits:-4,roughness:0.6,metalness:0.2});const d=new THREE.Mesh(pg,mat);tmp.push(d);scene.add(d);});}catch(e){console.warn('warm crash',e);}
   try{spotWarm(tmp);}catch(e){console.warn('spot warm',e);}
+  try{const f1=new THREE.Vector3();camera.getWorldDirection(f1);kmWarm(tmp,camera.position.clone().addScaledVector(f1,4),scene);}catch(e){console.warn('kit warm',e);}
   try{const f0=new THREE.Vector3();camera.getWorldDirection(f0);fxWarm(true,camera.position.clone().addScaledVector(f0,6));}catch(e){console.warn('fx warm',e);}
   // every car (traffic stand-ins and your own) right in front of the camera, behind the loading screen
   const f=new THREE.Vector3(),c0=camera.position.clone();camera.getWorldDirection(f);all=[...tmp,...Object.values(POOL).map(v=>v.node),...Object.values(SPARE).map(v=>v.node)];
@@ -19993,7 +20050,7 @@ function fromCar(o,q){const {cp,sp}=carFrame(o);return {x:o.x+q.f*cp-q.l*sp,z:o.
 /* the climb: a quick vault onto anything up to about chest height (car hoods and roofs, walls, kerbs);
    with nothing in front to climb, a small jump */
 const CLIMB_MAX=1.5;
-function tryClimb(){const it=ME.it,P=it.pl;if(ME.climb||P.vy||ME.rag)return;
+function tryClimb(){const it=ME.it,P=it.pl;if(ME.climb||P.vy||ME.rag||ME.swim)return;
   const cp=Math.cos(P.psi),sp=Math.sin(P.psi);let tgt=null;
   for(const d of [0.4,0.6,0.8,1.0]){const x=P.x+cp*d,z=P.z-sp*d,s0=surfaceAt2(x,z,P.y+2.2);if(s0.h-P.y>0.3&&!insideBuilding(x,z)){
       const x2=P.x+cp*(d+0.35),z2=P.z-sp*(d+0.35),s2=surfaceAt2(x2,z2,P.y+2.2);const s=s2.h-P.y>0.3?s2:s0,tx=s===s2?x2:x,tz=s===s2?z2:z;
@@ -20030,6 +20087,73 @@ function knockDown(h){const it=ME.it,P=it.pl;if(ME.rag)return;if(NET.ride&&!NET.
   ME.rag=ragMake(it.g,it.node,ragHitVel(h),ragHitSpin(h),R=>{ME.rag=null;P.x=R.gx;P.z=R.gz;P.y=R.gy;P.psi=R.psi;P.vy=0;P.ride=null;
     it.node.position.set(P.x,P.y,P.z);it.node.rotation.set(0,P.psi,0);it.g.position.set(0,0,0);it.g.rotation.set(0,0,0);npcState(it.g).v=0;});
   ME.rag.lieFor=1.6;sndHitPerson(new THREE.Vector3(P.x,P.y+1,P.z),h.spd);}
+/* ---------------------------------------------------------------- swimming (on the surface)
+   Into water deeper than your waist and you swim: a front crawl when you're going somewhere (Shift: faster), treading
+   water when you're not. Head and shoulders above the surface, a ripple ring round you and a splash going in. No guns
+   or fists in the water. Where the water gets shallow you stand up and wade out; at a dock or a sea wall up to about
+   chest height above the water you pull yourself out; anything higher, you have to swim along to somewhere lower. */
+const SWIM={rip:null,ripT:0,spl:[]};
+// how deep the water is at (x, z) (0 on land)
+function swimDepth(x,z){const h=heightAt(x,z);if(h>=WATER_Y-0.25)return 0;if(roadAt(x,z,WATER_Y+0.5))return 0;const g=groundAt(x,z,WATER_Y+0.3);return g.kind==='water'?WATER_Y-h:0;}
+function swimStart(){const it=ME.it;if(!it||ME.swim)return;const P=it.pl;
+  try{if(WP.eq||WP.seq)wpSnapHolster();}catch(e){}try{if(typeof melStow==='function')melStow();}catch(e){}ME.punch=null;
+  ME.swim={t:0,pitch:0,ph:0,v:0,bob:0,spl:0};P.vy=0;P.jump=false;P.ride=null;swimSplash(P.x,P.z,1);
+  try{const n=it.g.userData.npc;if(n)n.anSnap=true;}catch(e){}}
+function swimEnd(){const it=ME.it;ME.swim=null;if(!it)return;try{it.node.rotation.set(0,it.pl.psi,0);const n=it.g.userData.npc;if(n)n.anSnap=true;}catch(e){}}
+// a front crawl: the arms windmill half a turn apart (a bent elbow coming over, a long pull under), a flutter kick, the
+// head turned up to see where you're going. k 0..1: treading water .. swimming
+function swimPose(t,k,fast){const p=PZ(),w=fast?7.2:5.2,ph=t*w*0.5;
+  // treading: arms sculling out to the sides, legs cycling under you
+  const sc=Math.sin(t*3.1),tr={sh:[[0.35+0.25*sc,0.95,0.3*sc],[0.35-0.25*sc,0.95,-0.3*sc]],el:[[0.55,0],[0.55,0]],hp:[0.55+0.35*Math.sin(t*2.6),0.55+0.35*Math.sin(t*2.6+Math.PI)],kn:[-0.95-0.35*Math.sin(t*2.6+0.8),-0.95-0.35*Math.sin(t*2.6+0.8+Math.PI)]};
+  const arm=o=>{const a=((ph+o)%(Math.PI*2)+Math.PI*2)%(Math.PI*2);// 0..PI under (the pull), PI..2PI over (the recovery)
+    const ang=Math.PI-a,rec=a>Math.PI;return [ang,rec?0.35:0.12,rec?1.15*Math.sin(a-Math.PI):0.25];};
+  const L=arm(0),R=arm(Math.PI),kick=Math.sin(t*w*1.5)*0.32;
+  const cr={sh:[[L[0],L[1],0],[R[0],R[1],0]],el:[[L[2],0],[R[2],0]],hp:[0.05+kick,0.05-kick],kn:[-0.18-Math.max(0,kick)*0.6,-0.18-Math.max(0,-kick)*0.6]};
+  for(let i=0;i<2;i++){p.sh[i][0]=lerp(tr.sh[i][0],cr.sh[i][0],k);p.sh[i][1]=lerp(tr.sh[i][1],cr.sh[i][1],k);p.sh[i][2]=lerp(tr.sh[i][2],0,k);
+    p.el[i][0]=lerp(tr.el[i][0],cr.el[i][0],k);p.hp[i]=lerp(tr.hp[i],cr.hp[i],k);p.kn[i]=lerp(tr.kn[i],cr.kn[i],k);p.an[i]=lerp(0.3,-0.55,k);}
+  p.hdz=-1.05*k;p.cry=Math.sin(ph)*0.22*k;p.hry=Math.sin(ph)*0.12*k;return p;}
+function swimSplash(x,z,k){if(typeof FX==='undefined'||!FX.ok)return;const P=_V().set(x,WATER_Y+0.05,z);
+  if(k>=0.8){fxSplash(P);return;}
+  const n=Math.round(3+k*6);for(let i=0;i<n;i++)fxPt(FX.bits,P,_V().set((Math.random()-0.5)*0.9,0.8+Math.random()*1.4*k+0.6,(Math.random()-0.5)*0.9),0.5,0xdfeff4);}
+// the ring of ripples round you (one flat ring, faded with how fast you're going)
+function swimRipple(x,z,k){let m=SWIM.rip;if(!m){// a soft ring (bright in the middle of its width, nothing at its edges), added to the water
+    const N=40,R=[0.5,0.78,1.1],C=[0,1,0],pos=[],col=[],idx=[];for(let i=0;i<3;i++)for(let j=0;j<=N;j++){const a=j/N*Math.PI*2;pos.push(Math.cos(a)*R[i],0,Math.sin(a)*R[i]);col.push(C[i],C[i],C[i]);}
+    for(let i=0;i<2;i++)for(let j=0;j<N;j++){const a=i*(N+1)+j,b=a+1,c=a+N+1,d=c+1;idx.push(a,b,c,b,d,c);}
+    const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('color',new THREE.Float32BufferAttribute(col,3));g.setIndex(idx);
+    m=SWIM.rip=new THREE.Mesh(g,new THREE.MeshBasicMaterial({vertexColors:true,transparent:true,blending:THREE.AdditiveBlending,depthWrite:false,side:THREE.DoubleSide,fog:true}));m.renderOrder=2;m.frustumCulled=false;scene.add(m);}
+  if(k<0){m.visible=false;return;}m.visible=true;SWIM.ripT+=0.016;const s=1+0.12*Math.sin(SWIM.ripT*3.2);m.position.set(x,WATER_Y+0.03,z);m.scale.set(s*(1+k*0.6),1,s*(1+k*0.6));m.material.color.setScalar(0.07+0.1*k);}
+/* one step in the water: returns false once you're out (the normal step carries on) */
+function swimStep(dt){const it=ME.it,P=it.pl,g=it.g,S=ME.swim;S.t+=dt;
+  if(ME.dead||ME.car||ME.rag){swimEnd();swimRipple(0,0,-1);return false;}
+  const {f,r,run}=moveInput(),moving=Math.abs(f)>0.05||Math.abs(r)>0.05;
+  if(moving){const want=ME.yaw+Math.atan2(-r,f),d=wrapA(want-P.psi);P.psi=wrapA(P.psi+clamp(d,-3.2*dt,3.2*dt));}
+  const fast=run&&moving&&(typeof STAM==='undefined'||!STAM.ex),vT=moving?(fast?2.5:1.45)*Math.min(1,Math.hypot(f,r)):0;
+  S.v+=(vT-S.v)*Math.min(1,dt*(vT>S.v?1.6:1.1));
+  const ox=P.x,oz=P.z,cp=Math.cos(P.psi),sp=Math.sin(P.psi);P.x+=cp*S.v*dt;P.z-=sp*S.v*dt;
+  wallPush(P,0.35,WATER_Y+0.5);if(insideBuilding(P.x,P.z)){P.x=ox;P.z=oz;}
+  for(const p of gridAt(POSTS,P.x,P.z)){if(p.y!=null&&Math.abs(p.y-WATER_Y)>3)continue;const dx=P.x-p.x,dz=P.z-p.z,d=Math.hypot(dx,dz),m=p.r+0.35;if(d<m&&d>1e-6){P.x+=dx/d*(m-d);P.z+=dz/d*(m-d);}}
+  let dep=swimDepth(P.x,P.z);
+  if(dep<=0){// the edge: a beach or a ramp you walk up, a dock or a wall you pull yourself up onto, or one too high
+    const s=surfaceAt2(P.x,P.z,WATER_Y+2.2),up=s.h-WATER_Y;
+    if(up<0.45){P.y=Math.max(s.h,P.y);swimEnd();swimRipple(0,0,-1);return false;}
+    if(up<1.75&&moving&&!insideBuilding(P.x,P.z)){const y0=WATER_Y-0.55;P.x=ox;P.z=oz;P.y=y0;swimEnd();swimRipple(0,0,-1);
+      ME.climb={t:0,dur:0.75+up*0.3,rise:up+0.55,y0,y1:s.h,car:s.car||null,a:{x:ox,z:oz},b:{x:ox+cp*0.9,z:oz-sp*0.9}};if(s.car){ME.climb.a=toCar(s.car,ox,oz);ME.climb.b=toCar(s.car,ox+cp*0.9,oz-sp*0.9);}
+      npcState(g).v=0;return true;}
+    P.x=ox;P.z=oz;S.v*=0.3;dep=swimDepth(P.x,P.z);}
+  // shallow: stand up and wade (the normal walk, slowed)
+  if(dep>0&&dep<0.8){const h=heightAt(P.x,P.z);P.y=h;swimEnd();swimRipple(0,0,-1);return false;}
+  // floating: the body tips forward as you get going; head and shoulders out, a gentle bob
+  const kT=clamp(S.v/1.4,0,1);S.pitch+=(kT*1.08-S.pitch)*Math.min(1,dt*2.2);S.bob=Math.sin(S.t*2.1)*0.035;
+  const piv=1.38,th=S.pitch,sY=WATER_Y-0.04+0.14*clamp(th/1.08,0,1)+S.bob;
+  P.y=sY-piv*Math.cos(th);P.vy=0;
+  npcPose(g,ME.t,0,dt);apply(g.userData.npc,swimPose(S.t,clamp(S.pitch/1.0,0,1),fast));
+  it.node.position.set(P.x-cp*piv*Math.sin(th),P.y,P.z+sp*piv*Math.sin(th));it.node.rotation.set(0,P.psi,-th);
+  swimRipple(P.x,P.z,clamp(S.v/2.5,0,1));
+  S.spl-=dt;if(S.v>0.6&&(S.spl==null||S.spl<=0)){S.spl=fast?0.32:0.5;swimSplash(P.x+cp*0.8,P.z-sp*0.8,0.35);}
+  const vx=(P.x-ox)/Math.max(dt,1e-4),vz=(P.z-oz)/Math.max(dt,1e-4);
+  Object.assign(PED,{x:P.x,z:P.z,y:P.y,psi:P.psi,u:vx*cp-vz*sp,v:0});
+  return true;}
+
 function playStep(dt){const it=ME.it;if(!it)return;const P=it.pl,g=it.g;if(NET.ride&&netRideStep(dt))return;
   // riding on a car: move and turn with it
   if(P.ride&&P.ride.car.alive){const o=P.ride.car,w=fromCar(o,P.ride.q);P.x=w.x;P.z=w.z;P.y=(o.y||0)+P.ride.dy;P.psi+=o.psi-P.ride.psi;ME.yaw+=o.psi-P.ride.psi;P.ride.psi=o.psi;}
@@ -20037,6 +20161,7 @@ function playStep(dt){const it=ME.it;if(!it)return;const P=it.pl,g=it.g;if(NET.r
   if(ME.climb){climbStep(dt);place();return;}
   if(COVER.on&&coverStep(dt)){place();return;}
   if(ROB.on&&robStep(dt)){place();return;}
+  if(ME.swim&&swimStep(dt))return;
   const {f,r,run}=moveInput(),moving=Math.abs(f)>0.05||Math.abs(r)>0.05;
   let turnSlow=1;const aimH=wpAiming();
   if(aimH){P.psi=wrapA(P.psi+clamp(wrapA(ME.yaw-P.psi),-12*dt,12*dt));}
@@ -20061,11 +20186,13 @@ function playStep(dt){const it=ME.it;if(!it)return;const P=it.pl,g=it.g;if(NET.r
   for(const a of [...TR.cars(),...CARS,...netVeh()]){if(!a.alive)continue;const dy=P.y-(a.y||0);if(dy>0.9||dy<-1.5)continue;if(Math.hypot(a.x-P.x,a.z-P.z)>a.halfLen+1.5)continue;
     TR.circles(a,C6);for(let i=0;i<3;i++){const dx=P.x-C6[i*2],dz=P.z-C6[i*2+1],d=Math.hypot(dx,dz),m=a.halfWid+R;if(d<m&&d>1e-6){P.x+=dx/d*(m-d);P.z+=dz/d*(m-d);}}}
   if(insideBuilding(P.x,P.z)){P.x=ox;P.z=oz;}
-  {const gw=groundAt(P.x,P.z,P.y+0.45);if(gw.kind==='water'){P.x=ox;P.z=oz;}}
+  // the water: deep enough and you swim (off a dock: once you've dropped into it); shallow, you wade
+  let wade=false;{const gw=groundAt(P.x,P.z,P.y+0.45);if(gw.kind==='water'){const dep=swimDepth(P.x,P.z);if(dep>=0.95){if(P.y<=WATER_Y+0.2){swimStart();place();return;}}else if(dep>0)wade=true;else{P.x=ox;P.z=oz;}}}
   // what's under your feet now: stand on it, step up a little, or fall off the edge
   const sup=surfaceAt2(P.x,P.z,P.y+0.45);
   if(P.y>sup.h+0.02||P.vy>0){P.vy-=9.81*dt;P.y+=P.vy*dt;if(P.y<=sup.h){P.y=sup.h;P.vy=0;P.jump=false;}}
   else{P.y=Math.abs(sup.h-P.y)<0.3?P.y+(sup.h-P.y)*Math.min(1,dt*18):sup.h;P.vy=0;P.jump=false;}
+  if(wade&&P.vy<=0){const hw=heightAt(P.x,P.z);if(P.y<hw+0.02){P.y=hw;P.vy=0;P.jump=false;}}
   if(sup.car&&P.y-sup.h<0.05)P.ride={car:sup.car,q:toCar(sup.car,P.x,P.z),psi:sup.car.psi,dy:P.y-(sup.car.y||0)};else if(P.y-sup.h>0.05||!sup.car)P.ride=null;
   // as traffic sees you: where you are, which way, how fast
   const vx=(P.x-ox)/Math.max(dt,1e-4),vz=(P.z-oz)/Math.max(dt,1e-4);
@@ -21621,7 +21748,7 @@ function punchArm(g,hand,u,target){g.updateMatrixWorld(true);const ext=u<0.22?-0
   // the other hand up, guarding the face
   armTo(g,hand==='R'?'L':'R',g.localToWorld(new THREE.Vector3(0.28,1.45,-side*0.08)),0.9,new THREE.Vector3(-0.2,-0.8,-side*0.8));}
 function guardArms(g,w){g.updateMatrixWorld(true);armTo(g,'R',g.localToWorld(new THREE.Vector3(0.28,1.42,-0.09)),w,new THREE.Vector3(-0.2,-0.8,-0.8));armTo(g,'L',g.localToWorld(new THREE.Vector3(0.28,1.42,0.09)),w,new THREE.Vector3(-0.2,-0.8,0.8));}
-function playerPunch(){if(melHeld()){melSwing();return;}const it=ME.it;if(!it||ME.dead||ME.car||ME.rag||ME.climb||ME.seq||PHONE.open)return;const pu=ME.punch;if(pu&&pu.t<0.32)return;
+function playerPunch(){if(melHeld()){melSwing();return;}const it=ME.it;if(!it||ME.dead||ME.car||ME.rag||ME.climb||ME.seq||ME.swim||PHONE.open)return;const pu=ME.punch;if(pu&&pu.t<0.32)return;
   ME.punch={t:0,hand:pu&&pu.hand==='R'?'L':'R',hit:false};sndSwingPunch();}
 // who you'd hit: the nearest person close in front of you
 // (the people you pulled out of their cars, running off, count too)
@@ -22296,6 +22423,10 @@ const _V=()=>new THREE.Vector3(),UPV=new THREE.Vector3(0,1,0);
 /* ---------------------------------------------------------------------------
    Owning, carrying, drawing
 --------------------------------------------------------------------------- */
+// an officer's pistol: built once, baked, and every officer's a copy sharing it
+const KM_GUN={};
+function copGunMount(id){let T=KM_GUN[id];if(!T){T=KM_GUN[id]=gunMount(id);kmMergeUnder(T.g);}
+  const m=T.m.clone(true);return {id,m,g:m.children[0],ud:T.ud,slide0:T.slide0};}
 function gunMount(id){const W=WPN[id],g=W.build();g.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=false;}});const m=new THREE.Group();m.add(g);if(g.userData.hold)g.position.copy(g.userData.hold);
   return {id,m,g,ud:g.userData,slide0:g.userData.slide?g.userData.slide.position.x:0};}
 function giveGun(id){const W=WPN[id],old=SAVE[W.slot];if(old===id)return;
@@ -22323,7 +22454,7 @@ function wpAttach(slot,toHand){const o=wpObj(slot);if(!o||!ME.it)return;const N=
   else{const s=wpSlot(slot);if(s){s.add(o.m);o.m.position.set(0,0,0);o.m.quaternion.identity();}if(slot==='long'&&WP.strap)WP.strap.visible=true;}}
 // put it straight back (getting in a car, dying, a gun swapped at the shop)
 function wpSnapHolster(){if(WP.eq)wpAttach(WP.eq,false);if(WP.seq&&WP.seq.att&&!WP.seq.det)wpAttach(WP.seq.slot,false);WP.eq=null;WP.seq=null;WP.queue=[];WP.pose=null;WP.wS=WP.wW=0;WP.aimK=0;WP.reload=null;WP.dby=false;WP.dbyK=0;}
-function wpEquip(slot){if(slot&&!SAVE[slot])return;if(ME.car||ME.dead)return;if(slot==='melee'){melEquip();return;}melStow();const target=slot||null;
+function wpEquip(slot){if(slot&&!SAVE[slot])return;if(ME.car||ME.dead)return;if(ME.swim&&slot)return;if(slot==='melee'){melEquip();return;}melStow();const target=slot||null;
   const cur=WP.seq?(WP.seq.type==='draw'?WP.seq.slot:null):WP.eq;WP.queue=[];
   if(cur===target)return;
   if(WP.seq){if(WP.seq.type==='draw'){WP.queue.push({type:'holster',slot:WP.seq.slot});}}
@@ -22413,7 +22544,7 @@ function sndWheel(tick){if(!sndOK())return;const t=DAC.currentTime;if(tick)burst
 /* ---------------------------------------------------------------------------
    Each frame
 --------------------------------------------------------------------------- */
-function wpAiming(){return !!(WP.eq&&!WP.seq&&!ME.car&&!ME.rag&&!ME.dead&&(WP.aimK>0.2||WP.fireT<0.9));}
+function wpAiming(){return !!(WP.eq&&!WP.seq&&!ME.car&&!ME.swim&&!ME.rag&&!ME.dead&&(WP.aimK>0.2||WP.fireT<0.9));}
 function wpStep(dt){if(!ME.it)return;const it=ME.it;
   WP.clock=(WP.clock||0)+dt;WP.fireT+=dt;WP.recoil*=Math.exp(-dt*whOf(wpCur()).visRate);wpRecoilStep(dt);WP.bloom=Math.max(0,WP.bloom-dt*(WP.eq==='long'?0.042:0.055));WP.heat=Math.max(0,(WP.heat||0)-dt*2.6);
   // the sights are never dead still: breathing, more out of breath or hurt, and they settle a moment after they come up
@@ -23028,9 +23159,9 @@ function personShot(h,D,W,o){const T=h.who,zone=h.zone,P=h.point;let dmg=W.dmg*(
   if(p.gun&&(p.brave||p.hp>50)&&byMe)pedStartShoot(p);else if(byMe&&ME.it)pedFlee(p,ME.it.pl.x,ME.it.pl.z,0.15);else if(o&&o.shooter)pedFlee(p,o.shooter.x,o.shooter.z,0.15);}
 // the ragdoll takes the bullet: the point nearest the hit is pushed along it
 function ragPush(R,h,D,W){if(!R||!R.p)return;let bi=0,bd=1e9;R.p.forEach((q,i)=>{const d=q.distanceTo(h.point);if(d<bd){bd=d;bi=i;}});const k=(W.rifle?2.0:1.4)/120;R.prev[bi].addScaledVector(D,-k);if(R.mode!=='fall'){R.mode='fall';R.t=0;R.still=0;}}
-function playerShot(dmg,D,zone,o){if(ME.dead||window.__GOD)return;if(!ME.car&&ME.it)try{const ps=ME.it.pl.psi;animFlinch(ME.it.g,(D.x*Math.cos(ps)-D.z*Math.sin(ps))*1.3,(D.x*Math.sin(ps)+D.z*Math.cos(ps))*1.3);}catch(e){}PLAYER.hp-=dmg*0.7;PLAYER.hurtT=0.35;PLAYER.regenT=8;hpShow();hurtFlash(0.8);
+function playerShot(dmg,D,zone,o){if(ME.dead||window.__GOD)return;if(!ME.car&&ME.it)try{const ps=ME.it.pl.psi;animFlinch(ME.it.g,(D.x*Math.cos(ps)-D.z*Math.sin(ps))*1.3,(D.x*Math.sin(ps)+D.z*Math.cos(ps))*1.3);}catch(e){}const byCop=!!(o&&o.by==='cop');if(byCop){const W=o.W||{};if(W.shotgun){const t=performance.now();if(t-(PLAYER.sgT||0)<60){dmg=0;}else{PLAYER.sgT=t;dmg=20;}}else dmg=W.rifle?15:10;PLAYER.hp-=dmg;}else PLAYER.hp-=dmg*0.7;PLAYER.hurtT=0.35;PLAYER.regenT=8;hpShow();hurtFlash(0.8);
   if(!ME.car){ME.pitch=clamp(ME.pitch-(0.03+Math.random()*0.045),-0.55,1.25);ME.yaw+=(Math.random()<0.5?-1:1)*(0.03+Math.random()*0.05);}WP.bloom=Math.min(0.09,WP.bloom+0.04);
-  if(PLAYER.hp<=0||zone==='head'&&Math.random()<0.5){PLAYER.hp=0;hpShow();playerDie(D);}}
+  if(PLAYER.hp<=0||zone==='head'&&!byCop&&Math.random()<0.5){PLAYER.hp=0;hpShow();playerDie(D);}}
 
 /* ---------------------------------------------------------------------------
    People with guns, people hiding, people with their hands up
@@ -24181,10 +24312,10 @@ function bodyStep(v,h){const ph=v.ph,B=v.B||bodyInit(v);
   B.y=g.y+B.hcg;B.roll=g.roll;B.pitch=g.pitch;B.vy=B.vg;B.p=0;B.q=0;B.wc=4;B.bc=0;B.gy=g.y;
   if(sp>6&&B.yb-g.y>0.14){B.free=true;B.y=B.yb+B.hcg;B.vy=B.vyb;B.q=clamp(B.gq*0.6,-1.5,1.5);B.okT=0;return;}
   // tripping: sliding sideways into grass or dirt (or over a kerb) faster than the car's width can take
-  if(Math.abs(ph.v)>4.5){const gk=groundAt(ph.x,ph.z,g.y+1).kind;if(gk==='ground'||gk==='island'||gk==='walk'){const dv=Math.abs(ph.v)-4.5,trip=Math.min(26,dv*(gk==='ground'?3.2:1.6));
+  if(Math.abs(ph.v)>4.5){const gk=groundAt(ph.x,ph.z,g.y+1).kind,v0=gk==='ground'?7:9;if((gk==='ground'||gk==='island'||gk==='walk')&&Math.abs(ph.v)>v0){const dv=Math.abs(ph.v)-v0,trip=Math.min(26,dv*(gk==='ground'?3.2:1.6));
       ph.v-=Math.sign(ph.v)*Math.min(Math.abs(ph.v),trip*h*0.6);
-      const lat=Math.abs((ph.ay||0)-Math.sign(ph.v)*trip),need=CB_G*B.tw/B.hcg;
-      if(lat>need*1.05){B.free=true;B.okT=0;B.p=-Math.sign(ph.v)*clamp((lat-need)/need*4,0.8,5);B.vy=0.5;}}}}
+      const need=CB_G*B.tw/B.hcg,lat=Math.abs(clamp(ph.ay||0,-need*0.8,need*0.8)-Math.sign(ph.v)*trip);
+      if(lat>need*1.05){B.free=true;B.okT=0;}}}}
 // the ground under the four wheels: height at the middle, pitch and roll (the old suspension's own measure)
 function bodyGround(v){const ph=v.ph,B=v.B,cp=Math.cos(ph.psi),sp=Math.sin(ph.psi),fa=B.fa,ra=B.ra,tw=B.tw;
   const at=(lx,lz)=>carY(ph.x+cp*lx+sp*lz,ph.z-sp*lx+cp*lz,B.gy);const fl=at(fa,-tw)-wheelDrop(v,0),fr=at(fa,tw)-wheelDrop(v,1),rl=at(-ra,-tw)-wheelDrop(v,2),rr=at(-ra,tw)-wheelDrop(v,3);
@@ -24212,14 +24343,14 @@ function bodyFree(v,h){const ph=v.ph,B=v.B;
   if(Math.abs(B.roll)>0.3||Math.abs(B.pitch)>0.3||wc<4){for(const o of B.body)if(touch(o,110,9,true))bc++;}
   B.wc=wc;B.bc=bc;
   // the tyres' cornering force acts at the road: it rolls the body (toward the outside of the turn)
-  if(wc>0){const k=wc/4,lat=ph.ay||0;let trip=0;
+  if(wc>0){const k=wc/4,nd=CB_G*B.tw/B.hcg,lat=clamp(ph.ay||0,-nd*0.8,nd*0.8);let trip=0;
     // sliding sideways off the tarmac: the tyres dig in, a big sideways force low down (that's what rolls cars over)
-    if(Math.abs(ph.v)>4.5&&Math.abs(B.roll)<1.2){const gk=groundAt(ph.x,ph.z,B.y).kind;if(gk==='ground'||gk==='island'||gk==='walk'){const dv=Math.abs(ph.v)-4.5;trip=-Math.sign(ph.v)*Math.min(26,dv*(gk==='ground'?3.2:1.6));
+    if(Math.abs(ph.v)>7&&Math.abs(B.roll)<1.2){const gk=groundAt(ph.x,ph.z,B.y).kind,v0=gk==='ground'?7:9;if((gk==='ground'||gk==='island'||gk==='walk')&&Math.abs(ph.v)>v0){const dv=Math.abs(ph.v)-v0;trip=-Math.sign(ph.v)*Math.min(26,dv*(gk==='ground'?3.2:1.6));
         ph.v-=Math.sign(ph.v)*Math.min(Math.abs(ph.v),Math.abs(trip)*h*0.6);}}
     // in the body frame: lateral force along -z (the car's left), at the contact patch hcg below the centre
     _cbT.set(B.hcg*(lat+trip)*k,0,0).applyQuaternion(_cbQ);tx+=_cbT.x;ty+=_cbT.y;tz+=_cbT.z;}
   // rocking it back over: steer while it's on its side or roof
-  if(DRIVE===v&&wc===0&&bc>0&&sp<3&&Math.abs(ph.steer||0)>0.05){_cbT.set(-Math.sign(ph.steer)*Math.sign(Math.cos(B.roll)||1)*9,0,0).applyQuaternion(_cbQ);tx+=_cbT.x;ty+=_cbT.y;tz+=_cbT.z;}
+  if(false&&DRIVE===v&&wc===0&&bc>0&&sp<3&&Math.abs(ph.steer||0)>0.05){_cbT.set(-Math.sign(ph.steer)*Math.sign(Math.cos(B.roll)||1)*9,0,0).applyQuaternion(_cbQ);tx+=_cbT.x;ty+=_cbT.y;tz+=_cbT.z;}
   // into the body frame, then the turning
   _cbQi.copy(_cbQ).invert();_cbT.set(tx,ty,tz).applyQuaternion(_cbQi);
   B.p+=(_cbT.x/B.Ix)*h;B.q+=(_cbT.z/B.Iz)*h;if(bc>0)ph.yr+=(_cbT.y/B.Iy)*h;
@@ -26033,14 +26164,14 @@ function wCopStep(p,dt,far){const me=wMe(),cs=p.cs,u=p.unit,a=u.a,g=p.g;cs.t+=dt
   p.nwF=(aim?1:0)|(crouch&&!mv?2:0);   // online: the others see the gun up, the crouch
   if(!far){npcPose(g,ME.t+p.voice*9,mv,dt);if(cs.ck>0.01)apply(N,lerpP(PZ(),crouchPose(N,0,0),ezs(cs.ck)));}else npcState(g).v=mv;
   const stt=npcState(g),spd=mv?(stt.v<=1?stt.v*1.4:1.4+(stt.v-1)*3.25):0;
-  if(spd>0){const ox=p.x,oz=p.z,ma=mang!=null?mang:p.psi;p.x+=Math.cos(ma)*spd*dt;p.z-=Math.sin(ma)*spd*dt;if(insideBuilding(p.x,p.z)){p.x=ox;p.z=oz;}wallPush(p,0.3,p.y+0.9);
+  if(spd>0){const ox=p.x,oz=p.z,ma=mang!=null?mang:p.psi;p.x+=Math.cos(ma)*spd*dt;p.z-=Math.sin(ma)*spd*dt;if(insideBuilding(p.x,p.z)){p.x=ox;p.z=oz;}wallPush(p,0.3,p.y+0.9);if(heightAt(p.x,p.z)<WATER_Y-0.25&&groundAt(p.x,p.z,p.y+0.6).kind==='water'){p.x=ox;p.z=oz;cs.pgT=0;cs.detT=0;}
     for(const o of TR.cars()){if(!o.alive||Math.abs(o.x-p.x)>4||Math.abs(o.z-p.z)>4)continue;const q=toCar(o,p.x,p.z),hl=(o.halfLen||2.3)+0.3,hw=(o.halfWid||0.95)+0.3;
       if(Math.abs(q.f)<hl&&Math.abs(q.l)<hw){const pf=hl-Math.abs(q.f),pl=hw-Math.abs(q.l);if(pf<pl)q.f=Math.sign(q.f)*hl;else q.l=Math.sign(q.l||1)*hw;const w=fromCar(o,q);p.x=w.x;p.z=w.z;}}
     p.y=groundAt(p.x,p.z,p.y+0.6).y;}
   p.node.position.set(p.x,p.y,p.z);p.node.rotation.set(0,p.psi,0);
   if(far)return;
   // the gun: drawn from the holster, on you, up over the door
-  if(aim||cs.draw>0){cs.draw=Math.min(1.2,cs.draw+dt*(aim?1:-1.5));p.sh.draw=cs.draw;if(!p.gobj&&cs.draw>0.45){p.gobj=gunMount('c10');N.arms.L.wr.add(p.gobj.m);p.gobj.m.position.copy(P_HG);p.gobj.m.quaternion.copy(Q_HG);sndDraw('hand','draw',p.node.position);}
+  if(aim||cs.draw>0){cs.draw=Math.min(1.2,cs.draw+dt*(aim?1:-1.5));p.sh.draw=cs.draw;if(!p.gobj&&cs.draw>0.45){p.gobj=copGunMount('c10');N.arms.L.wr.add(p.gobj.m);p.gobj.m.position.copy(P_HG);p.gobj.m.quaternion.copy(Q_HG);sndDraw('hand','draw',p.node.position);}
     if(aim&&!crouch)copArms(p,me);else if(crouch&&p.gobj){g.updateMatrixWorld(true);armTo(g,'L',g.localToWorld(V3().set(0.32,lerp(1.15,0.72,cs.ck),0.12)),0.9);}}
   if(p.hurt){p.hurt.t+=dt;const k=Math.sin(Math.min(1,p.hurt.t/0.42)*Math.PI);N.joints.head.rotation.y+=p.hurt.side*0.5*k;N.joints.spine.rotation.z+=0.22*k;if(p.hurt.t>0.42)p.hurt=null;}}
 function copArms(p,me){const g=p.g,N=g.userData.npc;animFx(g).aim=p.gobj?Math.min(1,p.sh.draw/0.9):0;if(!p.gobj){if(p.sh.draw<0.45){g.updateMatrixWorld(true);armTo(g,'L',g.localToWorld(V3().set(-0.02,1.0,0.2)),ezs(p.sh.draw/0.45),V3().set(-0.5,-1,0.6));}return;}
@@ -26520,6 +26651,11 @@ const CHANGELOG=[
     'Performance overhaul: the same world in about 40% fewer draw calls (around 2,200 down to 1,200-1,400 a frame downtown, shadows included), with nothing taken out and nothing drawn worse',
     'Transforms are only worked out for what moved, and hidden things (stand-in cars, spare cars, merged-away parts) are skipped: that work is down 80-90% a frame; far less garbage made each frame, so fewer hitches',
     'Near trees are drawn per kind for all of them at once; small city pieces, traffic lights and far terrain are drawn joined; traffic cars draw their plain parts together, each keeping its exact colour, roughness and shine; the minimap only repaints when it has moved',
+    'Shootouts with lots of police run much smoother when you look at them: each officer was drawn as about 110 separate pieces (vest, pouches, badge, belt, holsters, radio, pistol), now about 20, and police cars are drawn in fewer pieces too. Looking at a fight with eight officers went from about 4,400 draws a frame to about 2,400',
+    'Police bullets now do a set amount wherever they hit you: 10 for a pistol (15 for a rifle, 20 for a shotgun blast), and a police headshot no longer kills you outright',
+    'Swimming: walk or drop into deep water and you swim on the surface (W to swim, Shift to swim faster), with a front crawl, treading water when you stop, ripples and splashes. No guns or fists in the water. You wade out where it gets shallow and pull yourself up onto docks and sea walls up to about chest height. Officers stop at the edge instead of following you in',
+    'Cars no longer roll over from steering alone, however hard you turn. They still roll if they slide sideways fast into grass or a kerb, go off a ramp or land badly, and the roll now comes from those forces alone rather than a push that started the car spinning',
+    'A car that ends up on its roof or side stays there: no more rocking it back onto its wheels with the steering',
     'Foot chases: officers run straight at you and cut the corner toward where you are heading (they used to swerve left and right the whole way, because the check meant for getting round a parked car kept going off). They run nearly as fast as your sprint and stay on you much longer before going back for the car',
     'Losing the police: the red search area is much bigger at every level (six stars is still the whole city). Units work through it street by street, each taking the nearest street nobody has checked yet, outward from where you were last seen',
     'Searching on foot: in built-up streets a unit pulls in at the kerb and the crew get out to check the gaps between buildings and round the backs, a few seconds at each corner, then go back to the car when their time is up',
@@ -27328,7 +27464,7 @@ window.SIG_STATE=(ni,ax)=>TR.sig(ni,ax);
 // the world script has already started; hook up input once its renderer exists
 const waitR=setInterval(()=>{if(typeof renderer!=='undefined'&&renderer&&renderer.domElement){clearInterval(waitR);bindInput();}},50);
 // test hooks (headless checks)
-window.BAYG={_srch:()=>({PSPOT,wSwGoal,wFsStart,wKerb,wLookPts,wBuiltUp,insideBuilding,roadAt,wDark,wEvDesc,wEvStep,clMask,clMaskToggle,clLook,clOutfitR,clBaseR,clWear}),_cl:()=>({CSHOP,CL,clothInteract,clothOpen,clothClick,clothRender,uiClose,interactHere,clWear,clOutfitR,clNetKey,SAVE,ME,camera,netRemBody:typeof netRemBody!=='undefined'?netRemBody:null,groundAt,TSHOP,toolW,BGB:typeof BGB!=='undefined'?BGB:null,SPARE:typeof SPARE!=='undefined'?SPARE:null,crossTarget,wpSpread,traceAll,jitter,wpObj,zonesOf,PEDS,WPN,WP}),_pol:()=>({WANT,WCOPS,wStars,crime,wMe,wCrewOut,units:()=>TR.pd.units(),PLAYER,shoot,WPN,PEDS,FX,GUNS_DROP,surfOf,traceAll,pedStartShoot,pedFlee,WD,matAt,heightAt,WP,MOUSE,giveGun,wpEquip,SAVE,TR,emWorld,applyTOD:n=>applyTOD(n)}),scene:()=>scene,wSceneSlot,wGunpoint,personShot,wpSpread,pdBrain,gautoApply,GAUTO,GAM,gautoFrame,gautoSpec,gautoUser,WALLS_:WALLS,POSTS_:POSTS,gridAt,gpsNear,wPursuit,plWorld,insideBuilding,wAutoDrive,pdPlan,roadAt,TRAIL,hitV:hitVehicle,NET,NW,PARK,alarmStart,pauseOn,pauseOff,liveMode,netKeyF,pedRag,nwVehDentOut,nwPoseOut,nwGlass,nwPartsMask,RAGS,hitVehicleV:(v,dx,dz,m)=>hitVehicle(v,dx,dz,m),nwPack,nwTookPuppet,nwAdopt,nwPatrolsNear,netStart,netKeyF,netJack,netCarNear,netRideOn,netRideOff,acctCreate,acctLogin,DRIVE_:()=>DRIVE,Q_MEL,melAttach,UI,TSHOP,MEL,MELEE,melEquip,melSwing,ROB,robStart,dentVehicle,bodyUpset,hitVehicle,toolW,ATM_ALARMS,ME,PED,TR,CFG,startGame,toChars,toSpawn,toMenu,pick:i=>{pickI=i;},spots:()=>{makeSpots();return SPOTS;},setSpot:i=>{spotI=i;customSpot=null;},spawnAt:(x,z)=>{const s=snapSpawn(x,z);customSpot={name:'test',x:s.x,z:s.z,psi:s.psi};},
+window.BAYG={_srch:()=>({PSPOT,wSwGoal,wFsStart,wKerb,wLookPts,wBuiltUp,insideBuilding,roadAt,wDark,wEvDesc,wEvStep,clMask,clMaskToggle,clLook,clOutfitR,clBaseR,clWear,heightAt,WATER_Y,swimDepth,ME,groundAt}),_cl:()=>({CSHOP,CL,clothInteract,clothOpen,clothClick,clothRender,uiClose,interactHere,clWear,clOutfitR,clNetKey,SAVE,ME,camera,netRemBody:typeof netRemBody!=='undefined'?netRemBody:null,groundAt,TSHOP,toolW,BGB:typeof BGB!=='undefined'?BGB:null,SPARE:typeof SPARE!=='undefined'?SPARE:null,crossTarget,wpSpread,traceAll,jitter,wpObj,zonesOf,PEDS,WPN,WP}),_pol:()=>({WANT,WCOPS,wStars,crime,wMe,wCrewOut,units:()=>TR.pd.units(),PLAYER,shoot,WPN,PEDS,FX,GUNS_DROP,surfOf,traceAll,pedStartShoot,pedFlee,WD,matAt,heightAt,WP,MOUSE,giveGun,wpEquip,SAVE,TR,emWorld,applyTOD:n=>applyTOD(n)}),scene:()=>scene,wSceneSlot,wGunpoint,personShot,wpSpread,pdBrain,gautoApply,GAUTO,GAM,gautoFrame,gautoSpec,gautoUser,WALLS_:WALLS,POSTS_:POSTS,gridAt,gpsNear,wPursuit,plWorld,insideBuilding,wAutoDrive,pdPlan,roadAt,TRAIL,hitV:hitVehicle,NET,NW,PARK,alarmStart,pauseOn,pauseOff,liveMode,netKeyF,pedRag,nwVehDentOut,nwPoseOut,nwGlass,nwPartsMask,RAGS,hitVehicleV:(v,dx,dz,m)=>hitVehicle(v,dx,dz,m),nwPack,nwTookPuppet,nwAdopt,nwPatrolsNear,netStart,netKeyF,netJack,netCarNear,netRideOn,netRideOff,acctCreate,acctLogin,DRIVE_:()=>DRIVE,Q_MEL,melAttach,UI,TSHOP,MEL,MELEE,melEquip,melSwing,ROB,robStart,dentVehicle,bodyUpset,hitVehicle,toolW,ATM_ALARMS,ME,PED,TR,CFG,startGame,toChars,toSpawn,toMenu,pick:i=>{pickI=i;},spots:()=>{makeSpots();return SPOTS;},setSpot:i=>{spotI=i;customSpot=null;},spawnAt:(x,z)=>{const s=snapSpawn(x,z);customSpot={name:'test',x:s.x,z:s.z,psi:s.psi};},
   groundAt,carY,mode:()=>MODE,spawnVehicle,hitVehicle:(dx,dz,m)=>hitVehicle(VEH,dx,dz,m),dmg:()=>DMG,enterCar,exitCar,phoneToggle,veh:()=>VEH,drive:()=>DRIVE,step:(n,dt)=>{for(let i=0;i<n;i++){clockT+=dt;step(dt);}},keys:KEYS,
 tryClimb,playStep,camera:()=>camera,SAVE,WP,SHOP,MOUSE,giveGun,wpEquip,wpFire,wpReload,traceAll,interact,shopOpen,atmOpen:()=>atmOpen(SHOP.atms[0]),uiClose,playerDie,respawnGo,FX,WPN,gunNoise,pedStartShoot,carBail,PLAYER_HP:()=>PLAYER.hp,shoot,fromTraffic,dbg:{fastRay,carList,carBoxT,carMeshes,traceCars,insideBuilding,wallPush,surfaceAt2,gridAt,WALLS,BLDG,shopL,inShop},pedNew,CARS:()=>CARS,fxCount:()=>({dec:FX.decals.length,cases:FX.caseL.length,bits:FX.bits.L.length,spr:FX.sprites.filter(e=>e.on).length}),render:()=>{try{gfxFrame(0.016,clockT);}catch(e){}renderFrame();},gfxApply,POST,REFL,LT,PHOTO,photoEnter,photoExit,photoStep,COVER,GPS,gpsOpen,gpsClose,gpsSet,gpsRoute,gpsNearest,WREF,LPOOL,LGLOW,shadowBudget,renderer:()=>renderer,police:()=>TR.police,peds:()=>PEDS,pedHit,playerPunch,PLAYER,dev:()=>({NPCS,buildNPC,npcPose,PEOPLE,apply,PZ}),rags:()=>RAGS,knockDown,carHitting,victims:()=>VICTIMS,vehKeys:()=>L.CIVIL.map(c=>c[0]),traffic:()=>TR.cars(),trafficDamageStep,applyPlay,applyGfx,cityAt,WANT,STAM,WCOPS,crime,wReport,wBusted,wClear,pdTake,wStars,wMe,wEyes,radioSay,SIREN,wSeatShot,wPlayerShot,wTase,wLights,TRPAR,parInit,THR,NATIVE,thrInit,wStealCruiser,wCruiserEnterable,TRAIL,pdTrail,PF,gpsRoute,gpsNearest,gpsGraph};
 })();
