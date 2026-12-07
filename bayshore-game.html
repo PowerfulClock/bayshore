@@ -20794,7 +20794,7 @@ const rideCar=()=>{if(typeof NET==='undefined'||!NET.ride||NET.ride.seq)return n
 const carCamOn=()=>!!(DRIVE||(ME.seq&&ME.seq.kind==='in'&&!ME.seq.foot)||rideCar());
 function placeCam(dt){camTmp.aspect=camera.aspect;camTmp.far=camera.far;camTmp.updateProjectionMatrix();
   if(WP.dby&&ME.car){dbyCam(camTmp,dt);camApply(dt);camShake(dt);return;}
-  if(carCamOn()){const v=DRIVE||ME.car||rideCar();L.camDrive(v.ph,camTmp,dt);camTmp.position.y+=v.vy_||v.y;camApply(dt);return;}
+  if(carCamOn()){const v=DRIVE||ME.car||rideCar();L.camDrive(v.ph,camTmp,dt);camTmp.position.y+=v.vy_||v.y;camApply(dt);camShake(dt);return;}
   playCam(dt,camTmp);camApply(dt);camShake(dt);}
 function camShake(dt){const k=CAMSHAKE.k;if(k<0.002)return;CAMSHAKE.k*=Math.exp(-dt*16);camera.position.x+=(Math.random()-0.5)*0.025*k;camera.position.y+=(Math.random()-0.5)*0.025*k;camera.rotateZ((Math.random()-0.5)*0.006*k);}
 
@@ -20939,10 +20939,10 @@ function decalSource(mesh,P,size){const g=mesh.geometry,pos=g.attributes.positio
 function decalOn(mesh,P,N,size,tex,spin,opacity){if(!THREE.DecalGeometry)return null;
   const up=Math.abs(N.y)>0.9?new THREE.Vector3(1,0,0):new THREE.Vector3(0,1,0);
   const M=new THREE.Matrix4().lookAt(P.clone().add(N),P,up);const e=new THREE.Euler().setFromRotationMatrix(M);e.z+=spin||0;
-  let geo;try{mesh.updateMatrixWorld(true);const src=decalSource(mesh,P,size);geo=new THREE.DecalGeometry(src,P,e,new THREE.Vector3(size,size*(tex===DMG.texCrack?1:0.62),0.6));if(src!==mesh)src.geometry.dispose();}catch(err){return null;}
+  let geo;try{mesh.updateMatrixWorld(true);const src=decalSource(mesh,P,size);geo=new THREE.DecalGeometry(src,P,e,new THREE.Vector3(size,size*(tex===DMG.texCrack||(tex.userData&&tex.userData.glass)?1:0.62),0.6));if(src!==mesh)src.geometry.dispose();}catch(err){return null;}
   if(!geo.attributes.position||!geo.attributes.position.count)return null;
   geo.applyMatrix4(new THREE.Matrix4().copy(mesh.matrixWorld).invert());
-  const glass=tex===DMG.texCrack;
+  const glass=tex===DMG.texCrack||!!(tex.userData&&tex.userData.glass);
   const mat=glass?new THREE.MeshBasicMaterial({map:tex,transparent:true,opacity:opacity==null?1:opacity,depthWrite:false,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-8,polygonOffsetUnits:-8})
     :new THREE.MeshStandardMaterial({map:tex,transparent:true,opacity:opacity==null?1:opacity,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-4,polygonOffsetUnits:-4,roughness:0.6,metalness:0.2});
   const d=new THREE.Mesh(geo,mat);d.userData.decal=true;d.renderOrder=glass?20:3;mesh.add(d);return d;}
@@ -22997,7 +22997,7 @@ function hitMark(kill){const e=document.querySelector('#gcross .hm');if(!e)retur
 --------------------------------------------------------------------------- */
 function wpSpread(W){const mv=Math.hypot(PED.u||0,PED.v||0),aim=WP.aimK>=0.5&&!WP.dby&&!COVER.blind;
   if(aim)return Math.max(0,WP.bloom-0.012)*0.35+Math.min(0.012,mv*0.003);
-  return W.spread*0.8+WP.bloom*0.7+(WP.dby?0.014:0)+(!WP.dby?0.024:0)+(COVER.blind?0.055:0)+Math.min(0.035,mv*0.008);}
+  if(WP.dby)return W.spread*0.45+WP.bloom*0.5+0.004;return W.spread*0.8+WP.bloom*0.7+(!WP.dby?0.024:0)+(COVER.blind?0.055:0)+Math.min(0.035,mv*0.008);}
 function wpReload(){const id=wpCur();if(!id||WP.reload||WP.seq)return;const W=WPN[id];if((SAVE.mag[id]||0)>=W.mag||!(SAVE.ammo[W.cal]>0))return;
   const dur=W.reload*((SAVE.mag[id]||0)===0?1.12:1),empty=(SAVE.mag[id]||0)===0;
   WP.reload={id,t:0,dur,ev:[{t:0.08*dur,f:()=>sndMag('out',W)},{t:0.62*dur,f:()=>sndMag('in',W)},{t:0.86*dur,f:()=>{if(empty||W.rifle)sndMag(W.rifle?'bolt':'slide',W);}}]};}
@@ -23006,7 +23006,7 @@ function wpFire(){const id=wpCur(),W=WPN[id],o=wpObj(WP.eq);if(!o)return;
   WP.lastShot=WP.clock;WP.fireT=0;SAVE.mag[id]--;try{animKick(ME.it.g,W.rifle?1.0:0.75);}catch(e){}if(SAVE.mag[id]===0)WP.locked[id]=!W.rifle;
   // the gun has to be up and pointing before the bullet leaves: from the hip it comes up first (a moment)
   ME.it.node.updateMatrixWorld(true);o.g.updateMatrixWorld(true);
-  const M=o.g.localToWorld(o.ud.muzzle.clone()),T=(COVER.blind||WP.dby)?(WP.aimTgt||crossTarget()):crossTarget();
+  const M=o.g.localToWorld(o.ud.muzzle.clone()),T=COVER.blind?(WP.aimTgt||crossTarget()):crossTarget();
   let D=T.clone().sub(M);const dist=D.length();D.normalize();
   // spread: the gun's own, plus moving, plus firing fast, plus from the hip
   const sp=wpSpread(W);
@@ -23033,7 +23033,7 @@ function shoot(M,D,o){const W=o.W,player=o.by==='player';
   const h=T.hit;h.viaGlass=T.glass.some(g=>g.c.a&&h.c&&g.c.a===h.c.a||g.c.v&&h.c&&g.c.v===h.c.v);if(h.kind!=='none')impact(h,D,W,o);
   if(NET.on)try{nwShotOut(M,D,W,h);}catch(e){console.warn('net shot',e);}
   // a near miss past your head
-  if(!player&&!(h.kind==='person'&&h.tk==='me'))whizzPast(M,D,h.t);
+  if(!player&&!(h.kind==='person'&&h.tk==='me')){whizzPast(M,D,h.t);if(ME.it&&h.point)intNearMiss(h.point.distanceTo(V3().set(ME.it.pl.x,ME.it.pl.y+1.1,ME.it.pl.z)),W.rifle);}
   gunNoise(M.x,M.z,W.rifle?110:75,o.by==='player'?ME.it.pl:o.shooter);if(player){try{wPlayerShot();}catch(e){console.warn('wanted',e);}}try{alarmQueue();}catch(e){console.warn('alarm',e);}}
 
 /* ---------------------------------------------------------------------------
@@ -23240,7 +23240,7 @@ function impactWorld(h,D,W){const P=h.point;let N=h.normal||D.clone().negate();c
     holeOn(null,S.clone().setY(WATER_Y+0.01),UPV,0.12,'ring',{anim:'ring',op:0.7,lift:0});sndImpact('water',P);return;}
   if(h.kind==='ground'&&h.g==='ground')N=terrNormal(P.x,P.z);
   if(mat==='glass'){fxGlassPuff(P,D);holeOn(null,P,N,0.18+Math.random()*0.1,'glass',{life:150,op:0.85});return;}
-  const I=IMP[mat];fxImpactM(P,N,mat,big,D);
+  const I=IMP[mat];fxImpactM(P,N,mat,big,D);try{intWorldHit(P,N,mat,W);}catch(e){}
   if(I.decal)holeOn(null,P,N,(W.rifle?0.06:0.045)*(I.ds||1)*(0.85+Math.random()*0.3),I.decal,{life:120,op:I.dop||1,lift:h.kind==='ground'?0.012:0.004});
   sndImpactM(I.snd,P);if(I.rico&&Math.random()<I.rico)sndRicochet(P);}
 // the marks: a pool of quads reused oldest first (no new objects per shot), the world's fading after a while
@@ -23443,9 +23443,78 @@ function impact(h,D,W,o){const P=h.point,N=h.normal||D.clone().negate(),big=W.ri
   if(h.kind==='occupant'){occupantShot(h,D,W);return;}
   if(h.kind==='car'){carShot(h,D,W);return;}
   impactWorld(h,D,W);}
+/* ---------------------------------------------------------------- gunfights that feel heavier
+   Rounds landing round you shake the camera (more the closer they come); a hit on a car throws a burst of sparks, paint
+   and a puff of grey smoke you can see from down the street; hits on the ground and walls leave dust hanging a moment.
+   Car glass breaks the way real glass does: the side and back windows (tempered) go to a white web of tiny cracks all at
+   once and fall out in pebbles a moment later; the windshield (laminated) holds, starring where each round goes through,
+   and after enough of them goes milky with cracks. No neat bullet holes. */
+const INT={pend:[],tex:{}};window.__INT=INT;
+// a round landing (or passing) d metres from you
+function intNearMiss(d,big){if(typeof CAMSHAKE==='undefined'||ME.dead)return;const k=clamp(1-d/4.5,0,1);if(k<=0)return;CAMSHAKE.k=Math.min(3.2,CAMSHAKE.k+(0.7+1.6*k*k)*(big?1.35:1));}
+/* ---- the textures ---- */
+// the star a round leaves in laminated glass: a crushed white centre, long radial cracks with branches, broken rings
+function intWebTex(seed){const key='web'+seed;if(INT.tex[key])return INT.tex[key];const c=document.createElement('canvas');c.width=c.height=512;const x=c.getContext('2d');let s=seed*9301+49297;const R=()=>{s=(s*9301+49297)%233280;return s/233280;};const C=256;
+  x.lineCap='round';x.lineJoin='round';const N=18+Math.floor(R()*8),rays=[];
+  for(let i=0;i<N;i++){const a=i/N*Math.PI*2+(R()-0.5)*0.3;const L0=90+R()*160;let px=C,py=C,r=0;const pts=[[C,C]];
+    while(r<L0){r+=8+R()*14;const aa=a+(R()-0.5)*0.18;px=C+Math.cos(aa)*r;py=C+Math.sin(aa)*r;pts.push([px,py]);}rays.push(pts);
+    x.strokeStyle='rgba(240,244,248,'+(0.7+R()*0.3)+')';x.lineWidth=2.4+R()*2;x.beginPath();pts.forEach((p,k)=>k?x.lineTo(p[0],p[1]):x.moveTo(p[0],p[1]));x.stroke();
+    // a branch or two off it
+    for(let b=0;b<2;b++){if(R()<0.45)continue;const k0=2+Math.floor(R()*(pts.length-2)),p0=pts[Math.min(k0,pts.length-1)];let ba=a+(R()<0.5?1:-1)*(0.4+R()*0.5),bx=p0[0],by=p0[1];x.lineWidth=1.8;x.beginPath();x.moveTo(bx,by);
+      for(let j=0;j<3+R()*4;j++){bx+=Math.cos(ba)*(8+R()*10);by+=Math.sin(ba)*(8+R()*10);ba+=(R()-0.5)*0.4;x.lineTo(bx,by);}x.stroke();}}
+  // rings: short arcs between neighbouring rays, irregular
+  for(const rr of [10,22,38,60,88,120]){for(let i=0;i<N;i++){if(R()<0.35)continue;const A=rays[i],B=rays[(i+1)%N],ka=Math.min(A.length-1,Math.round(rr/11)),kb=Math.min(B.length-1,Math.round(rr/11)+(R()<0.5?0:1));
+      x.strokeStyle='rgba(235,240,245,'+(0.85-rr/300)+')';x.lineWidth=2.2;x.beginPath();x.moveTo(A[ka][0],A[ka][1]);const mx=(A[ka][0]+B[kb][0])/2+(R()-0.5)*6,my=(A[ka][1]+B[kb][1])/2+(R()-0.5)*6;x.quadraticCurveTo(mx,my,B[kb][0],B[kb][1]);x.stroke();}}
+  // the crushed core, frosted, a dark pinpoint where it went through
+  const g=x.createRadialGradient(C,C,0,C,C,42);g.addColorStop(0,'rgba(245,248,250,.95)');g.addColorStop(0.45,'rgba(240,244,248,.6)');g.addColorStop(1,'rgba(240,244,248,0)');x.fillStyle=g;x.beginPath();x.arc(C,C,42,0,Math.PI*2);x.fill();
+  for(let i=0;i<60;i++){const a=R()*Math.PI*2,r=R()*16;x.fillStyle='rgba(255,255,255,'+(0.4+R()*0.5)+')';x.fillRect(C+Math.cos(a)*r,C+Math.sin(a)*r,1.5,1.5);}
+  x.fillStyle='rgba(30,32,34,.85)';x.beginPath();x.arc(C,C,3.2,0,Math.PI*2);x.fill();
+  const t=new THREE.CanvasTexture(c);t.encoding=THREE.sRGBEncoding;t.anisotropy=4;t.userData=t.userData||{};t.userData.glass=true;INT.tex[key]=t;return t;}
+// tempered glass going all at once: a dense white web of little cells over the whole pane
+function intCrazeTex(){if(INT.tex.craze)return INT.tex.craze;const c=document.createElement('canvas');c.width=c.height=512;const x=c.getContext('2d');let s=777;const R=()=>{s=(s*9301+49297)%233280;return s/233280;};
+  x.fillStyle='rgba(225,232,238,0.45)';x.fillRect(0,0,512,512);
+  // cells: jittered points joined to their neighbours
+  const n=20,P=[];for(let j=0;j<=n;j++)for(let i=0;i<=n;i++)P.push([i*512/n+(R()-0.5)*14,j*512/n+(R()-0.5)*14]);
+  x.lineWidth=2.6;for(let j=0;j<=n;j++)for(let i=0;i<=n;i++){const a=P[j*(n+1)+i];x.strokeStyle='rgba(250,252,255,'+(0.45+R()*0.45)+')';x.beginPath();
+    if(i<n){const b=P[j*(n+1)+i+1];x.moveTo(a[0],a[1]);x.lineTo(b[0],b[1]);}if(j<n){const b=P[(j+1)*(n+1)+i];x.moveTo(a[0],a[1]);x.lineTo(b[0],b[1]);}if(i<n&&j<n&&R()<0.5){const b=P[(j+1)*(n+1)+i+1];x.moveTo(a[0],a[1]);x.lineTo(b[0],b[1]);}x.stroke();}
+  for(let k=0;k<1400;k++){x.fillStyle='rgba(255,255,255,'+(0.15+R()*0.4)+')';x.fillRect(R()*512,R()*512,1.2,1.2);}
+  const t=new THREE.CanvasTexture(c);t.encoding=THREE.sRGBEncoding;t.anisotropy=4;t.userData=t.userData||{};t.userData.glass=true;INT.tex.craze=t;return t;}
+/* ---- glass ---- */
+function intPaneCenter(mesh){if(!mesh.geometry.boundingBox)mesh.geometry.computeBoundingBox();return mesh.geometry.boundingBox.getCenter(V3()).applyMatrix4(mesh.matrixWorld);}
+function intPaneSize(mesh){if(!mesh.geometry.boundingBox)mesh.geometry.computeBoundingBox();const s=mesh.geometry.boundingBox.getSize(V3()).multiply(mesh.getWorldScale(V3()));return Math.max(s.x,s.y,s.z);}
+function intGlass(v,Wn,mesh,P,D,W){mesh.updateMatrixWorld(true);const front=Wn&&(Wn.reg==='F'||Wn.reg==='T');const N=D.clone().negate();   // (a raked windshield can come out as T, the top)
+  sndGlassHit(P,front);
+  if(front){// laminated: a star where it went through, the whole thing going milky after enough of them
+    const n=mesh.userData.webN=(mesh.userData.webN||0)+1;
+    try{decalOn(mesh,P,N,(W.rifle?0.5:0.38)+Math.random()*0.12,intWebTex(1+(n%4)),Math.random()*Math.PI*2,0.95);}catch(e){}
+    fxGlassPuff(P,D);
+    if(n===5||n===9){try{decalOn(mesh,intPaneCenter(mesh),N,intPaneSize(mesh)*1.05,intCrazeTex(),Math.random()*Math.PI*2,n===5?0.45:0.75);}catch(e){}}
+    return;}
+  if(!Wn){fxGlassPuff(P,D);return;}
+  if(Wn.state==='broken'||Wn.state==='crazed')return;
+  // tempered: all of it at once into a web of little cracks (a beat), then out in pebbles
+  Wn.state='crazed';INT.pend.push({v,Wn,D:D.clone(),t:0.12+Math.random()*0.35,w0:performance.now(),mag:W.rifle?7:5});try{decalOn(mesh,intPaneCenter(mesh),N,intPaneSize(mesh)*1.15,intCrazeTex(),Math.random()*Math.PI*2,0.92);}catch(e){}
+  try{decalOn(mesh,P,N,0.3,intWebTex(7),Math.random()*Math.PI*2,0.9);}catch(e){}
+  try{fxGlassPuff(P,D);}catch(e){INT.err=String(e);}}
+function intStep(dt){INT.steps=(INT.steps||0)+1;for(let i=INT.pend.length-1;i>=0;i--){const q=INT.pend[i];q.t-=dt;if(q.t>0&&performance.now()-q.w0<900)continue;INT.pend.splice(i,1);q.Wn.state='ok';
+    try{shatter(q.v,q.Wn,q.D,q.mag);}catch(e){INT.err=String(e);q.Wn.state='broken';try{q.Wn.mesh.visible=false;}catch(e2){}}
+    // the web stuck to the pane goes with it
+    try{const m=q.Wn.mesh;if(m.userData.decals)m.userData.decals.forEach(d=>{d.visible=false;});}catch(e){}}}
+/* ---- a hit on a car: sparks, paint, and smoke you can see ---- */
+function intCarHit(P,N,D,W){if(!FX.ok)return;const big=W&&W.rifle?1.4:1;
+  for(let i=0;i<5;i++)fxSprite(FX.tex.smoke,P.clone().addScaledVector(N,0.05),N.clone().multiplyScalar(0.25+Math.random()*0.5).add(V3().set((Math.random()-0.5)*0.3,0.15+Math.random()*0.25,(Math.random()-0.5)*0.3)),
+    (0.3+Math.random()*0.2)*big,1.5+Math.random()*1.0,0.7,0x6e6e6e,false,3.8,0.2);
+  for(let i=0;i<14*big;i++){const r=V3().set(Math.random()-0.5,Math.random()-0.3,Math.random()-0.5).multiplyScalar(1.6);fxPt(FX.pts,P.clone().addScaledVector(N,0.01),N.clone().add(r).normalize().multiplyScalar(3+Math.random()*6),0.12+Math.random()*0.3,Math.random()<0.5?0xffe6a0:0xffa040,7);}
+  // flecks of paint and filler
+  for(let i=0;i<6*big;i++)fxPt(FX.bits,P.clone().addScaledVector(N,0.02),N.clone().multiplyScalar(1.2+Math.random()*2).add(V3().set(Math.random()-0.5,Math.random()*0.6,Math.random()-0.5).multiplyScalar(1.8)),0.6+Math.random()*0.5,Math.random()<0.5?0xd8d6d0:0x6a6a6a);}
+// dust hanging where a round hit the ground or a wall
+function intWorldHit(P,N,mat,W){if(!FX.ok||mat==='water'||mat==='glass')return;const col={concrete:0xc9c2b4,asphalt:0x8a8680,dirt:0x9a8462,grass:0x8a8462,wood:0x9a7a52,metal:0x9a9a9a}[mat]||0xb8b2a6,big=W&&W.rifle?1.4:1;
+  for(let i=0;i<2;i++)fxSprite(FX.tex.smoke,P.clone().addScaledVector(N,0.06),N.clone().multiplyScalar(0.3+Math.random()*0.5).add(V3().set((Math.random()-0.5)*0.25,0.1+Math.random()*0.2,(Math.random()-0.5)*0.25)),
+    (0.2+Math.random()*0.14)*big,1.2+Math.random()*0.8,0.5,col,false,3.4,0.12);}
+
 function hitGlass(g,D,W){const c=g.c;if(c.a&&!c.a.driverDead)TR.scare(c.a.x,c.a.z,3,30,true,c.a.x-D.x*20,c.a.z-D.z*20);
-  if(c.v){const v=c.v,Wn=(v.windows||[]).find(x=>x.mesh===g.obj);glassHole(v,Wn,g.obj,g.point,D,W);}
-  else{const Dm=c.a.dmg,Wn=Dm&&Dm.windows.find(x=>x.mesh===g.obj);if(Dm)glassHole(Dm,Wn,g.obj,g.point,D,W);if(c.a.parked&&!c.a.driver)ALARM_Q.add(c.a);}
+  if(c.v){const v=c.v,Wn=(v.windows||[]).find(x=>x.mesh===g.obj);intGlass(v,Wn,g.obj,g.point,D,W);}
+  else{const Dm=c.a.dmg,Wn=Dm&&Dm.windows.find(x=>x.mesh===g.obj);if(Dm)intGlass(Dm,Wn,g.obj,g.point,D,W);if(c.a.parked&&!c.a.driver)ALARM_Q.add(c.a);}
   if(c.v&&c.v!==DRIVE&&c.v!==ME.car&&c.v.kind==='stolen'&&c.v.locked&&!c.v.alarm)alarmStart(c.v,30);}
 // parked cars whose glass was shot: after the shot is done, each becomes a real car with its alarm going
 const ALARM_Q=new Set();
@@ -23486,7 +23555,7 @@ function carShot(h,D,W){const c=h.c,P=h.point,N=h.normal;const veh=c.v||c.a.dmg;
     if(bq){try{lampBreak(veh,bq,D,3);}catch(e){}return;}}
   // inside the car (through its glass): seats and trim take it quietly; outside: sparks off the paint and a hole
   if(h.viaGlass){fxImpact(P,N,'dirt',0.4);sndImpact('dirt',P);}
-  else{fxImpact(P,N,'metal',W.rifle?1.3:1);sndImpact('carmetal',P);if(Math.random()<0.12)sndRicochet(P);holeOn(h.obj,P,N,W.rifle?0.05:0.038,'metal');}
+  else{fxImpact(P,N,'metal',W.rifle?1.3:1);try{intCarHit(P,N,D,W);}catch(e){}sndImpact('carmetal',P);if(Math.random()<0.12)sndRicochet(P);holeOn(h.obj,P,N,W.rifle?0.05:0.038,'metal');}
   // the engine: hits in the front of the car add up; it smokes, then it dies
   const node=c.v?c.v.node:c.a.root,l=node.worldToLocal(P.clone()),hl=c.hl;
   const tgt=c.v||c.a;if(l.x>hl*0.42&&l.y<1.15){tgt.engHits=(tgt.engHits||0)+(W.rifle?1.6:1);if(tgt.engHits>=7&&!tgt.smoking){tgt.smoking=true;SMOKERS.push(tgt);}
@@ -23767,7 +23836,7 @@ function fxWarm(on,at){if(!FX.ok)return;if(on){FX.warm=[];const p=at.clone();
     (FX.warm||[]).forEach(m=>{if(m.parent)m.parent.remove(m);const i=FX.decals.indexOf(m);if(i>=0)FX.decals.splice(i,1);});FX.warm=null;FX.light.position.set(0,-500,0);}}
 function fxClear(){if(!FX.ok)return;try{fxDecalIClear();}catch(e){}try{(FX.bb||new Map()).forEach(B=>{B.n=0;B.g.instanceCount=0;B.mesh.visible=false;});}catch(e){}FX.decals.forEach(o=>{if(o.parent)o.parent.remove(o);(FX.dfree||(FX.dfree=[])).push(o);});FX.decals.length=0;GUNS_DROP.forEach(q=>{if(q.m.parent)q.m.parent.remove(q.m);});GUNS_DROP.length=0;FX.caseL.length=0;FX.pts.L.length=0;FX.bits.L.length=0;POOLS.length=0;FX.sprites.forEach(e=>{e.on=false;e.s.visible=false;});}
 const _cm=new THREE.Matrix4(),_cs=new THREE.Vector3(),_cp=new THREE.Vector3(),_cq=new THREE.Quaternion();
-function fxStep(dt){if(!FX.ok)return;
+function fxStep(dt){try{intStep(dt);}catch(e){}if(!FX.ok)return;
   if(FX.lightT>0){FX.lightT-=dt;FX.light.intensity*=0.45;if(FX.lightT<=0)FX.light.intensity=0;}
   for(const e of FX.sprites){if(!e.on)continue;e.t+=dt;const u=e.t/e.life;if(u>=1){e.on=false;e.s.visible=false;continue;}const s=e.s;
     e.v.multiplyScalar(Math.exp(-dt*2.5));e.v.y+=e.rise*dt;s.position.addScaledVector(e.v,dt);s.scale.setScalar(e.size*(1+(e.grow-1)*Math.sqrt(u)));s.material.opacity=e.o0*(1-u)*(u<0.1?u/0.1*0.5+0.5:1);}
@@ -23854,7 +23923,7 @@ function sndMag(kind,W,pos){const V=voiceAt(pos||camera.position.clone().add(cam
   else{gnz(V,t,0.06,'bandpass',1500,2,0.5);gnz(V,t+0.12,0.02,'bandpass',2600,4,0.7);gtone(V,t+0.12,220,120,0.06,0.35);}}
 function sndDraw(slot,type,pos){const V=voiceAt(pos||camera.position.clone(),0.22);if(!V)return;const t=V.t;
   if(slot==='long'){gnz(V,t,0.25,'bandpass',900,0.8,0.3);gnz(V,t+0.3,0.02,'bandpass',2400,4,0.4);}else{gnz(V,t,0.12,'bandpass',700,0.9,0.35);gnz(V,t+(type==='draw'?0.08:0.2),0.012,'bandpass',3000,5,0.35);}}
-function whizzPast(M,D,tHit){if(!ME.it)return;const H=_V().set(ME.it.pl.x,ME.it.pl.y+1.5,ME.it.pl.z),al=H.clone().sub(M).dot(D);if(al<1||al>tHit)return;const d=M.clone().addScaledVector(D,al).distanceTo(H);if(d>2.4)return;
+function whizzPast(M,D,tHit){if(!ME.it)return;const H=_V().set(ME.it.pl.x,ME.it.pl.y+1.5,ME.it.pl.z),al=H.clone().sub(M).dot(D);if(al<1||al>tHit)return;const d=M.clone().addScaledVector(D,al).distanceTo(H);if(d>2.4)return;intNearMiss(d*1.3,false);
   if(d<1.5)WP.bloom=Math.min(0.09,WP.bloom+0.014);   // rounds going past: harder to shoot straight
   const V=voiceAt(H,0.7);if(!V)return;const t=V.t,c=V.c,f=gnz(V,t,0.16,'bandpass',3200,3,0.5,0.03);f.frequency.setValueAtTime(3600,t);f.frequency.exponentialRampToValueAtTime(900,t+0.16);gnz(V,t,0.01,'highpass',4000,0.7,0.6);}
 function sndWasted(){const V=voiceAt(camera.position.clone(),0.8);if(!V)return;const t=V.t;gtone(V,t,90,32,2.4,0.9);gnz(V,t,1.8,'lowpass',260,0.7,0.6,0.05);gtone(V,t+0.05,180,60,1.6,0.25,'triangle');}
@@ -26371,7 +26440,7 @@ function pdPhys(a,dt,ALL,me){const P=a.pd,c=Math.cos(a.psi),s=Math.sin(a.psi),v=
   let T=null,vt=0,skip=null;const role=P.role;P.ln=null;P.ldK=99;
   if(role==='hold'){pdHold(a);return;}
   if(role==='stop'){const S=P.slot;if(!S){pdHold(a);return;}const dx=S.x-a.x,dz=S.z-a.z,d=Math.hypot(dx,dz),f=dx*c-dz*s;P.stopT=(P.stopT||0)+dt;
-if(WANT.stars<5&&!P.held&&!S.here&&d<5&&f<0.3&&Math.abs(v)>7){const go=v*v/6+4,K=wKerb(a.x+c*go,a.z-s*go,a.y,c,-s);if(K){K.scene=true;K.ang=S.ang||0;P.slot=K;if(WANT.scene&&a.unit)WANT.scene.slots.set(a.unit,K);pdDrive(a,[K.x,K.z],Math.min(Math.abs(v),12),dt);return;}}
+if(WANT.stars<5&&!P.held&&!S.here&&!S.road&&d<5&&f<0.3&&Math.abs(v)>7){const go=v*v/6+4,K=wKerb(a.x+c*go,a.z-s*go,a.y,c,-s);if(K){K.scene=true;K.ang=S.ang||0;P.slot=K;if(WANT.scene&&a.unit)WANT.scene.slots.set(a.unit,K);pdDrive(a,[K.x,K.z],Math.min(Math.abs(v),12),dt);return;}}
     if(S.here||P.held||d<1.4||(d<5&&f<0.3)||(P.stopT>(WANT.stars<5?13:7)&&Math.hypot(me.x-a.x,me.z-a.z)<45&&Math.abs(v)<2)){P.held=true;
       // braked to a stop in a straight line, not locked up
       if(WANT.stars<5&&Math.abs(v)>0.9){const yr=a.yr||0,sl=Math.abs(v)>2?Math.abs(Math.atan2(a.v||0,Math.abs(v))):0;a.in.thr=P.th=0;a.in.brk=P.bk=Math.abs(yr)>0.45||sl>0.08?0.22:clamp(0.2+Math.abs(v)*0.035,0,0.6);a.in.hand=0;P.st=clamp((P.st||0)*Math.exp(-4*dt)-yr*0.06,-0.3,0.3);a.in.steer=P.st;return;}pdHold(a);return;}
@@ -26791,6 +26860,10 @@ function wSceneSlot(u,me){let Sc=WANT.scene;if(!Sc||Math.hypot(me.x-Sc.x,me.z-Sc
   const had=Sc.slots.get(u);if(had)return had;const a=u.a,da=Math.hypot(a.x-Sc.x,a.z-Sc.z),angA=Math.atan2(-(a.z-Sc.z),a.x-Sc.x),taken=[...Sc.slots.values()];
   const sep=ang=>{let m=9;for(const t of taken)m=Math.min(m,Math.abs(wrapA(ang-t.ang)));return m;};
   let slot=null;
+  if(WANT.stars<5&&!taken.length&&da<80&&Math.abs(a.u||a.vk||0)>3){const v=Math.abs(a.u||a.vk||0),c=Math.cos(a.psi),s=Math.sin(a.psi),f=(Sc.x-a.x)*c-(Sc.z-a.z)*s;
+    let go0=v*v/(2*5.5)+2;if(f>0)go0=Math.min(60,Math.max(go0,f-9));
+    for(const k of [1,0.85,1.2,0.7]){const go=Math.max(v*v/(2*7)+1,go0*k),x=a.x+c*go,z=a.z-s*go;
+      if(roadAt(x,z,a.y)&&!insideBuilding(x,z)){slot={x,z,psi:a.psi,ang:Math.atan2(-(z-Sc.z),x-Sc.x),scene:true,road:true};Sc.slots.set(u,slot);return slot;}}}
   // already about the right distance off, and nobody else on this side: here
   if(da>11&&da<27&&sep(angA)>0.9&&Math.abs(a.u||0)<(WANT.stars<5?8:14)&&(WANT.stars>=5||!!roadAt(a.x,a.z,a.y)))slot={x:a.x,z:a.z,psi:a.psi,here:true,ang:angA,scene:true};
   else{let bs=1e9;for(let k=0;k<12;k++){const ang=k*Math.PI/6;for(const r of [15,19,24,30,37]){const x=Sc.x+Math.cos(ang)*r,z=Sc.z-Math.sin(ang)*r;if(insideBuilding(x,z))continue;
@@ -26971,14 +27044,15 @@ function wCopStep(p,dt,far){const me=wMe(),cs=p.cs,u=p.unit,a=u.a,g=p.g;cs.t+=dt
       if(Math.random()<0.7)wShout(p,['He\'s running, get back to the car!','Back to the car, we\'ll cut him off!','Dispatch, suspect fleeing on foot, we\'re pursuing in the vehicle!'][(Math.random()*3)|0]);}
     else if(S.on){cs.st=wArrester()===p?'arrest':'door';}
     else if(me.car||d>85){cs.st=orphan?'stand':'board';}
-    else if(d<7.5&&cs.taserT<=0&&!ME.rag&&me.foot&&p.see&&((WANT.runT||0)>0.15||WANT.t<(cs.taseOK||0))){cs.st='tase';cs.t=0;}
+    else if(arrChase(p,cs,me,d,dt)){}
     // he's stopped running: held at gunpoint where he is
     else if((WANT.runT||0)<=0&&me.spd<1&&cs.t>0.8&&d<30){cs.st='stand';cs.t=0;}}
+  else if(st==='tackle'||st==='pin'||st==='stumble'||st==='gunpt'){const r=arrCopState(p,cs,me,d,dt,hostile);tx=r.tx;tz=r.tz;gait=r.gait;stopR=r.stopR;aim=r.aim;crouch=r.crouch;if(r.face!=null)face=r.face;}
   else if(st==='shoot'){aim=1;if(!hostile){cs.st='chase';cs.t=0;wShout(p,'Drop it! Get on the ground!');}else copShoot(p,dt,d);if(d>30){tx=me.x;tz=me.z;gait=1.6;stopR=25;}}
   else if(st==='tase'){aim=1;if(cs.t>0.5){wTase(p);cs.st='arrest';cs.t=0;cs.taserT=6;}}
   else if(st==='arrest'){tx=me.x;tz=me.z;gait=d>4?1.3:0.75;stopR=1.15;aim=d>3?1:0;
     if(!S.on&&!WANT.tased){if(hostile)cs.st='cover';else if(me.foot&&me.spd>2.5)cs.st='chase';else if(me.car&&me.spd>4)cs.st='board';}
-    if(d<1.35&&(S.on||WANT.tased)&&!ME.car)wBusted();}
+    if(d<1.6&&!ME.car){if(S.on)wBusted();else if(WANT.tased&&ME.rag&&!WANT.cuff)arrPin(p,0.5);}}
   else if(st==='stand'){aim=d<45?1:0;if(!WANT.stars||WANT.busted){cs.st='leave';cs.t=0;}else if(hostile){cs.st='cover';cs.t=0;cs.cov=wCoverSpot(p,me);}else if(S.on)cs.st=wArrester()===p?'arrest':'stand';else if(flee&&d<75){cs.st='chase';cs.t=0;}else if(me.car&&me.spd>5&&!orphan){wBoardAll();}else if(WANT.appr===p){cs.st='approach';cs.t=0;}
     else if(me.foot&&d>26){tx=me.x;tz=me.z;gait=1.15;stopR=17;}}
   // walking up to him, the gun on him the whole way, to take him (he's done nothing for a while: not got out, not given up, not run)
@@ -26987,7 +27061,7 @@ function wCopStep(p,dt,far){const me=wMe(),cs=p.cs,u=p.unit,a=u.a,g=p.g;cs.t+=dt
     tx=gx;tz=gz;const dg=Math.hypot(gx-p.x,gz-p.z);
     if(hostile){cs.st='cover';cs.t=0;WANT.appr=null;}else if(S.on){cs.st='arrest';WANT.appr=null;}else if(flee){cs.st='chase';cs.t=0;WANT.appr=null;}else if(me.car&&me.spd>4){WANT.appr=null;wBoardAll();}
     else if(WANT.appr!==p){cs.st=cs.door?'door':'stand';}
-    else if(dg<1.25&&!ME.rag){WANT.appr=null;wBusted();}}
+    else if(dg<1.25&&!ME.rag){WANT.appr=null;if(me.car)wBusted();else if(arrArmed()){cs.st='gunpt';cs.t=0;}else arrTackleNow(p);}}
   else if(st==='leave'){tx=p.x+Math.cos(cs.leaveT||0)*5;tz=p.z-Math.sin(cs.leaveT||0)*5;gait=1;}
   else if(st==='board'){tx=door.x;tz=door.z;gait=hostile||cs.ret?2.1:1.2;cs.bT=(cs.bT||0)+dt;const dd=Math.hypot(door.x-p.x,door.z-p.z);if(dd<0.6||(dd<2.5&&cs.bT>4)||cs.bT>12){cs.ret=false;copBoardStart(p);return;}}
   if(st!=='board')cs.bT=0;
@@ -27015,6 +27089,7 @@ function wCopStep(p,dt,far){const me=wMe(),cs=p.cs,u=p.unit,a=u.a,g=p.g;cs.t+=dt
   // the gun: drawn from the holster, on you, up over the door
   if(aim||cs.draw>0){cs.draw=Math.min(1.2,cs.draw+dt*(aim?1:-1.5));p.sh.draw=cs.draw;if(!p.gobj&&cs.draw>0.45){p.gobj=copGunMount('c10');N.arms.L.wr.add(p.gobj.m);p.gobj.m.position.copy(P_HG);p.gobj.m.quaternion.copy(Q_HG);sndDraw('hand','draw',p.node.position);}
     if(aim&&!crouch)copArms(p,me);else if(crouch&&p.gobj){g.updateMatrixWorld(true);armTo(g,'L',g.localToWorld(V3().set(0.32,lerp(1.15,0.72,cs.ck),0.12)),0.9);}}
+  if(cs.st==='tackle'||cs.st==='pin')try{arrCopPose(p,dt,me);}catch(e){}
   if(p.hurt){p.hurt.t+=dt;const k=Math.sin(Math.min(1,p.hurt.t/0.42)*Math.PI);N.joints.head.rotation.y+=p.hurt.side*0.5*k;N.joints.spine.rotation.z+=0.22*k;if(p.hurt.t>0.42)p.hurt=null;}}
 function copArms(p,me){const g=p.g,N=g.userData.npc;animFx(g).aim=p.gobj?Math.min(1,p.sh.draw/0.9):0;if(!p.gobj){if(p.sh.draw<0.45){g.updateMatrixWorld(true);armTo(g,'L',g.localToWorld(V3().set(-0.02,1.0,0.2)),ezs(p.sh.draw/0.45),V3().set(-0.5,-1,0.6));}return;}
   g.updateMatrixWorld(true);const head=N.joints.head.getWorldPosition(V3()),tgt=V3().set(me.x,me.y+(me.car?0.9:1.15),me.z);
@@ -27024,7 +27099,7 @@ function copArms(p,me){const g=p.g,N=g.userData.npc;animFx(g).aim=p.gobj?Math.mi
   const W=G.clone().add(SUPPORT.clone().applyQuaternion(Q)).sub(new THREE.Vector3(0,-0.06,0.02).applyQuaternion(Q));applyArm(N.arms.R,solveArm(N.arms.R,W,new THREE.Vector3(-0.35,-1,-0.75).applyQuaternion(qc).normalize()),null,up0*0.9);}
 function copShoot(p,dt,d){const cs=p.cs,me=wMe();cs.fire-=dt;if(!p.gobj||cs.draw<0.9||cs.mag<=0||!p.see)return;const want=Math.atan2(-(me.z-p.z),me.x-p.x);if(Math.abs(wrapA(want-p.psi))>0.3)return;
   if(cs.fire>0)return;cs.fire=0.32+Math.random()*0.55;cs.mag--;p.sh.kick=0.12;try{animKick(p.g,0.75);}catch(e){}p.g.updateMatrixWorld(true);
-  const M=p.gobj.g.localToWorld(p.gobj.ud.muzzle.clone()),tgt=V3().set(me.x,me.y+(me.car?0.95:1.15),me.z);let D=tgt.sub(M).normalize();D=jitter(D,(0.02+d*0.0025+me.spd*0.008)*(cs.mov?1.9:1)*(1+1.3*Math.exp(-(cs.aimT||0)*1.4)));
+  const M=p.gobj.g.localToWorld(p.gobj.ud.muzzle.clone()),tgt=V3().set(me.x,me.y+(me.car?0.95:1.15),me.z);let D=tgt.sub(M).normalize();D=jitter(D,(0.015+d*0.0019+me.spd*0.0062)*(cs.mov?1.9:1)*(1+1.3*Math.exp(-(cs.aimT||0)*1.4)));
   shoot(M,D,{by:'cop',W:WPN.c10,shooter:p,from:p.gobj,skipCar:p.unit.a});}
 // somewhere to crouch: the far side of the nearest car (from the shooter), close enough to run to
 function wCoverSpot(p,me){let best=null,bd=16;for(const o of [...TR.cars(),...CARS,...netVeh()]){if(!o.alive||o===DRIVE)continue;const ox=o.x!=null?o.x:o.ph.x,oz=o.z!=null?o.z:o.ph.z;const d=Math.hypot(ox-p.x,oz-p.z);if(d>bd)continue;
@@ -27044,6 +27119,117 @@ function wCoverSpotCar(a,me,seat){const q=toCar(a,me.x,me.z),n=Math.hypot(q.f,q.
 function wFlankSpot(p,me,d){for(let k=0;k<6;k++){const ang=Math.atan2(p.z-me.z,p.x-me.x)+(Math.random()<0.5?1:-1)*(0.35+Math.random()*0.5),r=clamp(d,12,20),x=me.x+Math.cos(ang)*r,z=me.z+Math.sin(ang)*r;
     if(!insideBuilding(x,z)&&wLOS(x,z,me.x,me.z))return {x,z};}return {x:p.x,z:p.z};}
 // who walks over to put the cuffs on: the nearest one standing
+/* ---------------------------------------------------------------- being taken in (like GTA 6)
+   An officer has to put the cuffs on you for you to be busted. Running from them on foot, the one who catches up
+   tackles you (a dive at your legs) and pins you down; mash E to fight him off before the ring fills (more officers
+   round you, or having got away before, fills it faster). Get away and he's shoved off and they'll reach for the taser
+   next. Tased, you're down and twitching for a moment, then mashing E gets you up before they reach you; if one gets
+   to you first he pins you and it's the same fight.
+   A gun in your hand changes it: nobody tackles or tases an armed man. They keep their distance with their guns on you,
+   shouting at you to drop it. Point it at one of them and they open fire. */
+const ARR={press:0,el:null};
+// E presses while you're down (counted here and kept from the game's own E: you're not getting in a car like this)
+window.addEventListener('keydown',e=>{if(e.code!=='KeyE'||e.repeat)return;if(typeof WANT==='undefined'||!(WANT.cuff||WANT.getup))return;ARR.press++;e.preventDefault();e.stopImmediatePropagation();},true);
+function arrArmed(){return !!(WP.eq&&!ME.car&&!ME.rag&&!ME.swim);}
+/* the chase on foot: what the one closest does next (true when he's started something) */
+function arrChase(p,cs,me,d,dt){cs.chT=(cs.chT||0)+dt;if(cs.tkCD>0)cs.tkCD-=dt;
+  if(!me.foot||ME.rag||!p.see)return false;
+  if(arrArmed()){cs.st='gunpt';cs.t=0;wShout(p,['Drop the weapon!','Gun! Drop it, now!','Put the gun down!'][(Math.random()*3)|0]);return true;}
+  const run=(WANT.runT||0)>0.15||me.spd>1.6;
+  // close enough: the dive
+  if(run&&d<2.7&&!(cs.tkCD>0)&&!WANT.cuff){cs.st='tackle';cs.t=0;cs.tk0={x:me.x,z:me.z};return true;}
+  // the taser: once he's got away from them before, after a long chase, or when he's been hitting them
+  const tz=WANT.t<(cs.taseOK||0)||(WANT.escN||0)>0||cs.chT>12;
+  if(tz&&d>3&&d<7.5&&cs.taserT<=0&&run){cs.st='tase';cs.t=0;return true;}
+  return false;}
+/* the states this adds to an officer: diving, pinning, getting up off the ground after a miss, holding a gun on you */
+function arrCopState(p,cs,me,d,dt,hostile){const r={tx:null,tz:null,gait:0,stopR:0.3,aim:0,crouch:0,face:null};
+  if(cs.st==='gunpt'){r.aim=1;
+    if(hostile){cs.st='cover';cs.t=0;return r;}
+    if(me.car){if(me.spd>5)wBoardAll();else{cs.st='door';cs.t=0;}return r;}
+    if(!arrArmed()&&!ME.rag){cs.st=(WANT.runT||0)>0.4?'chase':'stand';cs.t=0;wShout(p,'Hands where I can see them!');return r;}
+    // keep him covered: no closer than about eight metres, after him if he goes
+    if(d>8.5){r.tx=me.x;r.tz=me.z;r.gait=d>16?2.2:1.0;r.stopR=8;}
+    if(cs.t>3&&Math.random()<dt*0.35)wShout(p,['Drop the weapon!','Put it on the ground, now!','Don\'t do it! Drop the gun!'][(Math.random()*3)|0]);
+    return r;}
+  if(cs.st==='stumble'){if(cs.t>0.9){cs.st='chase';cs.t=0;}return r;}
+  if(cs.st==='tackle'){const k=cs.t;r.tx=me.x;r.tz=me.z;r.gait=k<0.12?2.9:3.3;r.stopR=0.2;
+    if(!me.foot||ME.dead){cs.st='chase';cs.t=0;return r;}
+    if(k>0.18&&d<1.45&&!ME.rag&&!WANT.cuff){arrTackleHit(p);return {tx:null,tz:null,gait:0,stopR:0.3,aim:0,crouch:1,face:null};}
+    if(k>0.6){cs.st='stumble';cs.t=0;cs.tkCD=2.2+Math.random();if(Math.random()<0.6)wShout(p,['Get back here!','Stop!','Don\'t make me tase you!'][(Math.random()*3)|0]);}
+    return r;}
+  if(cs.st==='pin'){const C=WANT.cuff;if(!C||C.cop!==p||!ME.rag){cs.st=WANT.busted?'leave':'chase';cs.t=0;return r;}
+    const R=ME.rag,pv=R.p[RG.P],ch=R.p[RG.C];let ax=ch.x-pv.x,az=ch.z-pv.z;const al=Math.hypot(ax,az)||1;ax/=al;az/=al;
+    // kneeling beside him at the hips, on the side he came from
+    if(cs.pinS==null)cs.pinS=((p.x-pv.x)*(-az)+(p.z-pv.z)*ax)>=0?1:-1;
+    const gx=pv.x-az*cs.pinS*0.52+ax*0.15,gz=pv.z+ax*cs.pinS*0.52+az*0.15;p.x+=(gx-p.x)*Math.min(1,dt*10);p.z+=(gz-p.z)*Math.min(1,dt*10);p.y=groundAt(p.x,p.z,p.y+0.6).y;
+    r.crouch=1;r.face=Math.atan2(-(pv.z+az*0.1-p.z),pv.x+ax*0.1-p.x);return r;}
+  return r;}
+/* he lands on you */
+function arrTackleHit(p){const me=wMe();const dx=me.x-p.x,dz=me.z-p.z,l=Math.hypot(dx,dz)||1;
+  ME.punch=null;try{if(COVER.on)coverExit();wpSnapHolster();melStow();robStop();}catch(e){}
+  knockDown({vx:dx/l*3.4,vz:dz/l*3.4,spd:3});if(!ME.rag)return;ME.rag.lieFor=1e9;
+  try{sndHitPerson(new THREE.Vector3(me.x,me.y+0.9,me.z),5);}catch(e){}if(typeof CAMSHAKE!=='undefined')CAMSHAKE.k=Math.max(CAMSHAKE.k,2.6);
+  arrPin(p,0.3);wShout(p,['Stop resisting!','I got him! Stop moving!','Hands behind your back!'][(Math.random()*3)|0]);}
+// a cop walking up to someone who won't give up takes him down too (and the same fight follows)
+function arrTackleNow(p){const C=p.cs;C.st='tackle';C.t=0.2;}
+function arrPin(p,prog){WANT.getup=null;WANT.cuff={cop:p,prog,t:0};p.cs.st='pin';p.cs.t=0;p.cs.pinS=null;if(ME.rag)ME.rag.lieFor=1e9;}
+/* you got him off you: he's shoved over, you get up, and next time it's the taser */
+function arrEscape(){const C=WANT.cuff;WANT.cuff=null;WANT.escN=(WANT.escN||0)+1;const p=C&&C.cop;
+  if(p&&!p.dead&&p.mode!=='rag'){p.cs.st='chase';p.cs.t=0;p.cs.tkCD=4;p.cs.taseOK=WANT.t+30;p.cs.taserT=Math.min(p.cs.taserT||0,1.2);
+    const me=wMe(),dx=p.x-me.x,dz=p.z-me.z,l=Math.hypot(dx,dz)||1;try{pedRag(p,new THREE.Vector3(dx/l*2.6,0.9,dz/l*2.6),new THREE.Vector3(-dz/l,0,dx/l).multiplyScalar(2.5),false);if(p.rag)p.rag.lieFor=1.3;}catch(e){}}
+  for(const q of WCOPS)if(q.cs){q.cs.taseOK=WANT.t+30;q.cs.tkCD=Math.max(q.cs.tkCD||0,2.5);}
+  arrUp();try{sndHitPerson(new THREE.Vector3(wMe().x,wMe().y+0.9,wMe().z),3);}catch(e){}}
+function arrUp(){const R=ME.rag;if(!R)return;R.lieFor=0;if(R.mode!=='lie'){R.mode='lie';R.t=0;}}
+/* the officer's body: leaning into the dive, and pinning you with both hands */
+function arrCopPose(p,dt,me){const cs=p.cs,g=p.g;
+  if(cs.st==='tackle'){const k=ezs(clamp(cs.t/0.28,0,1));p.node.rotation.set(0,p.psi,-0.75*k);g.updateMatrixWorld(true);
+    const fw=V3().set(Math.cos(p.psi),0,-Math.sin(p.psi)),c=p.node.position.clone().addScaledVector(fw,0.75).add(V3().set(0,0.9-0.35*k,0));
+    armTo(g,'L',c.clone().add(V3().set(-fw.z*0.25,0,fw.x*0.25)),k,V3().set(0,-1,0.5));armTo(g,'R',c.clone().add(V3().set(fw.z*0.25,0,-fw.x*0.25)),k,V3().set(0,-1,-0.5));return;}
+  if(cs.st==='pin'&&ME.rag){const R=ME.rag,pv=R.p[RG.P],ch=R.p[RG.C],m=V3().set((pv.x*0.6+ch.x*0.4),Math.max(pv.y,ch.y)+0.12,(pv.z*0.6+ch.z*0.4));g.updateMatrixWorld(true);
+    // pressing down on his back, rocking as he fights it
+    const w=Math.sin(performance.now()/90)*0.04*(ARR.k||0);
+    armTo(g,'L',m.clone().add(V3().set(0.12+w,0,0.1)),1,V3().set(0,-1,0.6));armTo(g,'R',m.clone().add(V3().set(-0.12,w,-0.1)),1,V3().set(0,-1,-0.6));}}
+/* every frame */
+function arrStep(dt){const n=ARR.press;ARR.press=0;
+  if(!WANT.stars||ME.dead||WANT.busted||!ME.it){WANT.cuff=null;WANT.getup=null;arrUi(null);return;}
+  // pointing a gun at an officer: they open fire
+  if(typeof wpAiming==='function'&&wpAiming()&&!(WANT.hostileT>0)){const O=camera.position,f=camera.getWorldDirection(V3());
+    for(const p of WCOPS){if(p.dead||p.mode==='rag')continue;const vx=p.x-O.x,vy=p.y+1.3-O.y,vz=p.z-O.z,al=vx*f.x+vy*f.y+vz*f.z;if(al<1||al>70)continue;
+      const px=vx-f.x*al,py=vy-f.y*al,pz=vz-f.z*al;if(Math.hypot(px,py,pz)<0.75+al*0.012&&wLOS(ME.it.pl.x,ME.it.pl.z,p.x,p.z)){WANT.hostileT=30;wShout(p,['He\'s pointing a gun at us!','Gun! Gun! Take him down!','Shots, he\'s aiming! Fire!'][(Math.random()*3)|0]);break;}}}
+  ARR.k=Math.max(0,(ARR.k||0)-dt*3)+n*0.4;
+  const C=WANT.cuff;
+  if(C){C.t+=dt;const p=C.cop;if(!p||p.dead||p.mode==='rag'||!WCOPS.includes(p)||!ME.rag){WANT.cuff=null;if(ME.rag&&!WANT.busted)arrUp();arrUi(null);return;}
+    const me=wMe();let others=0;for(const q of WCOPS)if(q!==p&&!q.dead&&q.mode!=='rag'&&Math.hypot(q.x-me.x,q.z-me.z)<4)others++;
+    const rate=0.19+0.07*others+0.04*(WANT.escN||0);C.prog+=rate*dt-n*0.068;C.prog=Math.min(1,C.prog);
+    if(n&&sndOK()){const t=DAC.currentTime;burst(t,0.05,240+Math.random()*120,0.8,0.05);}
+    if(C.prog<=0){arrEscape();arrUi(null);return;}
+    if(C.prog>=1){WANT.cuff=null;arrUi(null);try{if(sndOK()){const t=DAC.currentTime;ring(t,2400,0.04,0.05);ring(t+0.09,2700,0.05,0.05);}}catch(e){}wBusted();return;}
+    arrUi('cuff',C.prog);return;}
+  const G=WANT.getup;
+  if(G){G.t+=dt;if(!ME.rag){WANT.getup=null;WANT.tased=null;arrUi(null);return;}
+    const shock=G.t<1.1;if(!shock)G.prog=Math.max(0,G.prog+n*0.1-dt*0.07);
+    // twitching with the current through you
+    if(shock&&ME.rag.p){const q=ME.rag.p[RG.C];if(q&&Math.random()<0.5){q.x+=(Math.random()-0.5)*0.03;q.z+=(Math.random()-0.5)*0.03;}}
+    if(G.prog>=1){WANT.getup=null;WANT.tased=null;arrUp();for(const q of WCOPS)if(q.cs)q.cs.taserT=Math.max(q.cs.taserT||0,5);arrUi(null);return;}
+    arrUi('getup',G.prog,shock);return;}
+  arrUi(null);}
+/* the ring by you: the cuffs closing (red, filling), or getting up (white, filling) */
+function arrUi(kind,v,shock){let el=ARR.el;
+  if(!kind){if(el&&!el.hidden)el.hidden=true;return;}
+  if(!el){el=ARR.el=document.createElement('div');el.id='garr';el.style.cssText='position:absolute;left:0;top:0;pointer-events:none;z-index:8;display:flex;align-items:center;gap:10px;transform:translate(-30px,-30px);will-change:transform';
+    el.innerHTML='<div style="position:relative;width:60px;height:60px"><svg viewBox="0 0 60 60" width="60" height="60" style="position:absolute;inset:0;transform:rotate(-90deg)"><circle cx="30" cy="30" r="26" fill="rgba(10,12,14,.55)" stroke="rgba(255,255,255,.22)" stroke-width="4"/><circle class="arc" cx="30" cy="30" r="26" fill="none" stroke="#fff" stroke-width="4" stroke-linecap="round" stroke-dasharray="163.4" stroke-dashoffset="163.4"/></svg>'+
+      '<div class="key" style="position:absolute;inset:13px;border-radius:50%;background:#f2f2f2;color:#111;display:flex;align-items:center;justify-content:center;font:800 17px \'Barlow Condensed\',sans-serif">E</div></div>'+
+      '<div class="lab" style="font:800 20px \'Barlow Condensed\',sans-serif;letter-spacing:.06em;color:#fff;text-transform:uppercase;text-shadow:0 2px 6px rgba(0,0,0,.8)"></div>';
+    (g$('ghud')||document.body).appendChild(el);}
+  el.hidden=false;const R=ME.rag,pv=R&&R.p?R.p[RG.P]:ME.it.pl,q=V3().set(pv.x,(pv.y||0)+0.75,pv.z).project(camera);
+  const W=renderer.domElement.clientWidth,H=renderer.domElement.clientHeight,x=(q.x*0.5+0.5)*W,y=(-q.y*0.5+0.5)*H;
+  el.style.transform='translate('+Math.round(x-30)+'px,'+Math.round(y-30)+'px)';
+  const arc=el.querySelector('.arc'),lab=el.querySelector('.lab'),key=el.querySelector('.key');
+  arc.setAttribute('stroke',kind==='cuff'?'#e5484d':'#ffffff');arc.setAttribute('stroke-dashoffset',(163.4*(1-clamp(v,0,1))).toFixed(1));
+  const t=kind==='cuff'?'Struggle':shock?'Tased':'Get up';if(lab.textContent!==t)lab.textContent=t;
+  const s=1+Math.min(0.18,(ARR.k||0)*0.08);key.style.transform='scale('+s.toFixed(3)+')';key.style.opacity=shock?0.45:1;}
+
 function wArrester(){const me=wMe();let b=null,bd=1e9;for(const p of WCOPS){if(p.dead||p.mode==='rag')continue;const d=Math.hypot(p.x-me.x,p.z-me.z);if(d<bd){bd=d;b=p;}}return b;}
 // the taser: two wires, a crackle, and you're down
 function wTase(p){const me=wMe();if(!me||!me.foot||ME.rag||ME.dead)return;const g=p.g;g.updateMatrixWorld(true);
@@ -27053,7 +27239,7 @@ function wTase(p){const me=wMe();if(!me||!me.foot||ME.rag||ME.dead)return;const 
   setTimeout(()=>{scene.remove(line);geo.dispose();},1600);
   try{if(sndOK()){const t=DAC.currentTime;for(let i=0;i<18;i++)burst(t+i*0.07+Math.random()*0.03,0.03,3800+Math.random()*2500,2,0.16,'highpass');burst(t,0.05,900,1,0.25);}}catch(e){}
   wShout(p,'Taser! Taser!');ME.punch=null;if(COVER.on)coverExit();wpSnapHolster();try{melStow();robStop();}catch(e){}
-  knockDown({vx:(B.x-A.x)*0.3,vz:(B.z-A.z)*0.3,spd:2});if(ME.rag)ME.rag.lieFor=4;WANT.tased={t:0};}
+  knockDown({vx:(B.x-A.x)*0.3,vz:(B.z-A.z)*0.3,spd:2});if(ME.rag)ME.rag.lieFor=1e9;WANT.tased={t:0};WANT.getup={prog:0,t:0};}
 
 /* ---------------------------------------------------------------- the player taking a cruiser */
 // in vehicles.js's carToEnter: can this police car be taken, and how
@@ -27122,7 +27308,7 @@ function wBusted(){if(WANT.busted||ME.dead)return;WANT.busted=true;ME.dead=true;
   g$('gwastedSub').textContent=[lost>0?'You lost '+fmt$(lost)+' in cash':'',guns?'Your weapons were confiscated':''].filter(Boolean).join(' · ');requestAnimationFrame(()=>w.classList.add('on'));
   try{sndWasted();}catch(e){}WANT.bustedScreen=true;wClear('busted');WANT.busted=true;
   setTimeout(()=>{if(!ME.dead||!liveMode())return;RESPAWN=true;if(document.pointerLockElement)document.exitPointerLock();toSpawn();respawnTexts(true);},4600);}
-function wTasedStep(dt){const T=WANT.tased;if(!T)return;T.t+=dt;if(!ME.rag&&T.t>0.6&&!WANT.busted){WANT.surr.on=true;WANT.surr.t=1;}if(T.t>2.4&&!WANT.busted){const A=wArrester();if(!A||Math.hypot(A.x-wMe().x,A.z-wMe().z)<1.6||T.t>9)wBusted();}}
+function wTasedStep(dt){const T=WANT.tased;if(!T)return;T.t+=dt;if(!ME.rag&&!WANT.cuff&&!WANT.getup)WANT.tased=null;}
 
 /* ---------------------------------------------------------------- the game's hooks into this */
 // the player fired a gun
@@ -27292,7 +27478,7 @@ function wantedStep(dt){if(!ME.it||!liveMode())return;WANT.t+=dt;
     WANT.brainT-=dt;if(WANT.brainT<=0){WANT.brainT=0.25;for(const u of TR.pd.units())pdBrain(u);pdRanks();}
     WANT.dispT-=dt;if(WANT.dispT<=0){WANT.dispT=1.5;if(WANT.stars>0&&WANT.state!=='reported')wDispatch(W_MIN[WANT.stars]);}
     {const me=wMe();if(me){WANT.runT=me.foot&&!ME.rag&&me.spd>2.6?Math.min(1.5,(WANT.runT||0)+dt):Math.max(0,(WANT.runT||0)-dt*2.5);wGunpoint(dt,me);}}
-    routeQueue();pdUnits(dt);wFelony(dt);wSurrender(dt);wTasedStep(dt);
+    routeQueue();pdUnits(dt);wFelony(dt);wSurrender(dt);wTasedStep(dt);try{arrStep(dt);}catch(e){console.warn('arrest',e);}
     if(WANT.aimT>0&&!WP.aimPed)WANT.aimT=Math.max(0,WANT.aimT-dt);else if(WANT.aimT<0)WANT.aimT=Math.min(0,WANT.aimT+dt);
   }catch(e){console.warn('wanted',e);}
   try{wLights(dt);}catch(e){console.warn('police lights',e);}
@@ -27463,7 +27649,13 @@ TRPAR.run=function(B,h){const T=TRPAR,t0=performance.now();
 // newest first; the top entry is what the "updated" card lists
 const CHANGELOG=[
   {title:'What\'s new',notes:[
-    'Gun shop: it only says Yours for a gun you are carrying, so guns taken when you were busted (including from earlier busts) can be bought again'
+    'Arrests work like GTA 6: officers have to cuff you. Run and the closest one tackles you and pins you down; mash E to fight him off before the red ring fills (more officers round you make it fill faster). Get away and they reach for the taser next',
+    'Tased: you are down and shaking for a moment, then mash E to get back up before an officer reaches you (if one does, he pins you and it is the same fight)',
+    'With a gun in your hand officers will not tackle or tase you: they keep their distance with their guns on you and shout at you to drop it. Point it at one of them and they open fire',
+    'Gunfights hit harder: rounds landing near you shake the camera, hits on cars throw sparks, paint and a puff of smoke, and hits on the ground and walls leave dust hanging',
+    'Car glass breaks like real glass: side and back windows go white with cracks and fall out in pieces; the windshield stars where each round goes through and goes milky after several. No more bullet hole marks',
+    'Officers are a little better shots, and shooting out of a moving car now lands where the crosshair is',
+    'At one or two stars, the first police car to reach you stops in the road just short of you instead of driving on past onto the grass'
   ]}
 ];
 function updCard(head,sub,list,buttons){const old=document.getElementById('updCard');if(old)old.remove();

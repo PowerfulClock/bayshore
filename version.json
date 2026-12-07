@@ -1,7 +1,7 @@
 {
-  "version": "2026.12.07.1608",
+  "version": "2026.12.07.1656",
   "file": "bayshore-game.html",
-  "sha256": "17711c43bd2fbc679d0815e9316d5e18a5fdba15af7b58873b4bb74a440500f8",
+  "sha256": "b4d3220638e74ba11d07ff462101cc3bbc64706232f08f4997f366007729ede8",
   "assets": [
     {
       "path": "sounds/crownvic.wav",
