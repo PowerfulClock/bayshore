@@ -22350,10 +22350,11 @@ function uiClose(){if(UI.open==='trunk'||UI.open==='loadout')g6UiClose();if(UI.o
 function ownedName(slot){const id=SAVE[slot];return id?WPN[id].name:null;}
 function shopRender(){const el=g$('gshop');let h='<div class="gpanel" role="dialog" aria-label="Bayshore Guns"><div class="eyebrow">Dolphin Road · Firearms & ammunition</div><h3>Bayshore Guns</h3>'+
   '<div class="wal">Cash<b>'+fmt$(SAVE.cash)+'</b>Bank<b>'+fmt$(SAVE.bank)+'</b></div>';
-  ['c10','m92','ak47'].forEach(id=>{const W=WPN[id],own=g6Own().includes(id),other=null;
+  ['c10','m92','ak47'].forEach(id=>{const W=WPN[id],own=g6Carried().includes(id),other=null;
     h+='<div class="gitem"><div class="nm">'+W.name+'</div><div class="pr">'+(W.price?fmt$(W.price):'Free')+'</div><div class="ds">'+W.desc+'</div>';
     h+='<div class="acts">';
     if(own)h+='<span class="gtag">Yours</span>';
+    else if(g6Own().includes(id)&&g6Stored().includes(id))h+=buyBtns(id)+'<span class="gtag">One in your car</span>';
     else if(UI.pend===id&&other){h+='<div class="warn">This replaces your '+other.name+'. You can only carry one '+(W.slot==='hand'?'handgun':'long gun')+'.</div>'+buyBtns(id);h+='<button type="button" class="gbtn" data-cancel="1">Keep the '+other.name+'</button>';}
     else if(other)h+='<button type="button" class="gbtn go" data-pend="'+id+'">'+(W.price?'Buy':'Take it')+'</button><span class="gtag">Replaces your '+other.name+'</span>';
     else h+=buyBtns(id);
@@ -22364,6 +22365,7 @@ function shopRender(){const el=g$('gshop');let h='<div class="gpanel" role="dial
   h+='<div class="gmsg">'+UI.msg+'</div><div class="row" style="display:flex;justify-content:flex-end;margin-top:6px"><button type="button" class="gbtn go" data-close="1">Done</button></div>'+
     '<div class="gnote">Each gun comes with a full magazine and two spare. Hold Tab for the weapon wheel · right mouse to aim · left to fire · R to reload.</div></div>';
   el.innerHTML=h;}
+window.__shopT=()=>({shopRender,shopClick});
 function buyBtns(id){const W=WPN[id];if(!W.price)return '<button type="button" class="gbtn go" data-buy="'+id+'" data-from="cash">Take it</button>';
   return '<button type="button" class="gbtn go" data-buy="'+id+'" data-from="cash"'+(SAVE.cash<W.price?' disabled':'')+'>Pay cash</button><button type="button" class="gbtn go" data-buy="'+id+'" data-from="bank"'+(SAVE.bank<W.price?' disabled':'')+'>Pay by card</button>';}
 function shopClick(e){const t=e.target.closest('button');if(!t){if(e.target.id==='gshop')uiClose();return;}
@@ -27461,7 +27463,7 @@ TRPAR.run=function(B,h){const T=TRPAR,t0=performance.now();
 // newest first; the top entry is what the "updated" card lists
 const CHANGELOG=[
   {title:'What\'s new',notes:[
-    'The red at the edge of the screen when you are hurt now fades once your health comes back up (or you respawn) instead of staying on'
+    'Gun shop: it only says Yours for a gun you are carrying, so guns taken when you were busted (including from earlier busts) can be bought again'
   ]}
 ];
 function updCard(head,sub,list,buttons){const old=document.getElementById('updCard');if(old)old.remove();
