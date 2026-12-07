@@ -10867,11 +10867,14 @@ function netCloserOther(x,z){const o=netOthersP();if(!o||!TP)return false;const 
 function netPlayerD(x,z){let d=TP?Math.hypot(x-TP.x,z-TP.z):1e9;const o=netOthersP();if(o)for(const s of o)d=Math.min(d,Math.hypot(x-s[0],z-s[1]));return d;}
 function polSirenStop(){} function boomClear(){} function policeVisual(){} function polRejoin(){}
 // a cruiser behind with its siren going (POL.units, kept by the wanted system): ease off and move over to the right
-function polYield(a,dt){let hit=false;for(const e of POL.units){if(!e.alive||e===a)continue;const dx=a.x-e.x,dz=a.z-e.z;if(Math.abs(dx)>75||Math.abs(dz)>75)continue;
-    const fx=Math.cos(e.psi),fz=-Math.sin(e.psi),f=dx*fx+dz*fz,l=Math.abs(dx*fz-dz*fx);if(f<-2||f>80||l>8)continue;if(Math.cos(a.psi-e.psi)<0.5)continue;hit=true;break;}
-  if(!hit){a.yieldT=0;return null;}a.yieldT=(a.yieldT||0)+dt;if(window.PD_OLD)return {cap:a.yieldT>1.2?0.5:Math.max(2,(a.v0||12)*0.3),shift:2.6};
-  return {cap:a.yieldT>1.5?3.5:Math.max(5,(a.v0||12)*0.5),shift:2.6};}
-function carExplode(a){a.burnt=true;a.hazard=false;a.acc=true;}
+function polYield(a,dt,here){let hit=null;for(const e of POL.units){if(!e.alive||e===a)continue;const dx=a.x-e.x,dz=a.z-e.z;if(Math.abs(dx)>95||Math.abs(dz)>95)continue;
+    const fx=Math.cos(e.psi),fz=-Math.sin(e.psi),f=dx*fx+dz*fz,l=Math.abs(dx*fz-dz*fx);if(f<-3||f>95||l>9)continue;const c=Math.cos(a.psi-e.psi);if(Math.abs(c)<0.5)continue;
+    if(!hit||f<hit.f)hit={f,c};}
+  if(!hit){a.yieldT=0;return null;}a.yieldT=(a.yieldT||0)+dt;
+  const r=here&&here.ri>=0?MAP.roads[here.ri]:null,shift=r?clamp(r.width/2-Math.abs(here.off||0)-(a.halfWid||0.95)+1.9,1.4,5.5):2.6;
+  if(hit.c<0)return {cap:Math.max(4,(a.v0||12)*0.45),shift};
+  return {cap:hit.f<35&&a.yieldT>0.5?0.6:a.yieldT>1.2?3.5:Math.max(5,(a.v0||12)*0.5),shift};}
+function carExplode(a){a.burnt=true;a.hazard=false;a.acc=true;a.soft=false;}
 function damageCar(d){if(TP&&TP.spec)TP.health=Math.max(0,(TP.health==null?100:TP.health)-d);}
 function surfaceAt(){return 'asphalt';}
 let SIGT=0;function sigClock(){return window.BAY_NETP?Date.now()/1000:SIGT;}   // game time: signals stop while the game is paused
@@ -11234,6 +11237,17 @@ function trUturn(a,g,R,road,steps){const T=g.T,i0=g.idx+T*steps,L2=trLanes(road,
   for(let i=1;i<=nA;i++){const th=Math.PI*i/nA,sn=Math.sin(th)*UR,cs=Math.cos(th)*UR;trPush(a,C[0]+tx*sn+nx*cs,C[1]+tz*sn+nz*cs,-1,0,0,0,C[4]);}
   for(let j=1;j<=UT_BL;j++){const q=trRoadPt(R,iB-T*j,-T,lerp(UR,off2,trSmooth(j/UT_BL)));trPush(a,q[0],q[1],j===UT_BL?g.ri:-1,j===UT_BL?trWrap(R,i0):0,j===UT_BL?-T:0,j===UT_BL?off2:0,q[4]);}
   g.idx=trWrap(R,i0);g.T=-T;g.off=off2;a.choice={};a.route=null;a.uturns=(a.uturns||0)+1;}
+const TR_CURVE=new Map();
+const trKerbAt=(x,z,y)=>{try{const k=window.__groundAt(x,z,y+1).kind;return k==='walk'||k==='island';}catch(e){return false;}};
+function trCurveKerb(C,node,ax,az,bx,bz){const HW=1.15,n=C.length;if(n<3)return;
+  // which side the corner is on: the side the curve bends toward
+  const t0x=C[1][0]-C[0][0],t0z=C[1][1]-C[0][1],t1x=C[n-1][0]-C[n-2][0],t1z=C[n-1][1]-C[n-2][1],cr=t0x*t1z-t0z*t1x;
+  for(let i=0;i<n;i++){const p=C[i],q0=C[Math.max(0,i-1)],q1=C[Math.min(n-1,i+1)];let tx=q1[0]-q0[0],tz=q1[1]-q0[1];const l=Math.hypot(tx,tz)||1;tx/=l;tz/=l;
+    // the inside normal (toward the corner)
+    let ix=-tz,iz=tx;if(cr<0){ix=-ix;iz=-iz;}
+    const w=Math.min(1,Math.min(i+1,n-i)/3);
+    for(let it=0;it<14;it++){const bad=trKerbAt(p[0],p[1],p[2])||trKerbAt(p[0]+ix*HW,p[1]+iz*HW,p[2]);if(!bad)break;const nx=p[0]-ix*0.3*w,nz=p[1]-iz*0.3*w;if(trKerbAt(nx-ix*HW,nz-iz*HW,p[2])&&!trKerbAt(p[0]-ix*HW,p[1]-iz*HW,p[2]))break;p[0]=nx;p[1]=nz;}}
+  for(let r=0;r<2;r++)for(let i=1;i<n-1;i++){C[i][0]=(C[i-1][0]+C[i][0]*2+C[i+1][0])/4;C[i][1]=(C[i-1][1]+C[i][1]*2+C[i+1][1])/4;}}
 function trGen(a,untilS){
   const g=a.gen;let guard=0;
   while(!g.done&&(!a.path.length||a.path[a.path.length-1].s<untilS)){if(++guard>40)break;
@@ -11255,8 +11269,10 @@ function trGen(a,untilS){
     // the turn (or the run across the junction): a cubic from lane to lane
     const P0x=last.x,P0z=last.z,d0x=app.dirX,d0z=app.dirZ,P3x=q3[0],P3z=q3[1],d3x=q3[2],d3z=q3[3];
     const D=Math.hypot(P3x-P0x,P3z-P0z),kk=turn==='S'?D/3:D*0.42,n=Math.max(2,Math.ceil(D/1.0));
-    for(let i=1;i<n;i++){const t=i/n,u=1-t,b0=u*u*u,b1=3*u*u*t,b2=3*u*t*t,b3=t*t*t;
-      trPush(a,b0*P0x+b1*(P0x+d0x*kk)+b2*(P3x-d3x*kk)+b3*P3x,b0*P0z+b1*(P0z+d0z*kk)+b2*(P3z-d3z*kk)+b3*P3z,-1,0,0,0,lerp(last.y||0,q3[4],t));}
+    {const ck='c'+node.wi+'|'+Math.round(P0x*2)+','+Math.round(P0z*2)+'|'+Math.round(P3x*2)+','+Math.round(P3z*2);let C=TR_CURVE.get(ck);
+      if(!C){C=[];for(let i=1;i<n;i++){const t=i/n,u=1-t,b0=u*u*u,b1=3*u*u*t,b2=3*u*t*t,b3=t*t*t;C.push([b0*P0x+b1*(P0x+d0x*kk)+b2*(P3x-d3x*kk)+b3*P3x,b0*P0z+b1*(P0z+d0z*kk)+b2*(P3z-d3z*kk)+b3*P3z,lerp(last.y||0,q3[4],t)]);}
+        if(turn!=='S'&&!window.__NOKERB)try{trCurveKerb(C,node,P0x,P0z,P3x,P3z);}catch(e){}if(TR_CURVE.size>4000)TR_CURVE.clear();TR_CURVE.set(ck,C);}
+      for(const c of C)trPush(a,c[0],c[1],-1,0,0,0,c[2]);}
     const sExit=a.path[a.path.length-1].s+1;
     const ctl=node.control==='signal'?'signal':node.control==='corner'?'free':node.control==='all-way stop'?'allway':(node.stops.indexOf(road.name)>=0?'stop':'free');
     const P=a.pers;
@@ -11330,12 +11346,12 @@ function aiCrashed(a,hit,by){if(!a||!a.ai)return;if(a.unit&&by===TP&&hit>2.2&&wi
   if(hit>2.2&&!a.burnt){a.health=Math.max(0,(a.health==null?100:a.health)-0.33*Math.pow(hit-2.2,1.7));if(a.health<=0){if(!a.acc)trAccident(a);carExplode(a,a.root);return;}}
   if(a.pd||a.unit&&a.unit.out)return;
   if(a.acc){a.accT=TRAFFIC.t;return;}   // hit again: the 30 seconds start over
-  trAccident(a);}
+  trAccident(a);if(!a.unit){a.soft=true;a.hazard=false;if(a.psi0==null)a.psi0=a.psi;}}
 function trAccident(a){a.acc=true;a.accT=TRAFFIC.t;a.hazard=true;a.lc=null;a.av=null;a.sigL=a.sigR=false;
   a.in.thr=0;a.in.brk=0.2;a.in.steer=(a.steer||0)*0.4;if(a.sim!=='phys')trToPhys(a);
   MAP.nodes.forEach(n=>{if(n.q.length)n.q=n.q.filter(q=>q.a!==a);});}
-function trRecover(a){a.acc=false;a.hazard=false;a.in={thr:0,brk:0,steer:0,hand:0};a.state='D';a.gear=0;a.stuckT=0;a.v0=null;a.dest=null;a.route=null;
-  try{polRejoin(a);}catch(e){}}
+function trRecover(a){a.acc=false;a.soft=false;a.hazard=false;a.in={thr:0,brk:0,steer:0,hand:0};a.state='D';a.gear=0;a.stuckT=0;a.v0=null;a.dest=null;a.route=null;
+  try{polRejoin(a);}catch(e){}a.psi0=null;}
 const trIsObstacle=o=>o&&(o.acc||o.parked||(o===TP&&TRAFFIC.pStill>6&&TRAFFIC.pNodeD>30&&!TRAFFIC.pBlocked));
 function trVel(o){const cp=Math.cos(o.psi),sp=Math.sin(o.psi);return [o.u*cp-o.v*sp,-o.u*sp-o.v*cp];}
 function trAll(){const L=TRAFFIC.cars.filter(c=>c.alive);if(TP)L.push(TP);TR_EXTRA.forEach(o=>{if(o!==TP)L.push(o);});return L;}
@@ -11446,6 +11462,7 @@ function trThink(a,dt,ALL){
   if(a.acc){a.in.thr=0;a.in.hand=0;const age=t-a.accT;a.in.brk=a.coast?(Math.hypot(a.u,a.v)<0.6?1:0.025):(age<0.7?0.25:1);a.in.steer*=a.coast?0.97:0.9;
     if(age>1.5&&Math.hypot(a.u,a.v)<0.3){a.state='P';a.in.hand=1;}
     // (not with another car or the player pressed right against it)
+    if(a.soft&&!a.burnt&&!a.dead&&!a.unit&&a.ai&&age>1.1&&Math.hypot(a.u,a.v)<5){trRecover(a);return;}
     if(age>30&&!a.burnt&&!a.dead&&!a.unit&&a.ai&&!ALL.some(o=>o!==a&&Math.hypot(o.x-a.x,o.z-a.z)<a.halfLen+(o.halfLen||2.3)*0.6))trRecover(a);
     return;}
   const v=Math.max(0,a.u),L=a.path,here=L[a.k];
@@ -11458,7 +11475,7 @@ function trThink(a,dt,ALL){
   if(a.v0Set!=null){v0=a.v0Set;a.v0=v0;}
   if(a.panicT>0&&!a.unit)v0=Math.max(v0,a.v0*1.5+3);
   // an emergency vehicle behind: after a moment, slow, move right, or stop
-  a.yieldShift=0;if(!a.unit&&POL.units.length){const y=polYield(a,dt);if(y){v0=Math.min(v0,y.cap);a.yieldShift=y.shift;}}
+  a.yieldShift=0;if(!a.unit&&POL.units.length){const y=polYield(a,dt,here);if(y){v0=Math.min(v0,y.cap);a.yieldShift=y.shift;}}
   const look=Math.max(45,v*4.2+25);
   /* turn signals for the next junction */
   const ev=trEvent(a),evAll=a.events.find(e=>!e.done);
@@ -11474,7 +11491,7 @@ function trThink(a,dt,ALL){
         if((P.ww===2||P.ww===3||(P.ww===1&&!night))&&d<75&&t-a.hornAt>2.2&&a.wwT>P.react){trHorn(a,d<35?0.9:0.35);a.hornAt=t;}
         // get over a bit and brake: handled by the gap model, which sees the player as a car coming the other way
         a.evTgt=d<70?0.8:0;}else{a.wwT=Math.max(0,a.wwT-dt);a.evTgt=0;}}}
-  a.evCur+=clamp(Math.max(a.evTgt||0,a.yieldShift||0)-a.evCur,-0.8*dt,0.8*dt);
+  {const rt=a.yieldShift?1.9:0.8;a.evCur+=clamp(Math.max(a.evTgt||0,a.yieldShift||0)-a.evCur,-rt*dt,rt*dt);}
   if(a.flashT>0){a.flashT-=dt;a.high=(a.flashT%0.55)>0.25?1:0;if(a.flashT<=0)a.high=0;}
   /* weaving, and the distracted driver's slow drift */
   a.driftT-=dt;if(a.driftT<0){if(P.kind==='distracted'||Math.random()<0.15){a.drift=(Math.random()<0.5?-1:1)*(0.18+Math.random()*0.22);}a.driftT=(P.kind==='distracted'?15:40)+Math.random()*40;}
@@ -11857,7 +11874,7 @@ function polRoadStart(a,ri,idx,T,off){polPathReset(a);const R=RN.roads[ri];idx=t
   trPush(a,a.x,a.z,-1,0,0,0,a.y);a.gen={ri,idx,T,off,done:false};trGen(a,200);a.mode='road';a.parked=false;if(a.state==='P'||a.state==='R'){a.state='D';a.gear=0;}}
 function polRejoin(a,Tpref){const q=polRoadAt(a.x,a.z);if(!q)return;const r=q.r,P=r.pts;const j=Math.min(P.length-1,q.i+1);
   let tx=P[j][0]-P[q.i][0],tz=P[j][1]-P[q.i][1];const l=Math.hypot(tx,tz)||1;tx/=l;tz/=l;
-  const fx=Math.cos(a.psi),fz=-Math.sin(a.psi);let T=Tpref||((fx*tx+fz*tz)>=0?1:-1);if(r.oneway)T=1;
+  const ps=a.psi0!=null?a.psi0:a.psi,fx=Math.cos(ps),fz=-Math.sin(ps);let T=Tpref||((fx*tx+fz*tz)>=0?1:-1);if(r.oneway)T=1;
   polRoadStart(a,q.ri,q.i+T*4,T,polLaneOff(q.ri,T,false));}
 function polGoal(a,ri,idx,T,pre,cb){const R0=RN.roads[ri];if(!R0.r.closed)idx=clamp(idx,0,R0.N-1);
   const p=a.mode==='road'&&a.path[Math.min(a.path.length-1,a.k+1)];
@@ -12100,7 +12117,7 @@ window.BAYTR={
     has:k=>!!TPL[k],
     crew(a,on){try{polCrew({a,crew:[a.id%5,(a.id+1)%5]},on);}catch(e){}}},
   // a car that can't go on (its driver shot, its engine shot, a flat): it brakes to a stop with its hazards on and stays
-  stopCar(a,flat,coast){if(!a||!a.alive||a.parked)return;if(a.sim==='kin')trToPhys(a);if(!a.acc)trAccident(a);a.accT=TRAFFIC.t;a.dead=true;a.coast=!!coast;a.hazard=!flat&&!coast;},
+  stopCar(a,flat,coast){if(!a||!a.alive||a.parked)return;if(a.sim==='kin')trToPhys(a);if(!a.acc)trAccident(a);a.soft=false;a.accT=TRAFFIC.t;a.dead=true;a.coast=!!coast;a.hazard=!flat&&!coast;},
   spawnParked(key,o){if(!TPL[key])return null;const a=trCreate(key,{parked:true,instant:true,x:o.x,z:o.z,psi:o.psi,color:o.color||undefined});if(!a)return null;
     a.y=o.y||0;a.vy_=null;a.alpha=1;trSync(a,0,true);return a;},
   sig:sigAxisState,
@@ -20043,6 +20060,7 @@ function carSurfaceAt(x,z,fromY){let best={h:-1e9,car:null};
     SRAY.set(new THREE.Vector3(x,fromY,z),DOWN);SRAY.far=fromY-(a.y||0)+0.2;const hit=SRAY.intersectObject(a.full,true).find(h=>h.object.visible!==false&&h.object.isMesh);
     if(hit&&hit.point.y>best.h)best={h:hit.point.y,car:a};}
   return best;}
+window.__groundAt=groundAt;
 function surfaceAt2(x,z,fromY){const gnd=groundAt(x,z,fromY),c=carSurfaceAt(x,z,fromY);return c.h>gnd.y&&c.h<=fromY+0.5?{h:c.h,car:c.car,kind:'car'}:{h:gnd.y,car:null,kind:gnd.kind};}
 function carFrame(o){return {cp:Math.cos(o.psi),sp:Math.sin(o.psi)};}
 function toCar(o,x,z){const {cp,sp}=carFrame(o),dx=x-o.x,dz=z-o.z;return {f:dx*cp-dz*sp,l:-dx*sp-dz*cp};}
@@ -23117,6 +23135,7 @@ function lean(node,shell,wheels,flat){if(!shell||!shell.parent)return;let fl=0,f
   const dL=(fl+bl)/2,dR=(fr+br)/2,dF=(fl+fr)/2,dB=(bl+br)/2,hv=-(fl+fr+bl+br)/4,roll=(dR-dL)/(2*lz),pitch=(dB-dF)/(2*lx);
   const u=shell.userData,same=u._lq&&shell.quaternion.equals(u._lq)&&Math.abs(shell.position.y-u._ly)<1e-7;
   if(same){shell.quaternion.copy(u._bq);shell.position.y=u._by;}
+  else{if(u._ry0==null)u._ry0=shell.rotation.y;shell.rotation.y=u._ry0;}
   u._bq=shell.quaternion.clone();u._by=shell.position.y;
   const sc=shell.parent.getWorldScale(_V()).y||1;shell.rotateX(roll);shell.rotateZ(pitch);shell.position.y+=hv/sc;u._lq=shell.quaternion.clone();u._ly=shell.position.y;}
 // a person in a traffic car: blood on the glass and the seat, and if it was the driver the car rolls to a stop
@@ -26651,6 +26670,10 @@ const CHANGELOG=[
     'Performance overhaul: the same world in about 40% fewer draw calls (around 2,200 down to 1,200-1,400 a frame downtown, shadows included), with nothing taken out and nothing drawn worse',
     'Transforms are only worked out for what moved, and hidden things (stand-in cars, spare cars, merged-away parts) are skipped: that work is down 80-90% a frame; far less garbage made each frame, so fewer hitches',
     'Near trees are drawn per kind for all of them at once; small city pieces, traffic lights and far terrain are drawn joined; traffic cars draw their plain parts together, each keeping its exact colour, roughness and shine; the minimap only repaints when it has moved',
+    'Traffic that gets knocked no longer stops with its hazards on: it brakes for a moment and carries on, back the way it was going (a car that really cannot go on still stops)',
+    'Traffic gets out of the way of police with lights and siren: cars ahead slow and pull right over, up onto the pavement if the street is too narrow, and stop until the cruiser is past; cars coming the other way move over too',
+    'Turning traffic no longer cuts across the corner of the pavement: turns are kept off the kerb',
+    'Fixed: police and traffic cars with a shot-out tyre twisted on their wheels the same way',
     'Fixed: a car with a shot-out tyre slowly twisted on its wheels as you drove, until the wheels stuck out from under the body',
     'Shootouts with lots of police run much smoother when you look at them: each officer was drawn as about 110 separate pieces (vest, pouches, badge, belt, holsters, radio, pistol), now about 20, and police cars are drawn in fewer pieces too. Looking at a fight with eight officers went from about 4,400 draws a frame to about 2,400',
     'Police bullets now do a set amount wherever they hit you: 10 for a pistol (15 for a rifle, 20 for a shotgun blast), and a police headshot no longer kills you outright',
@@ -27465,7 +27488,7 @@ window.SIG_STATE=(ni,ax)=>TR.sig(ni,ax);
 // the world script has already started; hook up input once its renderer exists
 const waitR=setInterval(()=>{if(typeof renderer!=='undefined'&&renderer&&renderer.domElement){clearInterval(waitR);bindInput();}},50);
 // test hooks (headless checks)
-window.BAYG={_srch:()=>({PSPOT,wSwGoal,wFsStart,wKerb,wLookPts,wBuiltUp,insideBuilding,roadAt,wDark,wEvDesc,wEvStep,clMask,clMaskToggle,clLook,clOutfitR,clBaseR,clWear,heightAt,WATER_Y,swimDepth,ME,groundAt}),_cl:()=>({CSHOP,CL,clothInteract,clothOpen,clothClick,clothRender,uiClose,interactHere,clWear,clOutfitR,clNetKey,SAVE,ME,camera,netRemBody:typeof netRemBody!=='undefined'?netRemBody:null,groundAt,TSHOP,toolW,BGB:typeof BGB!=='undefined'?BGB:null,SPARE:typeof SPARE!=='undefined'?SPARE:null,crossTarget,wpSpread,traceAll,jitter,wpObj,zonesOf,PEDS,WPN,WP}),_pol:()=>({WANT,WCOPS,wStars,crime,wMe,wCrewOut,units:()=>TR.pd.units(),PLAYER,shoot,WPN,PEDS,FX,GUNS_DROP,surfOf,traceAll,pedStartShoot,pedFlee,WD,matAt,heightAt,WP,MOUSE,giveGun,wpEquip,SAVE,TR,emWorld,applyTOD:n=>applyTOD(n)}),scene:()=>scene,wSceneSlot,wGunpoint,personShot,wpSpread,pdBrain,gautoApply,GAUTO,GAM,gautoFrame,gautoSpec,gautoUser,WALLS_:WALLS,POSTS_:POSTS,gridAt,gpsNear,wPursuit,plWorld,insideBuilding,wAutoDrive,pdPlan,roadAt,TRAIL,hitV:hitVehicle,NET,NW,PARK,alarmStart,pauseOn,pauseOff,liveMode,netKeyF,pedRag,nwVehDentOut,nwPoseOut,nwGlass,nwPartsMask,RAGS,hitVehicleV:(v,dx,dz,m)=>hitVehicle(v,dx,dz,m),nwPack,nwTookPuppet,nwAdopt,nwPatrolsNear,netStart,netKeyF,netJack,netCarNear,netRideOn,netRideOff,acctCreate,acctLogin,DRIVE_:()=>DRIVE,Q_MEL,melAttach,UI,TSHOP,MEL,MELEE,melEquip,melSwing,ROB,robStart,dentVehicle,bodyUpset,hitVehicle,toolW,ATM_ALARMS,ME,PED,TR,CFG,startGame,toChars,toSpawn,toMenu,pick:i=>{pickI=i;},spots:()=>{makeSpots();return SPOTS;},setSpot:i=>{spotI=i;customSpot=null;},spawnAt:(x,z)=>{const s=snapSpawn(x,z);customSpot={name:'test',x:s.x,z:s.z,psi:s.psi};},
+window.BAYG={_srch:()=>({PSPOT,wSwGoal,wFsStart,wKerb,wLookPts,wBuiltUp,insideBuilding,roadAt,wDark,wEvDesc,wEvStep,clMask,clMaskToggle,clLook,clOutfitR,clBaseR,clWear,heightAt,WATER_Y,swimDepth,ME,groundAt,setDensity:v=>setDensity(v)}),_cl:()=>({CSHOP,CL,clothInteract,clothOpen,clothClick,clothRender,uiClose,interactHere,clWear,clOutfitR,clNetKey,SAVE,ME,camera,netRemBody:typeof netRemBody!=='undefined'?netRemBody:null,groundAt,TSHOP,toolW,BGB:typeof BGB!=='undefined'?BGB:null,SPARE:typeof SPARE!=='undefined'?SPARE:null,crossTarget,wpSpread,traceAll,jitter,wpObj,zonesOf,PEDS,WPN,WP}),_pol:()=>({WANT,WCOPS,wStars,crime,wMe,wCrewOut,units:()=>TR.pd.units(),PLAYER,shoot,WPN,PEDS,FX,GUNS_DROP,surfOf,traceAll,pedStartShoot,pedFlee,WD,matAt,heightAt,WP,MOUSE,giveGun,wpEquip,SAVE,TR,emWorld,applyTOD:n=>applyTOD(n)}),scene:()=>scene,wSceneSlot,wGunpoint,personShot,wpSpread,pdBrain,gautoApply,GAUTO,GAM,gautoFrame,gautoSpec,gautoUser,WALLS_:WALLS,POSTS_:POSTS,gridAt,gpsNear,wPursuit,plWorld,insideBuilding,wAutoDrive,pdPlan,roadAt,TRAIL,hitV:hitVehicle,NET,NW,PARK,alarmStart,pauseOn,pauseOff,liveMode,netKeyF,pedRag,nwVehDentOut,nwPoseOut,nwGlass,nwPartsMask,RAGS,hitVehicleV:(v,dx,dz,m)=>hitVehicle(v,dx,dz,m),nwPack,nwTookPuppet,nwAdopt,nwPatrolsNear,netStart,netKeyF,netJack,netCarNear,netRideOn,netRideOff,acctCreate,acctLogin,DRIVE_:()=>DRIVE,Q_MEL,melAttach,UI,TSHOP,MEL,MELEE,melEquip,melSwing,ROB,robStart,dentVehicle,bodyUpset,hitVehicle,toolW,ATM_ALARMS,ME,PED,TR,CFG,startGame,toChars,toSpawn,toMenu,pick:i=>{pickI=i;},spots:()=>{makeSpots();return SPOTS;},setSpot:i=>{spotI=i;customSpot=null;},spawnAt:(x,z)=>{const s=snapSpawn(x,z);customSpot={name:'test',x:s.x,z:s.z,psi:s.psi};},
   groundAt,carY,mode:()=>MODE,spawnVehicle,hitVehicle:(dx,dz,m)=>hitVehicle(VEH,dx,dz,m),dmg:()=>DMG,enterCar,exitCar,phoneToggle,veh:()=>VEH,drive:()=>DRIVE,step:(n,dt)=>{for(let i=0;i<n;i++){clockT+=dt;step(dt);}},keys:KEYS,
 tryClimb,playStep,camera:()=>camera,SAVE,WP,SHOP,MOUSE,giveGun,wpEquip,wpFire,wpReload,traceAll,interact,shopOpen,atmOpen:()=>atmOpen(SHOP.atms[0]),uiClose,playerDie,respawnGo,FX,WPN,gunNoise,pedStartShoot,carBail,PLAYER_HP:()=>PLAYER.hp,shoot,fromTraffic,dbg:{fastRay,carList,carBoxT,carMeshes,traceCars,insideBuilding,wallPush,surfaceAt2,gridAt,WALLS,BLDG,shopL,inShop},pedNew,CARS:()=>CARS,fxCount:()=>({dec:FX.decals.length,cases:FX.caseL.length,bits:FX.bits.L.length,spr:FX.sprites.filter(e=>e.on).length}),render:()=>{try{gfxFrame(0.016,clockT);}catch(e){}renderFrame();},gfxApply,POST,REFL,LT,PHOTO,photoEnter,photoExit,photoStep,COVER,GPS,gpsOpen,gpsClose,gpsSet,gpsRoute,gpsNearest,WREF,LPOOL,LGLOW,shadowBudget,renderer:()=>renderer,police:()=>TR.police,peds:()=>PEDS,pedHit,playerPunch,PLAYER,dev:()=>({NPCS,buildNPC,npcPose,PEOPLE,apply,PZ}),rags:()=>RAGS,knockDown,carHitting,victims:()=>VICTIMS,vehKeys:()=>L.CIVIL.map(c=>c[0]),traffic:()=>TR.cars(),trafficDamageStep,applyPlay,applyGfx,cityAt,WANT,STAM,WCOPS,crime,wReport,wBusted,wClear,pdTake,wStars,wMe,wEyes,radioSay,SIREN,wSeatShot,wPlayerShot,wTase,wLights,TRPAR,parInit,THR,NATIVE,thrInit,wStealCruiser,wCruiserEnterable,TRAIL,pdTrail,PF,gpsRoute,gpsNearest,gpsGraph};
 })();
