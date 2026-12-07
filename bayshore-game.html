@@ -943,6 +943,24 @@ window.BAY_WD_EDIT=function(WD){try{
   const ring=[Wp,I,S];for(let i=0,k=k0;i<n-3;i++,k=(k+1)%n)ring.push(P[k]);b.notchP=ring.map(p=>[p[0],p[1]]);
   window.CLOTH_SHOP={bi,O:{x:O[0],z:O[1]},ux,uz,vx,vz,N,L:{W:lW,c30:lo(p30),c31:lo(p31),c32:lo(p32),S:lS,I:lI},Uw,name:'Pelican Threads'};
 }catch(e){console.warn('cloth shop',e);}};})();
+
+/* Glades Gas & Go: the empty lot on the north side of Gardenia Causeway at New Road (gas.js builds it) */
+(function(){const prev=window.BAY_WD_EDIT;window.BAY_WD_EDIT=function(WD){if(prev)prev(WD);try{
+  const R=WD.roads.find(r=>r.name==='Gardenia Causeway');if(!R)return;const P=R.pts,J=[-446.7,186.9];
+  let i0=-1,bd=1e9;P.forEach((p,i)=>{const d=Math.hypot(p[0]-J[0],p[1]-J[1]);if(d<bd){bd=d;i0=i;}});if(bd>4)return;
+  // along the causeway, away from the junction toward the north-west, to 70 m
+  const dir=P[i0+1]&&P[i0+1][0]<P[i0][0]?1:-1;let acc=0,i=i0,far=null;
+  while(P[i+dir]){const a=P[i],b=P[i+dir],d=Math.hypot(b[0]-a[0],b[1]-a[1]);if(acc+d>=70){const t=(70-acc)/d;far=[a[0]+(b[0]-a[0])*t,a[1]+(b[1]-a[1])*t];break;}acc+=d;i+=dir;}
+  if(!far)return;
+  // u: along the street toward the junction; v: square to it, into the lot (the right-hand side going toward the junction)
+  let ux=J[0]-far[0],uz=J[1]-far[1];const L=Math.hypot(ux,uz);ux/=L;uz/=L;const vx=-uz,vz=ux;
+  const O={x:far[0],z:far[1]},W=(u,v)=>[+(O.x+ux*u+vx*v).toFixed(3),+(O.z+uz*u+vz*v).toFixed(3)];
+  const pu0=0,pu1=56,pv1=57;
+  const pad=[W(pu0,15.6),W(pu1,15.6),W(pu1,pv1),W(pu0,pv1)],padX=[W(pu0-1,15.4),W(pu1+1,15.4),W(pu1+1,pv1+1),W(pu0-1,pv1+1)],
+    ex=[W(pu0-0.5,17.4),W(pu1+0.5,17.4),W(pu1+0.5,pv1+0.5),W(pu0-0.5,pv1+0.5)];
+  const bb=[1e9,1e9,-1e9,-1e9];padX.forEach(p=>{bb[0]=Math.min(bb[0],p[0]);bb[1]=Math.min(bb[1],p[1]);bb[2]=Math.max(bb[2],p[0]);bb[3]=Math.max(bb[3],p[1]);});
+  window.GAS_STATION={O,ux,uz,vx,vz,PY:0.27,pu0,pu1,pv1,pad,padX,ex,bbX:bb,drives:[[9,17],[44.5,52.5]],name:'Glades Gas & Go'};
+}catch(e){console.warn('gas station',e);}};})();
 </script>
 <script>
 
@@ -15712,6 +15730,7 @@ function terrGeo(C, l) { const st = TERR_LOD[l], n = Math.round(TERR.CHS / st), 
   const g = new TH.BufferGeometry(); g.setAttribute('position', new TH.BufferAttribute(pos, 3)); g.setAttribute('normal', new TH.BufferAttribute(nor, 3)); g.setIndex(I.idx); g.computeBoundingSphere(); return g; }
 function buildTerrain() {
   if (!TERR.data) { terrSculpt(); terrTex(); }
+  try { if (window.gasFlatten) window.gasFlatten(); } catch (e) { console.warn('gas flatten', e); }
   const mat = TERR.mat = terrMaterial(), CHS = TERR.CHS, nx = Math.ceil(WD.size[0] / CHS), nz = Math.ceil(WD.size[1] / CHS), g0 = new TH.Group();
   for (let cz = 0; cz < nz; cz++) for (let cx = 0; cx < nx; cx++) {
     const x0 = OX + cx * CHS, z0 = OZ + cz * CHS; let mx = -1e9;
@@ -16433,7 +16452,11 @@ function signQuad(b, x, y, z, nx, nz, w, h, uv) {
 
 /* places the game builds itself (the police station's bays and frontage, the gun shop, the hardware store): the city
    keeps its street furniture, trees and plants out of them */
+/* the gas station's lot (gas.js): no trees, plants or grass on it; the city's own furniture keeps off it too (but for the
+   poles and lamps along the kerb in front, which stand on its front strip) */
+function gasOut(x, z) { const G = window.GAS_STATION; if (!G || !G.padX) return false; const b = G.bbX; if (x < b[0] || x > b[2] || z < b[1] || z > b[3]) return false; return inRingC(x, z, G.padX); }
 function cityExcl(x, z) {
+  { const G = window.GAS_STATION; if (G && G.ex) { const b = G.bbX; if (x >= b[0] && x <= b[2] && z >= b[1] && z <= b[3] && inRingC(x, z, G.ex)) return true; } }
   const S = window.BPD_STATION; if (S && S.poly) { const P = (WD.lots || []).find(l => l.bpd); if (P && (inRingC(x, z, P.o) || polyEdgeD(x, z, P.o) < 3)) return true; }
   { const C = window.CLOTH_SHOP; if (C && C.N && (inRingC(x, z, C.N) || polyEdgeD(x, z, C.N) < 2.2)) return true; }   // the clothing store's corner, kept clear
   for (const T of [window.GUN_SHOP, window.TOOL_SHOP]) { if (!T || !T.A) continue; const dx = x - T.A.x, dz = z - T.A.z, u = dx * T.ux + dz * T.uz, v = dx * T.vx + dz * T.vz;
@@ -18666,6 +18689,7 @@ function buildTrees() {
     const m = headroom(x, y, z, h, cr); if (m >= h) return s; const k = m / h; return k * s >= (palm ? 0.4 : 0.45) && m > 2.5 ? s * k : 0; };
   let nCut = 0, nLow = 0;
   const addTree = (sp, vi, x, y, z, yaw, s, forest, tint) => {
+    if (gasOut(x, z)) return false;
     { const f = fits(sp, x, y, z, s, false); if (!f) { nCut++; return false; } if (f < s) { nLow++; s = f; } }
     VEG.placed.push([sp, x, y, z, s]);
     const v = lib[sp][vi % lib[sp].length], band = isForestBand(forest), shrub = SPECIES[sp] && SPECIES[sp].shrub, bn = shrub ? 'shrub' : band;
@@ -18675,6 +18699,7 @@ function buildTrees() {
     return true;
   };
   const addPalm = (sp, vi, x, y, z, yaw, s) => {
+    if (gasOut(x, z)) return false;
     { const f = fits(sp, x, y, z, s, true); if (!f) { nCut++; return false; } if (f < s) { nLow++; s = f; } }
     VEG.placed.push([sp, x, y, z, s]);
     const v = lib[sp][vi % lib[sp].length];
@@ -18683,7 +18708,7 @@ function buildTrees() {
     get(sp + 'lo', () => new VInst(lib[sp][0].lo, M.frond_palmLo, M.frondD_palmLo, { band: L.palmLo, cell: 450, castFar: 260 })).add(x, y, z, yaw, s);
     return true;
   };
-  const addGround = (sp, vi, x, y, z, yaw, s) => { VEG.placed.push([sp, x, y, z, s]); const g = lib[sp][vi % lib[sp].length], fr = sp === 'palmetto';
+  const addGround = (sp, vi, x, y, z, yaw, s) => { if (gasOut(x, z)) return; VEG.placed.push([sp, x, y, z, s]); const g = lib[sp][vi % lib[sp].length], fr = sp === 'palmetto';
     get(sp + vi + 'g', () => new VInst(g, fr ? M.frond_ground : M.leaf_ground, fr ? M.frondD_ground : M.leafD_ground, { band: L.ground, castFar: 35 })).add(x, y, z, yaw, s); };
   VEG.addTree = addTree; VEG.addPalm = addPalm; VEG.addGround = addGround;
   // ---- clear carriageways and buildings of trees
@@ -18773,6 +18798,7 @@ function grassMask() {
   for (let j = 0; j < H; j++) { const z = OZ + (j + 0.5) * R; let dCache = null, dCi = -1;
     for (let i = 0; i < W; i++) { const k = j * W + i, x = OX + (i + 0.5) * R, h = HGT[k];
       if (h < WATER_Y + 0.12) continue;
+      if (gasOut(x, z)) continue;
       const mt = matAt(x, z), md = MD[mt] != null ? MD[mt] : 0; if (md <= 0) continue;
       const i4 = clamp(Math.floor((x - OX) / S4x), 0, W4 - 1), j4 = clamp(Math.floor((z - OZ) / S4z), 0, H4 - 1), o4 = (j4 * W4 + i4) * 4, prot = D4[o4] / 255 * 40, moist = D4[o4 + 1] / 255, wild = D4[o4 + 2] / 255, wdist = D4[o4 + 3] / 255 * 60;
       if (prot < 0.9) continue;
@@ -19868,7 +19894,7 @@ async function afterWorld(){
   TR.setup({scene,camera,collide:carCollide,groundY:carY,city:cityAt,driver:dressDrivers,body:bodyTerrain});
   const st=TR.buildMap(WD,{noCiv:window.BPD_STATION?[window.BPD_STATION.road]:[]});console.log('traffic network',st);
   buildGround();
-  try{shopBuild();}catch(e){console.warn('gun shop',e);}try{toolBuild();}catch(e){console.warn('tool shop',e);}try{clothBuild();}catch(e){console.warn('cloth shop',e);}try{fxInit();}catch(e){console.warn('gun fx',e);}
+  try{shopBuild();}catch(e){console.warn('gun shop',e);}try{toolBuild();}catch(e){console.warn('tool shop',e);}try{clothBuild();}catch(e){console.warn('cloth shop',e);}try{gasBuild();}catch(e){console.warn('gas station',e);}try{fxInit();}catch(e){console.warn('gun fx',e);}
   base+=LW.net/100;
   const keys=TR.models;
   const nNow=TESTMODE&&!window.BGB_TEST?keys.length:Math.min(keys.length,4),order=keys.map((k,i)=>[k,(i*7)%keys.length]).sort((a,b)=>a[1]-b[1]).map(a=>a[0]);
@@ -22236,7 +22262,7 @@ function shopBuild(){const S=window.GUN_SHOP;if(!S||SHOP.ok)return;SHOP.ok=true;
 // inside the sales floor (local test), with a margin
 function inShop(x,z,m){if(!SHOP.ok)return false;const q=shopL(x,z);m=m||0;return q.u>SHOP.uA+m&&q.u<SHOP.uB-m&&q.v>m&&q.v<SHOP.Dr-m;}
 // the camera mustn't leave the room through a wall or the ceiling while you're inside, nor enter the floors above from outside
-function shopCam(px,pz,cx,cy,cz){{const t=toolCam(px,pz,cx,cy,cz);if(t)return t;}{const t=clothCam(px,pz,cx,cy,cz);if(t)return t;}if(!SHOP.ok)return null;const pin=inShop(px,pz,-0.05),cin=inShop(cx,cz,0.05);
+function shopCam(px,pz,cx,cy,cz){{const t=toolCam(px,pz,cx,cy,cz);if(t)return t;}{const t=clothCam(px,pz,cx,cy,cz);if(t)return t;}{const t=gasCam(px,pz,cx,cy,cz);if(t)return t;}if(!SHOP.ok)return null;const pin=inShop(px,pz,-0.05),cin=inShop(cx,cz,0.05);
   if(pin){const a=shopL(px,pz),b=shopL(cx,cz);let t=1;const m=0.25;
     const lim=(p,q,lo,hi)=>{if(q<lo+m&&q<p)t=Math.min(t,(p-(lo+m))/Math.max(1e-6,p-q));if(q>hi-m&&q>p)t=Math.min(t,((hi-m)-p)/Math.max(1e-6,q-p));};
     lim(a.u,b.u,SHOP.uA,SHOP.uB);lim(a.v,b.v,0,SHOP.Dr);return {t:clamp(t,0,1),yMax:SHOP.y+SHOP.CH-0.25};}
@@ -22307,7 +22333,7 @@ function cowerPose(k){const p=PZ();const e=ezs(k);p.hp=[1.5*e,1.5*e];p.kn=[-2.2*
 /* ---- the shop menu ---- */
 const UI={open:null,pend:null,msg:''};
 function shopOpen(){if(!SHOP.clerk||SHOP.clerk.dead){toast('The shop is closed');return;}UI.open='shop';UI.pend=null;UI.msg='';if(document.pointerLockElement)document.exitPointerLock();g$('gshop').hidden=false;shopRender();ME.lockWas=false;}
-function uiClose(){if(UI.open==='trunk'||UI.open==='loadout')g6UiClose();if(UI.open==='shop')g$('gshop').hidden=true;if(UI.open==='atm')g$('gatm').hidden=true;if(UI.open==='tools'&&g$('gtools'))g$('gtools').hidden=true;if(UI.open==='cloth')clothClose();UI.open=null;g$('gclick').hidden=!!document.pointerLockElement||MODE!=='play';}
+function uiClose(){if(UI.open==='trunk'||UI.open==='loadout')g6UiClose();if(UI.open==='shop')g$('gshop').hidden=true;if(UI.open==='atm')g$('gatm').hidden=true;if(UI.open==='tools'&&g$('gtools'))g$('gtools').hidden=true;if(UI.open==='cloth')clothClose();if(UI.open==='gas')gasClose();UI.open=null;g$('gclick').hidden=!!document.pointerLockElement||MODE!=='play';}
 function ownedName(slot){const id=SAVE[slot];return id?WPN[id].name:null;}
 function shopRender(){const el=g$('gshop');let h='<div class="gpanel" role="dialog" aria-label="Bayshore Guns"><div class="eyebrow">Dolphin Road · Firearms & ammunition</div><h3>Bayshore Guns</h3>'+
   '<div class="wal">Cash<b>'+fmt$(SAVE.cash)+'</b>Bank<b>'+fmt$(SAVE.bank)+'</b></div>';
@@ -22389,10 +22415,10 @@ function sndBeep(n){if(!sndOK())return;const t=DAC.currentTime;for(let i=0;i<n;i
 function sndCash(dep){if(!sndOK())return;const t=DAC.currentTime;sndBeep(1);for(let i=0;i<26;i++)burst(t+0.25+i*0.035,0.025,2600+Math.random()*800,2,0.07,'bandpass');burst(t+0.2,1.1,500,0.7,0.05,'lowpass');if(!dep)thump(t+1.3,180,120,0.08,0.15);}
 
 /* ---- what E does where you stand, for the hint and the key ---- */
-function interactHere(){{const T=toolInteract();if(T)return T;}{const T=clothInteract();if(T)return T;}if(!ME.it||ME.car||ME.rag||ME.dead||!SHOP.ok)return null;const P=ME.it.pl;
+function interactHere(){{const T=toolInteract();if(T)return T;}{const T=clothInteract();if(T)return T;}{const T=gasInteract();if(T)return T;}if(!ME.it||ME.car||ME.rag||ME.dead||!SHOP.ok)return null;const P=ME.it.pl;
   if(SHOP.clerk&&!SHOP.clerk.dead&&inShop(P.x,P.z)){const q=shopL(P.x,P.z);if(q.v>SHOP.cz0-1.7&&q.v<SHOP.cz0+0.1&&Math.abs(q.u-SHOP.u0)<SHOP.uB-SHOP.u0-1.0)return {kind:'shop',text:'E talk to the clerk'};}
   const a=atmNear();if(a)return {kind:'atm',a,text:'E use the ATM'};return null;}
-function interact(){const I=interactHere();if(!I)return false;if(I.kind==='tools'){toolsOpen();return true;}if(I.kind==='cloth'){clothOpen();return true;}if(I.kind==='rob'){robStart(I.a);return true;}if(I.kind==='atmbroken'){toast('Out of service');return true;}if(I.kind==='shop')shopOpen();else atmOpen(I.a);return true;}
+function interact(){const I=interactHere();if(!I)return false;if(I.kind==='tools'){toolsOpen();return true;}if(I.kind==='cloth'){clothOpen();return true;}if(I.kind==='gasshop'){gasOpen();return true;}if(I.kind==='gaspump'){gasFillStart(I);return true;}if(I.kind==='gasstop'){gasFillStop('stop');return true;}if(I.kind==='gasfull'){toast('The tank is full');return true;}if(I.kind==='rob'){robStart(I.a);return true;}if(I.kind==='atmbroken'){toast('Out of service');return true;}if(I.kind==='shop')shopOpen();else atmOpen(I.a);return true;}
 function shopStep(dt){if(!SHOP.ok)return;doorStep(dt);clerkStep(dt);}
 
 /* ---- blips: the gun shop (always shown, at the edge when it's off the map) and the ATMs ---- */
@@ -22403,7 +22429,7 @@ function shopBlips(x,toScreen,W,H){if(!SHOP.ok)return;const R=W/2-14;
   x.save();x.translate(q[0],q[1]);x.fillStyle='#c8232a';x.strokeStyle='#fff';x.lineWidth=2;x.beginPath();x.arc(0,0,10,0,TAU);x.fill();x.stroke();gunIcon(x,1);x.restore();}
 // a small pistol silhouette, centred
 function gunIcon(x,s){x.save();x.scale(s,s);x.fillStyle='#fff';x.beginPath();x.moveTo(-6,-3.5);x.lineTo(6.5,-3.5);x.lineTo(6.5,-0.5);x.lineTo(-0.5,-0.5);x.lineTo(-1,1);x.lineTo(-2.5,1);x.lineTo(-2.2,5);x.lineTo(-5.6,5);x.lineTo(-4.4,-0.5);x.lineTo(-6,-0.5);x.closePath();x.fill();x.restore();}
-function spawnMapBlips(x,P){try{toolMapBlip(x,P);}catch(e){}try{clothMapBlip(x,P);}catch(e){}if(!SHOP.ok)return;for(const a of SHOP.atms){const q=P(a.x,a.z);x.beginPath();x.arc(q[0],q[1],6,0,TAU);x.fillStyle='#1f8a4c';x.fill();x.lineWidth=1.5;x.strokeStyle='#fff';x.stroke();}
+function spawnMapBlips(x,P){try{toolMapBlip(x,P);}catch(e){}try{clothMapBlip(x,P);}catch(e){}try{gasMapBlip(x,P);}catch(e){}if(!SHOP.ok)return;for(const a of SHOP.atms){const q=P(a.x,a.z);x.beginPath();x.arc(q[0],q[1],6,0,TAU);x.fillStyle='#1f8a4c';x.fill();x.lineWidth=1.5;x.strokeStyle='#fff';x.stroke();}
   const c=shopW(SHOP.u0,0,4),q=P(c.x,c.z);x.save();x.translate(q[0],q[1]);x.beginPath();x.arc(0,0,8,0,TAU);x.fillStyle='#c8232a';x.fill();x.lineWidth=1.5;x.strokeStyle='#fff';x.stroke();gunIcon(x,0.8);x.restore();
   x.font='600 12px "Barlow Condensed",sans-serif';x.fillStyle='#ece8df';x.strokeStyle='rgba(0,0,0,.7)';x.lineWidth=3;x.strokeText('Bayshore Guns',q[0]+11,q[1]+4);x.fillText('Bayshore Guns',q[0]+11,q[1]+4);}
 
@@ -22651,6 +22677,8 @@ function g6Icons(){if(G6.icoDone||!renderer||!ME.it)return;G6.icoDone=true;
     for(const id of Object.keys(MELEE)){try{const g=melModel(id);const w=new THREE.Group();w.add(g);g.rotation.set(0,0,-Math.PI/2);shoot('mel:'+id,w,null);}catch(e){}}}
   finally{R.toneMapping=tm;R.setRenderTarget(null);R.setClearColor(cc,ca);rt.dispose();}}
 const G6SVG={
+  bar:'<svg viewBox="0 0 120 80"><g transform="rotate(-14 60 40)"><rect x="10" y="26" width="100" height="28" rx="4" fill="#14181c" stroke="#e0532d" stroke-width="2"/><path d="M10 30l-6-4v28l6-4M110 30l6-4v28l-6-4" fill="#2a2e33"/><rect x="18" y="32" width="54" height="16" rx="2" fill="#e0532d"/><text x="45" y="44.5" font-family="Barlow Condensed,Arial" font-weight="800" font-size="12" fill="#fff" text-anchor="middle">SWOLE</text><text x="92" y="45" font-family="Barlow Condensed,Arial" font-weight="800" font-size="11" fill="#e0532d" text-anchor="middle">20g</text></g></svg>',
+  drink:'<svg viewBox="0 0 120 100"><path d="M52 8h16v10l6 8v8c4 2 6 6 6 10v44c0 5-4 8-8 8H48c-4 0-8-3-8-8V44c0-4 2-8 6-10v-8l6-8z" fill="#3aa0e8" stroke="#0b3d62" stroke-width="2"/><rect x="51" y="4" width="18" height="8" rx="2" fill="#ff7a2f"/><rect x="40" y="52" width="40" height="26" fill="#ff7a2f"/><text x="60" y="69" font-family="Barlow Condensed,Arial" font-weight="800" font-size="12" fill="#fff" text-anchor="middle">GATOR</text></svg>',
   fist:'<svg viewBox="0 0 120 90"><defs><linearGradient id="g6fs" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f1c39a"/><stop offset="1" stop-color="#c98d62"/></linearGradient></defs><path d="M22 34c0-8 6-13 13-13h42c8 0 13 5 13 12v4c7 0 12 5 12 12v10c0 13-10 22-24 22H45c-13 0-23-9-23-22z" fill="url(#g6fs)" stroke="#5b3720" stroke-width="3"/><path d="M38 21v18M53 21v18M67 21v18M90 37c-8 0-14 5-14 12" fill="none" stroke="#5b3720" stroke-width="3" stroke-linecap="round"/><path d="M22 50c6 3 14 3 20 0" fill="none" stroke="#5b3720" stroke-width="3" stroke-linecap="round"/></svg>',
   hanger:'<svg viewBox="0 0 120 80"><path d="M60 10a8 8 0 1 1 8 8c-4 0-8 3-8 7v6L12 60c-4 3-2 8 3 8h90c5 0 7-5 3-8L60 31" fill="none" stroke="#2a2c33" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/><path d="M60 10a8 8 0 1 1 8 8c-4 0-8 3-8 7v6L12 60c-4 3-2 8 3 8h90c5 0 7-5 3-8L60 31" fill="none" stroke="#c9b8ff" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round" opacity=".5"/></svg>',
   ski:c=>'<svg viewBox="0 0 100 100"><path d="M50 8c-20 0-32 16-32 36v26c0 14 14 24 32 24s32-10 32-24V44c0-20-12-36-32-36z" fill="'+c+'" stroke="#000" stroke-opacity=".35" stroke-width="2"/><rect x="28" y="42" width="44" height="12" rx="6" fill="#1b1410"/><ellipse cx="50" cy="72" rx="8" ry="5" fill="#1b1410"/><path d="M22 30c14-6 42-6 56 0" stroke="#fff" stroke-opacity=".12" stroke-width="3" fill="none"/></svg>',
@@ -22692,13 +22720,14 @@ function g6OwnedCat(cat){const out=[];const own=SAVE.owned||{};for(const k in ow
 function g6ItemOpts(k){const nm=ME.it&&ME.it.name,O=(SAVE.outfit||{})[nm]||{};
   if(k==='mask'){const L=[null].concat(g6OwnedCat('mask'));const cur=O.mask&&O.mask[0]!=='nomask'&&!(SAVE.maskOff&&SAVE.maskOff[nm])?O.mask:null;let i=cur?L.findIndex(o=>o&&o[0]===cur[0]&&o[1]===cur[1]):0;if(i<0)i=0;return {L,i};}
   if(k==='hat'){const L=[null].concat(g6OwnedCat('hat'));const cur=O.hat&&O.hat[0]!=='nohat'?O.hat:null;let i=cur?L.findIndex(o=>o&&o[0]===cur[0]&&o[1]===cur[1]):0;if(i<0){L.push(cur);i=L.length-1;}return {L,i};}
+  if(k==='heal'){const S=SAVE.snack||{},L=['bar','drink'].filter(id=>S[id]>0);return {L,i:0};}
   return null;}
 function wheelOpen(){if(ME.car||ME.dead||ME.rag||UI.open||PHONE.open||ME.swim)return;g6css();g6Own();
   const cur=MEL.on?'melee':WP.seq?(WP.seq.type==='draw'?WP.seq.slot:null):WP.eq;
   const sel=cur==='hand'?0:cur==='long'?6:2;
   const W=WP.wheel={tab:'w',sel,x:0,y:0,cyc:{},init:{}};
   W.cyc.hands=MEL.on?1:0;
-  for(const k of ['mask','hat']){const o=g6ItemOpts(k);W.cyc[k]=o?o.i:0;W.init[k]=W.cyc[k];}
+  for(const k of ['mask','hat','heal']){const o=g6ItemOpts(k);W.cyc[k]=o?o.i:0;W.init[k]=W.cyc[k];}
   let el=g$('g6inv');if(!el){el=document.createElement('div');el.id='g6inv';(g$('ghud')||document.body).appendChild(el);}
   el.hidden=false;wheelRender();sndWheel();}
 function wheelMove(dx,dy){const W=WP.wheel;if(!W)return;W.x=clamp(W.x+dx,-90,90);W.y=clamp(W.y+dy,-90,90);const l=Math.hypot(W.x,W.y);if(l>90){W.x*=90/l;W.y*=90/l;}
@@ -22710,13 +22739,15 @@ function g6WheelKey(e){const W=WP.wheel;if(!W)return false;
   return e.code==='KeyQ'||e.code==='KeyE'||e.code==='KeyR';}
 function g6Cycle(d){const W=WP.wheel;if(!W)return;const S=(W.tab==='w'?G6W:G6I)[W.sel];
   if(S.k==='hands'){if(!SAVE.melee)return;W.cyc.hands=(W.cyc.hands+1)%2;}
-  else if(S.k==='mask'||S.k==='hat'){const o=g6ItemOpts(S.k);if(!o||o.L.length<2)return;W.cyc[S.k]=(W.cyc[S.k]+d+o.L.length)%o.L.length;}
+  else if(S.k==='mask'||S.k==='hat'||S.k==='heal'){const o=g6ItemOpts(S.k);if(!o||o.L.length<2)return;W.cyc[S.k]=(W.cyc[S.k]+d+o.L.length)%o.L.length;}
   else return;wheelRender();sndWheel(true);}
 function wheelClose(){const W=WP.wheel;if(!W)return;WP.wheel=null;const el=g$('g6inv');if(el)el.hidden=true;
   if(W.tab==='w'||true){const S=G6W[W.tab==='w'?W.sel:-1];
     if(W.tab==='w'&&S){if(S.k==='hand'&&SAVE.hand)wpEquip('hand');else if(S.k==='long'&&SAVE.long)wpEquip('long');
       else if(S.k==='hand2'&&SAVE.hand2){g6Swap('hand');wpEquip('hand');}else if(S.k==='long2'&&SAVE.long2){g6Swap('long');wpEquip('long');}
       else if(S.k==='hands'){wpEquip(W.cyc.hands&&SAVE.melee?'melee':null);}}}
+  // a snack picked in Health: eaten (or drunk) as the wheel closes
+  if(W.tab==='i'&&G6I[W.sel]&&G6I[W.sel].k==='heal'){const o=g6ItemOpts('heal'),id=o&&o.L[W.cyc.heal];if(id)try{gasUse(id);}catch(e){console.warn('snack',e);}}
   // what you picked to wear
   let ch=false;const nm=ME.it&&ME.it.name;if(!nm)return;SAVE.outfit=SAVE.outfit||{};const O=SAVE.outfit[nm]=SAVE.outfit[nm]||{};
   for(const k of ['mask','hat']){if(W.cyc[k]===W.init[k])continue;const o=g6ItemOpts(k);if(!o)continue;const pick=o.L[W.cyc[k]];ch=true;
@@ -22742,6 +22773,10 @@ function wheelRender(){const W=WP.wheel,el=g$('g6inv');if(!W||!el)return;const s
           const f=G6SVG[typ];body='<div class="im">'+(f?f(g6hex(c)):'')+'</div>';name=it?it.name:'';}
         else{cls+=o&&o.L.length>1?'':' empty';name='Empty';}
         if(o&&o.L.length>1)cyc={i,n:o.L.length,k:W.cyc[S.k]+1};}
+      else if(S.k==='heal'){const o=g6ItemOpts('heal'),id=o.L[W.cyc.heal];
+        if(id){const it=GAS_ITEMS.find(q=>q.id===id);body='<div class="im" style="top:10%;bottom:16%">'+G6SVG[id]+'</div><div class="am">'+((SAVE.snack||{})[id]||0)+'</div>';name=it.name;sub=id==='bar'?'+40 health':'Stamina';}
+        else{cls+=' empty';name='Empty';}
+        if(o.L.length>1)cyc={i,n:o.L.length,k:W.cyc.heal+1};}
       else if(S.k==='outfit'){body='<div class="im" style="top:12%;bottom:12%">'+G6SVG.hanger+'</div><div class="ck">&#x2713;</div>';name='Your outfit';}
       else{cls+=' na';name='Empty';}}
     if(sel){cls+=' sel';mid=[name,sub];}
@@ -22778,9 +22813,9 @@ function g6Prompts(){const L=[];if(MODE!=='play'||!ME.it||ME.dead||UI.open||WP.w
         if(!q){const f=o.hl*0.08,l=sd*(o.hw+0.02);q=[o.x+f*cc+l*ss,o.y+1.05,o.z-f*ss+l*cc];}
         L.push({p:q,rows,stack:true,id:'door'});}}}catch(e){}
   // the shops, the ATMs, the counters
-  try{const I=interactHere();if(I){const lab={shop:'Talk',atm:'Use ATM',atmbroken:'Use ATM',cloth:'Browse',tools:'Browse',rob:'Rob'}[I.kind]||(I.text||'').replace(/^\S+\s+/,'');
+  try{const I=interactHere();if(I){const lab={shop:'Talk',atm:'Use ATM',atmbroken:'Use ATM',cloth:'Browse',tools:'Browse',rob:'Rob',gasshop:'Shop',gasstop:'Stop'}[I.kind]||(I.text||'').replace(/^\S+\s+/,'');
       let p;if(I.a&&I.a.x!=null)p=[I.a.x,(I.a.y!=null?I.a.y:P.y)+1.25,I.a.z];else{const c=Math.cos(P.psi),s=Math.sin(P.psi);p=[P.x+c*0.9,P.y+1.35,P.z-s*0.9];}
-      L.push({p,rows:[{k:'KeyE',t:lab,off:I.kind==='atmbroken'}],id:'i:'+I.kind,pin:!(I.a&&I.a.x!=null)});}}catch(e){}
+      L.push({p,rows:[{k:'KeyE',t:lab,off:I.kind==='atmbroken'||!!I.off}],id:'i:'+I.kind,pin:!(I.a&&I.a.x!=null)});}}catch(e){}
   return L;}
 function g6PromptDraw(){let root=g$('g6pr');if(!root){g6css();root=document.createElement('div');root.id='g6pr';(g$('ghud')||document.body).appendChild(root);}
   G6.frame++;if(G6.frame%2===0||!G6.last)G6.last=g6Prompts();const L=G6.last;let n=0;
@@ -22996,6 +23031,7 @@ function staticAt(x,y,z){// what's solid at this point, or null
   const g=groundAt(x,z,y+0.4);if(g.kind==='water'&&y<WATER_Y)return {kind:'water'};if(y<g.y)return {kind:'ground',g:g.kind};
   for(const p of gridAt(POSTS,x,z)){const dx=x-p.x,dz=z-p.z;if(dx*dx+dz*dz>p.r*p.r)continue;const base=p.y!=null?p.y:g.y,top=base+(p.h!=null?p.h:p.y==null?5.5:p.r<0.1?2.6:7.5);if(y>base-0.2&&y<top)return {kind:p.tree||p.y==null?'tree':'post',p};}
   if(CSHOP.ok&&y>CSHOP.y+CSHOP.CH&&inCloth(x,z,-0.1))return {kind:'building',ceil:true};
+  if(GAS.ok&&y>GAS.y0+GS.FY+GS.CH&&inGasStore(x,z,-0.1))return {kind:'building',ceil:true};
   if(SHOP.ok&&inShop(x,z,-0.1)){if(y>SHOP.y+SHOP.CH)return {kind:'building',ceil:true};const q=shopL(x,z),ly=y-SHOP.y;for(const B of SHOP.boxes)if(q.u>B.u0&&q.u<B.u1&&q.v>B.v0&&q.v<B.v1&&ly>B.y0&&ly<B.y1)return {kind:B.kind==='metal'?'metalbox':'wood',B};}
   return null;}
 function traceStatic(O,D,far){let t=0.05,prevT=0,hit=null;
@@ -24471,6 +24507,443 @@ function clMaskOwned(){const it=ME.it;if(!it)return false;const O=clSaved(it.nam
 function clMaskToggle(){const it=ME.it;if(!it||ME.car||ME.rag||ME.dead||UI.open)return;if(!clMaskOwned()){toast('No mask: buy one at Pelican Threads');return;}
   SAVE.maskOff=SAVE.maskOff||{};SAVE.maskOff[it.name]=!SAVE.maskOff[it.name];saveGame();
   if(clWear(clOutfitR({R:clBaseR(),name:it.name})))toast(SAVE.maskOff[it.name]?'Mask off':'Mask on');}
+
+/* ---------------------------------------------------------------------------
+   Glades Gas & Go: a small gas station on the empty lot at Gardenia Causeway and New Road. The lot is levelled and
+   paved (two driveways off the causeway), with a canopy over two islands of two pumps each (four pumps, each serving
+   a lane on both sides), a price sign at the corner, and a food mart with a real interior: coolers along the back wall,
+   three aisles of snacks, a protein bar end cap, a coffee and fountain counter, an ice cream chest, and the counter with
+   the clerk behind it.
+   Fuel: get out, walk up to a pump with your car beside it and the prompt offers to fill the tank for what it costs.
+   The nozzle goes into the car, the tank fills, the money is taken when you're done (cash first, then the card).
+   Snacks: at the counter, protein bars and sports drinks, carried (five of each) and used from the Items wheel.
+   Performance: what never moves is merged into a few meshes; the nozzles and the hoses are instanced (one draw each).
+--------------------------------------------------------------------------- */
+const GAS={ok:false,merged:false,clerk:null,pumps:[],fill:null,ret:null,door:null,price:3.49,y0:0};
+const GS={SU0:20,SU1:36,SV0:43.5,SV1:53.5,FY:0.15,CH:3.3,T:0.2};
+const GAS_ITEMS=[{id:'bar',name:'Swole Bar',sub:'Protein bar · +40 health',price:4,max:5,col:'#e0532d'},
+  {id:'drink',name:'Gator-Aid',sub:'Sports drink · full stamina, +15 health',price:3,max:5,col:'#3aa0e8'}];
+function gsW(u,y,v){const S=window.GAS_STATION;return new THREE.Vector3(S.O.x+S.ux*u+S.vx*v,S.PY+y,S.O.z+S.uz*u+S.vz*v);}
+function gsL(x,z){const S=window.GAS_STATION,dx=x-S.O.x,dz=z-S.O.z;return {u:dx*S.ux+dz*S.uz,v:dx*S.vx+dz*S.vz};}
+function inGasStore(x,z,m){if(!GAS.ok)return false;const q=gsL(x,z);m=m||0;return q.u>GS.SU0+GS.T+m&&q.u<GS.SU1-GS.T-m&&q.v>GS.SV0+GS.T+m&&q.v<GS.SV1-GS.T-m;}
+function gasTank(v){const hl=v.halfLen||2.3;return hl<2.15?12:hl>2.75?24:16;}
+/* the ground under the lot, levelled to the pad (and eased back into the land round it) before the terrain is built */
+window.gasFlatten=function(){const S=window.GAS_STATION;if(!S||typeof HGT==='undefined'||!HGT)return;const base=S.PY-0.07,R=7,bb=S.bbX;let n=0;
+  for(let j=0;j<HH;j++){const z=OZ+(j+0.5)*HRES;if(z<bb[1]-R||z>bb[3]+R)continue;
+    for(let i=0;i<HW;i++){const x=OX+(i+0.5)*HRES;if(x<bb[0]-R||x>bb[2]+R)continue;const q=gsL(x,z);if(q.v<15.2)continue;
+      const du=Math.max(S.pu0-q.u,q.u-S.pu1,0),dv=Math.max(q.v-S.pv1,0),d=Math.hypot(du,dv)-0.8,k=j*HW+i;
+      if(d<=0){HGT[k]=base;n++;continue;}if(d>=R)continue;const t=d/R,s=t*t*(3-2*t);HGT[k]=base+(HGT[k]-base)*s;n++;}}
+  console.log('gas station: ground levelled,',n,'cells');};
+function gasCam(px,pz,cx,cy,cz){if(!GAS.ok)return null;const pin=inGasStore(px,pz,-0.05),cin=inGasStore(cx,cz,0.05),top=GAS.y0+GS.FY+GS.CH;
+  if(pin){const a=gsL(px,pz),b=gsL(cx,cz);let t=1;const m=0.25;
+    const lim=(p,q,lo,hi)=>{if(q<lo+m&&q<p)t=Math.min(t,(p-(lo+m))/Math.max(1e-6,p-q));if(q>hi-m&&q>p)t=Math.min(t,((hi-m)-p)/Math.max(1e-6,q-p));};
+    lim(a.u,b.u,GS.SU0+GS.T,GS.SU1-GS.T);lim(a.v,b.v,GS.SV0+GS.T,GS.SV1-GS.T);return {t:clamp(t,0,1),yMax:top-0.25};}
+  if(cin&&cy>top-0.2)return {block:true};
+  return null;}
+/* ---- the brand: a sunset over the sawgrass, teal and orange ---- */
+const GAS_FONT='"Barlow Condensed","Arial Narrow",Arial,sans-serif';
+function gasLogo(W,H,o){o=o||{};return canvasTex(W,H,(x)=>{x.fillStyle=o.bg||'#0d5f66';x.fillRect(0,0,W,H);
+  const r=H*0.34,cx=o.center?W/2-H*0.95:H*0.62,cy=H*0.5;
+  x.save();x.beginPath();x.arc(cx,cy,r,0,Math.PI*2);x.clip();const g=x.createLinearGradient(0,cy-r,0,cy+r);g.addColorStop(0,'#ffd34d');g.addColorStop(0.6,'#ff7a2f');g.addColorStop(1,'#e2452a');x.fillStyle=g;x.fillRect(cx-r,cy-r,r*2,r*2);
+  x.fillStyle=o.bg||'#0d5f66';for(let i=0;i<4;i++)x.fillRect(cx-r,cy+r*(0.12+i*0.24),r*2,r*0.09);
+  x.fillStyle='#0b3d42';x.beginPath();x.moveTo(cx-r,cy+r);for(let i=0;i<=8;i++){const px=cx-r+i*r/4;x.lineTo(px,cy+r*(0.35-0.25*((i%2)?1:0)));}x.lineTo(cx+r,cy+r);x.fill();x.restore();
+  x.textBaseline='middle';x.fillStyle='#ffffff';x.font='800 '+Math.round(H*0.52)+'px '+GAS_FONT;const tx=cx+r+H*0.18;x.fillText(o.text||'GLADES',tx,cy-H*0.06);
+  x.fillStyle='#ff8a3a';x.font='700 '+Math.round(H*0.2)+'px '+GAS_FONT;x.fillText(o.sub||'GAS  &  GO',tx+2,cy+H*0.3);});}
+function gasPriceTex(){return canvasTex(512,640,(x,W,H)=>{x.fillStyle='#14181c';x.fillRect(0,0,W,H);
+  const rows=[['REGULAR','3.49'],['PLUS','3.79'],['PREMIUM','4.09'],['DIESEL','3.89']];
+  rows.forEach(([n,p],i)=>{const y=40+i*150;x.fillStyle=i===3?'#2f8a3a':'#0d5f66';x.fillRect(16,y,W-32,120);x.fillStyle='#0a0c0e';x.fillRect(220,y+12,W-248,96);
+    x.fillStyle='#fff';x.font='700 40px '+GAS_FONT;x.textBaseline='middle';x.fillText(n,30,y+60);
+    x.fillStyle='#ff6a2a';x.shadowColor='#ff6a2a';x.shadowBlur=14;x.font='700 84px "Courier New",monospace';x.fillText(p,236,y+62);x.font='700 40px "Courier New",monospace';x.fillText('9',W-58,y+40);x.shadowBlur=0;});});}
+function gasPoster(W,H,draw){return canvasTex(W,H,(x)=>{draw(x,W,H);});}
+function gasBuild(){const S=window.GAS_STATION;if(!S||GAS.ok)return;GAS.ok=true;GAS.y0=S.PY;
+  const G=new THREE.Group(),th=Math.atan2(-S.uz,S.ux);G.position.copy(gsW(0,0,0));G.rotation.y=th;scene.add(G);GAS.G=G;
+  // ST: the still things that cast no shadow (ground, the store's insides); SH: those that do; GL: the glass
+  const ST=new THREE.Group(),SH=new THREE.Group(),GL=new THREE.Group();G.add(ST);G.add(SH);G.add(GL);GAS.ST=ST;GAS.SH=SH;GAS.GL=GL;
+  const IN=new THREE.Group();G.add(IN);GAS.IN=IN;   // the store's insides: under a roof, so the sky's light is mostly kept out of them
+  const box=(w,h,d,m,x,y,z,par,ry)=>{const o=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),m);o.position.set(x,y,z);if(ry)o.rotation.y=ry;o.receiveShadow=true;(par||ST).add(o);return o;};
+  const plane=(w,h,m,x,y,z,ry,rx,par)=>{const o=new THREE.Mesh(new THREE.PlaneGeometry(w,h),m);o.position.set(x,y,z);o.rotation.set(rx||0,ry||0,0,'YXZ');o.receiveShadow=true;(par||ST).add(o);return o;};
+  const flat=(w,d,m,x,y,z,par)=>plane(w,d,m,x,y,z,0,-Math.PI/2,par);   // lying on the ground, w along u, d along v
+  const cyl=(r0,r1,h,m,x,y,z,seg,par)=>{const o=new THREE.Mesh(new THREE.CylinderGeometry(r0,r1,h,seg||14),m);o.position.set(x,y,z);o.receiveShadow=true;(par||ST).add(o);return o;};
+  const B=(m,o)=>shopMat(m,o);
+  const pu0=S.pu0,pu1=S.pu1,pv0=15.6,pv1=S.pv1,F=GS.FY;
+  /* ---- the pad: concrete in five metre slabs, oil where the cars stand ---- */
+  const conc=canvasTex(512,512,(x,w,h)=>{x.fillStyle='#b8b5ad';x.fillRect(0,0,w,h);
+    for(let k=0;k<5000;k++){const v=150+Math.random()*60|0;x.fillStyle='rgba('+v+','+(v-2)+','+(v-8)+','+(0.08+Math.random()*0.12)+')';x.fillRect(Math.random()*w,Math.random()*h,1+Math.random()*2.5,1+Math.random()*2.5);}
+    for(let k=0;k<14;k++){const g=x.createRadialGradient(0,0,0,0,0,60);g.addColorStop(0,'rgba(90,86,80,.10)');g.addColorStop(1,'rgba(90,86,80,0)');x.save();x.translate(Math.random()*w,Math.random()*h);x.scale(1,0.6+Math.random()*0.6);x.fillStyle=g;x.fillRect(-60,-60,120,120);x.restore();}
+    x.fillStyle='rgba(60,58,54,.75)';x.fillRect(0,0,w,3);x.fillRect(0,0,3,h);x.fillStyle='rgba(235,232,225,.35)';x.fillRect(0,3,w,1);x.fillRect(3,0,1,h);});
+  conc.wrapS=conc.wrapT=THREE.RepeatWrapping;conc.repeat.set((pu1-pu0)/5,(pv1-pv0)/5);
+  const padM=new THREE.MeshStandardMaterial({map:conc,roughness:0.92,color:0xc4c4c4});
+  flat(pu1-pu0,pv1-pv0,padM,(pu0+pu1)/2,0.004,(pv0+pv1)/2);
+  const oil=canvasTex(128,128,(x,w,h)=>{x.clearRect(0,0,w,h);for(let k=0;k<6;k++){const g=x.createRadialGradient(64+(Math.random()-0.5)*40,64+(Math.random()-0.5)*40,0,64,64,40+Math.random()*20);g.addColorStop(0,'rgba(30,28,26,.35)');g.addColorStop(1,'rgba(30,28,26,0)');x.fillStyle=g;x.fillRect(0,0,w,h);}});
+  const oilM=new THREE.MeshBasicMaterial({map:oil,transparent:true,depthWrite:false,color:0xffffff,polygonOffset:true,polygonOffsetFactor:-2});
+  // the driveways: over the sidewalk at its own height, a lip down to the street
+  const conc2=conc.clone();conc2.needsUpdate=true;conc2.repeat.set(8/5,3.8/5);const drvM=new THREE.MeshStandardMaterial({map:conc2,roughness:0.92,color:0xc4c4c4});
+  GAS.drives=S.drives;
+  for(const [a,b] of S.drives){flat(b-a,15.6-12.3,drvM,(a+b)/2,0.025,(12.3+15.6)/2);
+    const g=new THREE.BufferGeometry(),P=[a,-0.13,11.75, b,-0.13,11.75, b,0.025,12.3, a,0.025,12.3];g.setAttribute('position',new THREE.Float32BufferAttribute(P,3));g.setIndex([0,2,1,0,3,2]);g.computeVertexNormals();
+    const m=new THREE.Mesh(g,drvM);m.receiveShadow=true;ST.add(m);
+    // the flared kerb returns either side
+    for(const [u,s] of [[a,-1],[b,1]]){const g2=new THREE.BufferGeometry(),Q=[u,-0.13,11.75, u+s*1.2,0.01,12.3, u,0.025,12.3, u,0.025,15.6, u+s*0.6,0.01,15.6];g2.setAttribute('position',new THREE.Float32BufferAttribute(Q,3));g2.setIndex(s>0?[0,1,2,2,1,4,2,4,3]:[0,2,1,2,4,1,2,3,4]);g2.computeVertexNormals();const m2=new THREE.Mesh(g2,drvM);ST.add(m2);}}
+  /* ---- paint ---- */
+  const white=new THREE.MeshStandardMaterial({color:0xefefea,roughness:0.6,polygonOffset:true,polygonOffsetFactor:-1}),yel=new THREE.MeshStandardMaterial({color:0xf2c230,roughness:0.6,polygonOffset:true,polygonOffsetFactor:-1});
+  // parking bays at the store front, wheel stops
+  const stopM=B(0xc9c5bc,{roughness:0.9});
+  for(let i=0;i<=5;i++){const u=21+i*2.8;flat(0.12,5.0,white,u,0.008,39.1);}
+  for(let i=0;i<5;i++){const u=21+1.4+i*2.8;box(1.7,0.12,0.2,stopM,u,0.06,41.0);}
+  // a stop line and arrows through the lanes
+  const arrowT=canvasTex(128,256,(x,w,h)=>{x.clearRect(0,0,w,h);x.fillStyle='#efefea';x.fillRect(52,70,24,170);x.beginPath();x.moveTo(64,6);x.lineTo(110,80);x.lineTo(18,80);x.closePath();x.fill();});
+  const arrM=new THREE.MeshStandardMaterial({map:arrowT,transparent:true,roughness:0.6,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-1});
+  for(const v of [20.6,27.0,33.4]){const a=plane(1.2,2.4,arrM,12.5,0.009,v,0,-Math.PI/2);a.rotation.set(-Math.PI/2,0,-Math.PI/2);const b=plane(1.2,2.4,arrM,44,0.009,v,0,-Math.PI/2);b.rotation.set(-Math.PI/2,0,-Math.PI/2);}
+  for(const [u,v,s] of [[25.6,21.2,1.1],[30.4,25.8,1.3],[25.6,28.2,1.0],[30.4,33.0,1.2],[19,21,0.8],[37,34,0.9]])flat(1.6*s,1.2*s,oilM,u,0.01,v);
+  /* ---- the canopy ---- */
+  const cu0=16,cu1=40,cv0=18.5,cv1=35.5,cH=4.75,cT=5.7,cuM=(cu0+cu1)/2,cvM=(cv0+cv1)/2;
+  const canW=B(0xf4f4f1,{roughness:0.5,glow:0.05}),teal=B(0x0d5f66,{roughness:0.45,glow:0.06}),orng=B(0xff7a2f,{roughness:0.45,glow:0.12}),roofM=B(0x8d9093,{roughness:0.85});
+  const under=B(0xe8e8e4,{roughness:0.8,glow:0.22});flat(cu1-cu0,cv1-cv0,under,cuM,cH,cvM).rotation.set(Math.PI/2,0,0);
+  box(cu1-cu0,0.12,cv1-cv0,roofM,cuM,cT-0.06,cvM,SH);
+  // the fascia: white, a teal band and an orange line, all round
+  const fasc=(L,x,z,ry)=>{const g=new THREE.Group();g.position.set(x,0,z);g.rotation.y=ry;SH.add(g);box(L,cT-cH,0.3,canW,0,(cH+cT)/2,0,g);box(L+0.02,0.42,0.32,teal,0,cH+0.3,0,g);box(L+0.02,0.07,0.32,orng,0,cH+0.58,0,g);return g;};
+  fasc(cu1-cu0,cuM,cv0,0);fasc(cu1-cu0,cuM,cv1,0);fasc(cv1-cv0+0.3,cu0,cvM,Math.PI/2);fasc(cv1-cv0+0.3,cu1,cvM,Math.PI/2);
+  {const lt=gasLogo(1024,256),lm=new THREE.MeshStandardMaterial({map:lt,roughness:0.5,emissive:0xffffff,emissiveMap:lt,emissiveIntensity:0.35});
+    plane(4.6,1.15,lm,cuM,(cH+cT)/2+0.05,cv0-0.16,Math.PI,0,SH);plane(4.6,1.15,lm,cuM,(cH+cT)/2+0.05,cv1+0.16,0,0,SH);
+    plane(3.6,0.9,lm,cu0-0.16,(cH+cT)/2+0.05,cvM,-Math.PI/2,0,SH);plane(3.6,0.9,lm,cu1+0.16,(cH+cT)/2+0.05,cvM,Math.PI/2,0,SH);}
+  // light panels under it
+  const lightM=new THREE.MeshBasicMaterial({color:0xfdfdf6});
+  for(let i=0;i<4;i++)for(let j=0;j<3;j++){const p=flat(1.6,0.6,lightM,cu0+3+i*6,cH-0.01,cv0+3+j*5.5);p.rotation.set(Math.PI/2,0,0);}
+  /* ---- the islands, the columns, the pumps ---- */
+  const islM=B(0xcfcac0,{roughness:0.85}),dark=B(0x24282c,{roughness:0.5,metalness:0.3}),bodyW=B(0xeeeeea,{roughness:0.35,metalness:0.1,glow:0.04}),steel=B(0xb9bec3,{roughness:0.3,metalness:0.8}),
+    yelM=B(0xf2c230,{roughness:0.5,glow:0.06}),redM=B(0xd23a2a,{roughness:0.5});
+  const iu0=22.3,iu1=33.7,IS=[23.3,30.7];GAS.isl=IS;
+  const scrT=canvasTex(256,160,(x,w,h)=>{x.fillStyle='#0a1416';x.fillRect(0,0,w,h);x.fillStyle='#0d5f66';x.fillRect(0,0,w,30);x.fillStyle='#fff';x.font='700 22px '+GAS_FONT;x.fillText('GLADES',10,22);x.textAlign='right';x.fillText('PUMP',w-10,22);x.textAlign='left';
+    x.fillStyle='#7ef0c8';x.font='700 44px "Courier New",monospace';x.fillText('$  0.00',14,80);x.font='700 26px "Courier New",monospace';x.fillStyle='#bfe';x.fillText('GAL   0.000',14,118);x.fillText('$/G   3.499',14,148);});
+  const scrM=new THREE.MeshStandardMaterial({map:scrT,emissive:0xffffff,emissiveMap:scrT,emissiveIntensity:0.7,roughness:0.3});
+  const panT=canvasTex(512,256,(x,w,h)=>{x.fillStyle='#0d5f66';x.fillRect(0,0,w,h);const g=x.createLinearGradient(0,40,0,140);g.addColorStop(0,'#ffd34d');g.addColorStop(1,'#e2452a');x.fillStyle=g;x.beginPath();x.arc(90,100,58,0,Math.PI*2);x.fill();
+    x.fillStyle='#0d5f66';for(let i=0;i<3;i++)x.fillRect(30,108+i*16,120,6);x.fillStyle='#fff';x.font='800 64px '+GAS_FONT;x.fillText('PAY HERE',175,95);x.font='600 30px '+GAS_FONT;x.fillStyle='#ffb27a';x.fillText('CARD  ·  CASH INSIDE',178,140);
+    for(let i=0;i<3;i++){x.fillStyle=['#f3f6f8','#ffd34d','#7ec8f0'][i];x.fillRect(180+i*96,175,80,50);x.fillStyle='rgba(0,0,0,.35)';x.fillRect(180+i*96,190,80,8);}}),panM=new THREE.MeshStandardMaterial({map:panT,roughness:0.5,emissive:0xffffff,emissiveMap:panT,emissiveIntensity:0.15});
+  const gradeC=[0x2a2c30,0x1f6fd0,0xd23a2a];
+  let num=1;
+  for(const iv of IS){box(iu1-iu0,0.18,1.3,islM,(iu0+iu1)/2,0.09,iv,SH);for(const u of [iu0,iu1])box(0.35,0.19,1.32,yelM,u+(u===iu0?0.17:-0.17),0.095,iv,SH);
+    for(const u of [iu0-0.35,iu1+0.35]){cyl(0.1,0.1,1.0,yelM,u,0.5,iv,12,SH);cyl(0.105,0.105,0.04,dark,u,1.0,iv,12,SH);}
+    for(const u of [23.0,33.0]){box(0.46,cH-0.18,0.46,canW,u,0.18+(cH-0.18)/2,iv,SH);box(0.5,0.9,0.5,teal,u,0.18+0.45,iv,SH);}
+    // a bin and a squeegee bucket at the island
+    {const u=28;cyl(0.24,0.22,0.95,dark,u,0.18+0.475,iv,16,SH);cyl(0.25,0.25,0.05,steel,u,0.18+0.95,iv,16,SH);box(0.3,0.36,0.22,B(0x1f6fd0,{roughness:0.5}),u+0.55,0.18+0.18,iv+0.2,SH);box(0.03,0.55,0.03,dark,u+0.55,0.18+0.55,iv+0.2,SH);}
+    for(const pu of [25.6,30.4]){const y0=0.18;
+      box(1.25,0.12,0.72,dark,pu,y0+0.06,iv,SH);box(1.1,1.04,0.56,bodyW,pu,y0+0.12+0.52,iv,SH);box(1.12,0.07,0.58,teal,pu,y0+1.2,iv,SH);
+      box(1.1,0.64,0.5,bodyW,pu,y0+1.55,iv,SH);box(1.16,0.24,0.6,teal,pu,y0+1.99,iv,SH);box(1.17,0.04,0.61,orng,pu,y0+1.88,iv,SH);
+      // the hose masts at both ends
+      for(const s of [-1,1])box(0.08,0.5,0.08,steel,pu+s*0.5,y0+2.33,iv,SH);
+      const n=num++,nT=canvasTex(128,128,(x,w,h)=>{x.fillStyle='#0d5f66';x.fillRect(0,0,w,h);x.fillStyle='#fff';x.font='800 100px '+GAS_FONT;x.textAlign='center';x.textBaseline='middle';x.fillText(String(n),w/2,h/2+6);}),
+        nM=new THREE.MeshStandardMaterial({map:nT,emissive:0xffffff,emissiveMap:nT,emissiveIntensity:0.3,roughness:0.5});
+      for(const s of [-1,1]){const fz=iv+s*0.252,ry=s>0?0:Math.PI;
+        plane(0.5,0.32,scrM,pu,y0+1.62,fz+s*0.004,ry,0,ST);plane(0.9,0.45,panM,pu,y0+0.75,iv+s*0.284,ry,0,ST);
+        plane(0.2,0.2,nM,pu+0.42,y0+1.99,iv+s*0.305,ry,0,ST);
+        for(let g=0;g<3;g++)box(0.08,0.05,0.03,B(gradeC[g],{roughness:0.4,glow:0.2}),pu-0.14+g*0.14,y0+1.36,fz+s*0.01,ST);
+        box(0.16,0.14,0.04,dark,pu+0.36,y0+1.5,fz+s*0.015,ST);box(0.1,0.02,0.045,B(0x3ac46a,{glow:0.8}),pu+0.36,y0+1.56,fz+s*0.02,ST);
+        // the holsters
+        for(const dx of [-0.33,0.33])box(0.12,0.1,0.06,dark,pu+dx,y0+0.92,iv+s*0.3,ST);}
+      GAS.pumps.push({u:pu,v:iv,n});}}
+  // the nozzles and their hoses: one instanced mesh each (one of them comes out to the car while you fill up)
+  {const nzG=clGeo([[new THREE.BoxGeometry(0.06,0.17,0.08),clM4(0,0,0)],[new THREE.CylinderGeometry(0.014,0.014,0.17,8),clM4(0,0.07,-0.09,Math.PI/2,0,0)],[new THREE.BoxGeometry(0.02,0.1,0.07),clM4(0,-0.04,0.05)],[new THREE.CylinderGeometry(0.03,0.03,0.07,10),clM4(0,0.1,0.02)]]);
+    const hP=[[0.17,2.5,0.0],[0.16,2.45,0.2],[0.08,1.8,0.42],[0.02,0.95,0.5],[0,0.5,0.46],[0,0.62,0.38],[0,0.88,0.34]].map(p=>new THREE.Vector3(p[0],p[1],p[2]));
+    const hoseG=new THREE.TubeGeometry(new THREE.CatmullRomCurve3(hP),40,0.022,6,false);
+    const NZ=new THREE.InstancedMesh(nzG,new THREE.MeshStandardMaterial({color:0xffffff,roughness:0.45,metalness:0.3}),GAS.pumps.length*4),HO=new THREE.InstancedMesh(hoseG,new THREE.MeshStandardMaterial({color:0x0b0c0d,roughness:0.5,side:THREE.DoubleSide}),GAS.pumps.length*4);
+    NZ.instanceColor=new THREE.InstancedBufferAttribute(new Float32Array(NZ.count*3),3);const _c=new THREE.Color();let k=0;GAS.nz=[];
+    for(const p of GAS.pumps)for(const s of [-1,1])for(const dx of [-0.33,0.33]){const ry=s>0?0:Math.PI,hx=p.u+(dx<0?-0.5:0.5)*1;
+      const mN=clM4(p.u+dx,0.18+0.98,p.v+s*0.36,0,ry,0),mH=clM4(p.u+dx,0.18+0.02,p.v,0,ry,0,(dx<0)===(s>0)?-1:1,1,1);
+      // the hose from the mast at that end: shift its top toward the mast
+      NZ.setMatrixAt(k,mN);_c.setHex(dx<0?0x1c1e21:0x2f8a3a);NZ.setColorAt(k,_c);HO.setMatrixAt(k,mH);GAS.nz.push({p,s,dx,k,mN,mH,hx});k++;}
+    NZ.instanceMatrix.needsUpdate=true;NZ.instanceColor.needsUpdate=true;HO.instanceMatrix.needsUpdate=true;NZ.castShadow=HO.castShadow=true;G.add(NZ);G.add(HO);GAS.NZ=NZ;GAS.HO=HO;GAS.nzG=nzG;}
+  /* ---- the price sign at the corner ---- */
+  {const su=53.8,sv=18.6,hT=6.4,sg=new THREE.Group();sg.position.set(su,0,sv);sg.rotation.y=Math.PI/2;SH.add(sg);   // its faces up and down the street
+    const pm_=B(0x2a2e33,{roughness:0.5,metalness:0.4});for(const d of [-0.9,0.9])box(0.28,hT,0.28,pm_,d,hT/2,0,sg);box(2.4,0.6,0.5,pm_,0,0.3,0,sg);
+    box(2.3,1.0,0.42,teal,0,hT-0.5,0,sg);box(2.3,2.9,0.38,B(0x14181c,{roughness:0.5}),0,hT-2.45,0,sg);
+    const lt=gasLogo(512,220),lm=new THREE.MeshStandardMaterial({map:lt,emissive:0xffffff,emissiveMap:lt,emissiveIntensity:0.5,roughness:0.5}),pt=gasPriceTex(),pm=new THREE.MeshStandardMaterial({map:pt,emissive:0xffffff,emissiveMap:pt,emissiveIntensity:0.55,roughness:0.4});
+    for(const s of [-1,1]){const ry=s>0?0:Math.PI;plane(2.2,0.94,lm,0,hT-0.5,s*0.215,ry,0,sg);plane(2.2,2.75,pm,0,hT-2.45,s*0.195,ry,0,sg);}
+    GAS.sign={u:su,v:sv};}
+  /* ---- lot lights at the back corners ---- */
+  const poleM=B(0x5d6266,{roughness:0.5,metalness:0.5});GAS.lampPts=[];
+  for(const [u,v] of [[pu0+1.2,pv1-1.2],[pu1-1.2,pv1-1.2],[pu0+1.2,26]]){cyl(0.12,0.16,8.5,poleM,u,4.25,v,10,SH);box(0.9,0.18,0.45,poleM,u,8.5,v,SH);box(0.8,0.02,0.38,lightM,u,8.4,v,SH);GAS.lampPts.push([u,8.3,v]);}
+  /* ---- the store: walls, glass front, roof and sign ---- */
+  const su0=GS.SU0,su1=GS.SU1,sv0=GS.SV0,sv1=GS.SV1,T=GS.T,CH=GS.CH,top=F+CH+0.3,par=top+1.0;
+  const stucco=B(0xece4d3,{roughness:0.92,glow:0.03}),trim=B(0x0d5f66,{roughness:0.5,glow:0.04}),kick=B(0x2a2e33,{roughness:0.5,metalness:0.3}),fr=B(0x1d2126,{roughness:0.4,metalness:0.7}),
+    paint=B(0xf1ede4,{roughness:0.9,glow:0.05});
+  const glass=new THREE.MeshStandardMaterial({color:0xa9c4cf,roughness:0.05,metalness:0.4,transparent:true,opacity:0.22,depthWrite:false,side:THREE.DoubleSide});
+  // the slab and the walk in front of it
+  box(su1-su0+0.4,F,sv1-sv0+0.2,B(0xbdb9b0,{roughness:0.9}),(su0+su1)/2,F/2,(sv0+sv1)/2,ST);
+  box(su1-su0+3,F,sv0-41.6,B(0xc4c0b7,{roughness:0.9}),(su0+su1)/2,F/2,(41.6+sv0)/2,ST);box(su1-su0+3,F+0.01,0.18,B(0xd8d4ca,{roughness:0.85}),(su0+su1)/2,F/2,41.69,ST);
+  // the side and back walls (stucco outside, paint inside)
+  box(T,par-F,sv1-sv0,stucco,su0+T/2,F+(par-F)/2,(sv0+sv1)/2,SH);box(T,par-F,sv1-sv0,stucco,su1-T/2,F+(par-F)/2,(sv0+sv1)/2,SH);box(su1-su0,par-F,T,stucco,(su0+su1)/2,F+(par-F)/2,sv1-T/2,SH);
+  // a teal base course outside
+  box(su1-su0+0.06,0.45,0.04,trim,(su0+su1)/2,F+0.225,sv1+0.02,SH);box(0.04,0.45,sv1-sv0,trim,su0-0.02,F+0.225,(sv0+sv1)/2,SH);box(0.04,0.45,sv1-sv0,trim,su1+0.02,F+0.225,(sv0+sv1)/2,SH);
+  plane(sv1-sv0-2*T,CH,paint,su0+T+0.005,F+CH/2,(sv0+sv1)/2,Math.PI/2,0,IN);plane(sv1-sv0-2*T,CH,paint,su1-T-0.005,F+CH/2,(sv0+sv1)/2,-Math.PI/2,0,IN);plane(su1-su0-2*T,CH,paint,(su0+su1)/2,F+CH/2,sv1-T-0.005,Math.PI,0,IN);
+  // roof slab, parapet cap
+  box(su1-su0,0.3,sv1-sv0,roofM,(su0+su1)/2,F+CH+0.15,(sv0+sv1)/2,SH);box(su1-su0+0.1,0.08,sv1-sv0+0.1,trim,(su0+su1)/2,par+0.04,(sv0+sv1)/2,SH);
+  {const c=B(0xeeebe4,{roughness:0.9,glow:0.07});const cl=plane(su1-su0-2*T,sv1-sv0-2*T,c,(su0+su1)/2,F+CH,(sv0+sv1)/2,0,Math.PI/2,IN);}
+  // the front: kick plate, glass, mullions, the door, the band with the name over it
+  const DU0=29.6,DU1=31.4,DW=DU1-DU0;GAS.door={u0:DU0,u1:DU1,v:sv0};
+  const front=[[su0,DU0],[DU1,32.6]];
+  for(const [a,b] of front){box(b-a,0.5,T,kick,(a+b)/2,F+0.25,sv0+T/2,SH);const gp=plane(b-a,CH-0.65,glass,(a+b)/2,F+0.5+(CH-0.65)/2,sv0+0.1,0,0,GL);
+    const n=Math.max(1,Math.round((b-a)/1.6));for(let k=0;k<=n;k++){const x=a+(b-a)*k/n;box(0.07,CH-0.6,0.14,fr,clamp(x,a+0.035,b-0.035),F+0.5+(CH-0.6)/2,sv0+0.1,SH);}
+    box(b-a,0.08,0.14,fr,(a+b)/2,F+CH-0.15,sv0+0.1,SH);}
+  box(su1-32.6,CH,T,stucco,(32.6+su1)/2,F+CH/2,sv0+T/2,SH);plane(su1-32.6-T,CH,paint,(32.6+su1-T)/2,F+CH/2,sv0+T+0.005,0,0,IN);
+  box(DW+0.2,0.15,0.16,fr,(DU0+DU1)/2,F+2.45,sv0+0.1,SH);{const tg=plane(DW,CH-2.5-0.15,glass,(DU0+DU1)/2,F+2.5+(CH-2.65)/2,sv0+0.1,0,0,GL);}
+  box(su1-su0,par-F-CH,T,stucco,(su0+su1)/2,F+CH+(par-F-CH)/2,sv0+T/2,SH);
+  {const bt=gasLogo(1024,160,{sub:'FOOD MART  ·  OPEN 24 HOURS'}),bm=new THREE.MeshStandardMaterial({map:bt,roughness:0.5,emissive:0xffffff,emissiveMap:bt,emissiveIntensity:0.4});
+    box(9.6,1.0,0.12,trim,(su0+su1)/2,F+CH+0.62,sv0-0.04,SH);plane(6.0,0.94,bm,(su0+su1)/2,F+CH+0.62,sv0-0.105,Math.PI,0,SH);}
+  // an awning over the walk
+  box(su1-su0+0.6,0.14,1.5,trim,(su0+su1)/2,F+CH-0.2,sv0-0.75,SH);box(su1-su0+0.62,0.05,1.52,orng,(su0+su1)/2,F+CH-0.3,sv0-0.75,SH);
+  // posters on the glass, an OPEN sign
+  {const pm=(t)=>new THREE.MeshBasicMaterial({map:t,transparent:true,depthWrite:false,side:THREE.DoubleSide});
+    const p1=gasPoster(256,384,(x,w,h)=>{x.fillStyle='#ff7a2f';x.fillRect(0,0,w,h);x.fillStyle='#fff';x.font='800 64px '+GAS_FONT;x.textAlign='center';x.fillText('GATOR',w/2,80);x.fillText('-AID',w/2,140);
+      x.fillStyle='#3aa0e8';x.fillRect(80,170,96,150);x.fillStyle='#fff';x.fillRect(100,150,56,24);x.font='800 50px '+GAS_FONT;x.fillStyle='#14181c';x.fillText('2 FOR $5',w/2,366);});
+    const p2=gasPoster(256,384,(x,w,h)=>{x.fillStyle='#14181c';x.fillRect(0,0,w,h);x.fillStyle='#e0532d';x.font='800 70px '+GAS_FONT;x.textAlign='center';x.fillText('SWOLE',w/2,90);x.fillStyle='#fff';x.fillText('BAR',w/2,160);
+      x.fillStyle='#e0532d';x.fillRect(40,200,176,60);x.fillStyle='#fff';x.font='700 34px '+GAS_FONT;x.fillText('20g PROTEIN',w/2,242);x.font='700 40px '+GAS_FONT;x.fillText('$4',w/2,330);});
+    const p3=gasPoster(256,128,(x,w,h)=>{x.clearRect(0,0,w,h);x.strokeStyle='#ff3b5c';x.lineWidth=6;x.shadowColor='#ff3b5c';x.shadowBlur=12;x.strokeRect(10,10,w-20,h-20);x.fillStyle='#ff5a74';x.font='800 70px '+GAS_FONT;x.textAlign='center';x.fillText('OPEN',w/2,90);});
+    const a=plane(0.8,1.2,pm(p1),21.4,F+1.3,sv0+0.12,Math.PI,0,GL);const b=plane(0.8,1.2,pm(p2),27.8,F+1.3,sv0+0.12,Math.PI,0,GL);
+    const c=plane(0.9,0.45,new THREE.MeshBasicMaterial({map:p3,transparent:true,depthWrite:false,side:THREE.DoubleSide}),24.6,F+2.3,sv0+0.13,Math.PI,0,GL);}
+  // outside: an ice chest, a propane cage, bins, an air machine, a dumpster
+  {const ice=gasPoster(256,128,(x,w,h)=>{x.fillStyle='#f3f6f8';x.fillRect(0,0,w,h);x.fillStyle='#1f6fd0';x.font='800 96px '+GAS_FONT;x.textAlign='center';x.fillText('ICE',w/2,100);});
+    box(1.7,1.15,0.8,B(0xf3f6f8,{roughness:0.4,glow:0.06}),22.2,F+0.575,42.55,SH);plane(1.2,0.6,new THREE.MeshStandardMaterial({map:ice,roughness:0.5}),22.2,F+0.7,42.14,Math.PI,0,ST);
+    const cage=new THREE.MeshStandardMaterial({color:0x8d9497,roughness:0.5,metalness:0.6,wireframe:true});box(1.6,1.5,0.8,cage,38.1,F+0.75,46,SH,Math.PI/2);
+    for(let i=0;i<4;i++)cyl(0.15,0.15,0.6,B(0x2a62c8,{roughness:0.4,metalness:0.3}),38.1,F+0.32+(i>1?0.65:0),45.5+(i%2)*0.6,12,ST);
+    box(2.6,F,9,B(0xc4c0b7,{roughness:0.9}),37.3,F/2,48.5,ST);
+    for(const u of [28.6,32.0]){cyl(0.27,0.25,1.0,B(0x2a2e33,{roughness:0.5}),u,F+0.5,42.6,16,SH);cyl(0.29,0.29,0.08,teal,u,F+1.02,42.6,16,SH);}
+    box(0.7,1.3,0.5,redM,3.2,0.65,40,SH);box(0.6,0.3,0.06,B(0xf3f6f8,{glow:0.2}),3.2,1.05,39.74,ST);cyl(0.06,0.06,0.25,dark,3.2,1.42,40,8,SH);
+    box(2.0,1.4,1.4,B(0x2f5a3a,{roughness:0.7,metalness:0.3}),3.5,0.7,pv1-2.2,SH);box(2.1,0.08,1.5,B(0x1e3a26,{roughness:0.6}),3.5,1.44,pv1-2.2,SH);
+    // AC units on the roof
+    for(const u of [23.5,31.5]){box(1.5,0.9,1.1,B(0xb6babd,{roughness:0.6,metalness:0.4}),u,F+CH+0.3+0.45,49,SH);cyl(0.42,0.42,0.03,dark,u,F+CH+0.3+0.91,49,16,SH);}
+    // bollards along the walk
+    for(const u of [20.6,25.5,28.6,32.4,35.4])if(Math.abs(u-30.5)>1.3){cyl(0.1,0.1,1.0,yelM,u,0.5,41.35,12,SH);}}
+  /* ---- inside ---- */
+  const tileT=canvasTex(256,256,(x,w,h)=>{for(let i=0;i<4;i++)for(let j=0;j<4;j++){x.fillStyle=(i+j)%2?'#e9e7e1':'#dcdad3';x.fillRect(i*64,j*64,64,64);}x.fillStyle='rgba(120,120,115,.4)';for(let i=0;i<=4;i++){x.fillRect(i*64,0,1.5,h);x.fillRect(0,i*64,w,1.5);}
+    for(let k=0;k<900;k++){x.fillStyle='rgba(100,100,95,'+(0.04+Math.random()*0.06)+')';x.fillRect(Math.random()*w,Math.random()*h,1,1);}});
+  tileT.wrapS=tileT.wrapT=THREE.RepeatWrapping;tileT.repeat.set((su1-su0)/2.4,(sv1-sv0)/2.4);
+  flat(su1-su0-2*T,sv1-sv0-2*T,new THREE.MeshStandardMaterial({map:tileT,roughness:0.35,color:0xd8d8d8,emissive:0x9a9890,emissiveMap:tileT,emissiveIntensity:0.04}),(su0+su1)/2,F+0.004,(sv0+sv1)/2);
+  for(let i=0;i<3;i++)for(let j=0;j<3;j++){const p=flat(1.2,0.6,lightM,su0+2.6+i*5.2,F+CH-0.01,sv0+1.8+j*3.2);p.rotation.set(Math.PI/2,0,0);}
+  const chrome=B(0xd9dde1,{roughness:0.2,metalness:0.9,glow:0.04}),shelfM=B(0xe2e0db,{roughness:0.5,glow:0.04}),wood=B(0x8a6a48,{roughness:0.6,glow:0.06}),blackM=B(0x1c1d20,{roughness:0.5,metalness:0.3}),
+    counterM=B(0x0d5f66,{roughness:0.5,glow:0.06}),topM=B(0xe9e4d8,{roughness:0.3,glow:0.08});
+  const goods=[];const inst=(geo,mat,N)=>{const im=new THREE.InstancedMesh(geo,mat,N);im.instanceColor=new THREE.InstancedBufferAttribute(new Float32Array(N*3),3);im.count=0;im.receiveShadow=true;goods.push(im);G.add(im);return im;};
+  const _c=new THREE.Color();const put=(im,x,y,z,ry,c,sx,sy,sz)=>{if(im.count>=im.instanceMatrix.count)return;im.setMatrixAt(im.count,clM4(x,y,z,0,ry,0,sx,sy,sz));_c.setHex(c);im.setColorAt(im.count,_c);im.count++;};
+  const prodM=new THREE.MeshStandardMaterial({color:0xffffff,roughness:0.55,emissive:0x202020,emissiveIntensity:0.35});
+  const BOX=inst(new THREE.BoxGeometry(1,1,1),prodM,1400);
+  const bottleG=clGeo([[new THREE.CylinderGeometry(0.034,0.036,0.2,10),clM4(0,0.1,0)],[new THREE.CylinderGeometry(0.014,0.03,0.05,10),clM4(0,0.225,0)],[new THREE.CylinderGeometry(0.016,0.016,0.025,8),clM4(0,0.26,0)]]);
+  const BOT=inst(bottleG,new THREE.MeshStandardMaterial({color:0xffffff,roughness:0.25,emissive:0x303030,emissiveIntensity:0.5}),700);
+  const CAN=inst(new THREE.CylinderGeometry(0.033,0.033,0.12,10),new THREE.MeshStandardMaterial({color:0xffffff,roughness:0.3,metalness:0.6,emissive:0x303030,emissiveIntensity:0.6}),500);
+  const chipC=[0xe8c83a,0xd2302c,0x2a62c8,0x3aa04a,0xf08a2a,0x7a3aa8,0x1c1c1e,0xe8e4da],candyC=[0x5a2a18,0xd2302c,0xe8c83a,0x2a62c8,0xf2f2ee,0x3aa04a,0xe8506a],drinkC=[0xff7a2f,0x3aa0e8,0xd2302c,0x3ac46a,0xe8c83a,0xb43ae8],sodaC=[0xc8202a,0x1c1c1e,0x2a62c8,0x3aa04a,0xe8e4da,0xf08a2a];
+  // the coolers along the back wall: six glass doors, lit inside
+  {const cu0_=su0+T+0.05,cu1_=30.9,cd=0.8,nD=6,dw=(cu1_-cu0_)/nD,vb=sv1-T,vf=vb-cd,cH_=2.3;GAS.cool=[cu0_,cu1_,vf];
+    box(cu1_-cu0_,F+0.2,cd,blackM,(cu0_+cu1_)/2,F+0.1,vb-cd/2,IN);box(cu1_-cu0_,CH-cH_-0.2,cd,B(0xf4f1ea,{roughness:0.8,glow:0.12}),(cu0_+cu1_)/2,F+0.2+cH_+(CH-cH_-0.2)/2,vb-cd/2,IN);
+    plane(cu1_-cu0_,cH_,B(0xf6fbff,{roughness:0.4,glow:0.55}),(cu0_+cu1_)/2,F+0.2+cH_/2,vb-0.01,Math.PI,0,IN);
+    const hdT=canvasTex(1024,96,(x,w,h)=>{x.fillStyle='#0d5f66';x.fillRect(0,0,w,h);x.fillStyle='#fff';x.font='800 64px '+GAS_FONT;x.textAlign='center';x.textBaseline='middle';x.fillText('COLD DRINKS  ·  ICE COLD  ·  COLD DRINKS',w/2,h/2+3);});
+    plane(cu1_-cu0_,0.42,new THREE.MeshStandardMaterial({map:hdT,emissive:0xffffff,emissiveMap:hdT,emissiveIntensity:0.45,roughness:0.5}),(cu0_+cu1_)/2,F+0.2+cH_+0.3,vf-0.005,Math.PI,0,IN);
+    for(let d=0;d<nD;d++){const a=cu0_+d*dw;box(0.06,cH_,0.08,blackM,a+0.03,F+0.2+cH_/2,vf,IN);const gp=plane(dw-0.08,cH_-0.08,glass,a+dw/2,F+0.2+cH_/2,vf-0.02,Math.PI,0,GL);
+      box(0.03,0.8,0.04,chrome,a+dw-0.15,F+1.3,vf-0.07,IN);
+      for(let r=0;r<5;r++){const y=F+0.25+r*0.44;box(dw-0.1,0.02,cd-0.1,B(0xd9dde1,{roughness:0.4,metalness:0.5,glow:0.2}),a+dw/2,y,vb-cd/2,IN);
+        const cols=d<2?drinkC:d<4?sodaC:[0xf2f8ff,0xbfe4ff,0xf2f8ff,0xd8f0ff];
+        for(let i=0;i<Math.floor((dw-0.2)/0.085);i++)for(let j=0;j<3;j++){const x=a+0.12+i*0.085,z=vf+0.1+j*0.18;if(d===2||d===3&&r%2)put(CAN,x,y+0.07,z,0,cols[(i+r+d)%cols.length]);else put(BOT,x,y+0.01,z,0,cols[(i+r*2+d)%cols.length]);}}}
+    box(0.06,cH_,0.08,blackM,cu1_-0.03,F+0.2+cH_/2,vf,IN);}
+  // the aisles: three gondolas of snacks
+  const gond=(u,v0,v1,cap)=>{const L=v1-v0,vm=(v0+v1)/2;box(0.86,0.12,L,blackM,u,F+0.06,vm,IN);box(0.06,1.5,L,shelfM,u,F+0.75,vm,IN);
+    for(const s of [-1,1])for(let r=0;r<4;r++){const y=F+0.15+r*0.36;box(0.38,0.025,L,shelfM,u+s*0.22,y,vm,IN);box(0.02,0.05,L,B(cap?0xff7a2f:0x0d5f66,{glow:0.15}),u+s*0.41,y+0.01,vm,IN);
+      let k=0;for(let z=v0+0.12;z<v1-0.1;z+=r<2?0.16:0.13,k++){if(r<2){put(BOX,u+s*0.24,y+0.15,z,0,chipC[(k+r*3+(u*7|0))%chipC.length],0.26,0.28,0.13);}else{put(BOX,u+s*0.26,y+0.07,z,0,candyC[(k*3+r+(u*5|0))%candyC.length],0.2,0.12,0.1);put(BOX,u+s*0.26,y+0.19,z,0,candyC[(k*5+r+1)%candyC.length],0.2,0.1,0.1);}}}};
+  gond(22.4,45.8,50.4);gond(25.0,45.8,50.4,1);gond(27.6,45.8,50.4);
+  // the end cap at the front of the middle aisle: Swole Bars
+  {const u=25.0,v=45.55;box(0.9,1.1,0.4,shelfM,u,F+0.55,v,IN);for(let r=0;r<3;r++){const y=F+0.3+r*0.32;box(0.86,0.02,0.36,shelfM,u,y,v-0.02,IN);
+      for(let i=0;i<6;i++)for(let j=0;j<4;j++)put(BOX,u-0.33+i*0.13,y+0.02+j*0.035,v-0.12,0,[0xe0532d,0x14181c,0xe0532d][r],0.11,0.03,0.05);}
+    const sT=gasPoster(256,128,(x,w,h)=>{x.fillStyle='#14181c';x.fillRect(0,0,w,h);x.fillStyle='#e0532d';x.font='800 64px '+GAS_FONT;x.textAlign='center';x.fillText('SWOLE BAR',w/2,70);x.fillStyle='#fff';x.font='700 34px '+GAS_FONT;x.fillText('20g PROTEIN  ·  $4',w/2,112);});
+    plane(0.86,0.43,new THREE.MeshStandardMaterial({map:sT,emissive:0xffffff,emissiveMap:sT,emissiveIntensity:0.3}),u,F+1.35,v-0.21,Math.PI,0,IN);}
+  // Gator-Aid cases stacked by the coolers, with a sign
+  {const u=29.9,v=51.6;let k=0;for(let l=0;l<4;l++)for(let i=0;i<3-Math.floor(l/2);i++)for(let j=0;j<2;j++)put(BOX,u-0.4+i*0.42+(l%2)*0.1,F+0.13+l*0.25,v-0.25+j*0.5,0,[0xff7a2f,0x3aa0e8,0x3ac46a][(k++)%3],0.4,0.24,0.46);
+    const gT=gasPoster(256,128,(x,w,h)=>{x.fillStyle='#ff7a2f';x.fillRect(0,0,w,h);x.fillStyle='#fff';x.font='800 58px '+GAS_FONT;x.textAlign='center';x.fillText('GATOR-AID',w/2,66);x.font='700 36px '+GAS_FONT;x.fillText('2 FOR $5',w/2,110);});
+    const sp=plane(0.8,0.4,new THREE.MeshStandardMaterial({map:gT,emissive:0xffffff,emissiveMap:gT,emissiveIntensity:0.3}),u,F+1.35,v-0.5,Math.PI,0,IN);cyl(0.015,0.015,1.15,chrome,u,F+0.58,v-0.5,6,IN);}
+  // the ice cream chest
+  {const u=30.1,v=49.8;box(1.4,0.8,1.0,B(0xf3f6f8,{roughness:0.4,glow:0.1}),u,F+0.4,v,IN);box(1.3,0.03,0.9,B(0xbfe4ff,{roughness:0.1,glow:0.3}),u,F+0.81,v,IN);
+    for(let i=0;i<8;i++)for(let j=0;j<5;j++)put(BOX,u-0.55+i*0.155,F+0.72,v-0.36+j*0.18,0,[0xf2d8e8,0x5a2a18,0xf2f2ee,0x3aa0e8,0xe8c83a][(i+j)%5],0.13,0.08,0.15);}
+  // the left wall: shelves of chips
+  {const u=su0+T+0.2;box(0.4,1.9,5.6,shelfM,u,F+0.95,48.4,IN);for(let r=0;r<5;r++){const y=F+0.18+r*0.36;box(0.42,0.02,5.6,shelfM,u+0.02,y,48.4,IN);let k=0;for(let z=45.75;z<51.1;z+=0.17,k++)put(BOX,u+0.05,y+0.15,z,0,chipC[(k*3+r)%chipC.length],0.12,0.28,0.15);}}
+  // the counter, the register, and the wall of smokes behind it
+  const ku0=32.9,ku1=33.7,kv0=44.5,kv1=48.6,kH=1.0;Object.assign(GAS,{ku0,ku1,kv0,kv1,kH});
+  box(ku1-ku0,kH-0.05,kv1-kv0,counterM,(ku0+ku1)/2,F+(kH-0.05)/2,(kv0+kv1)/2,IN);box(ku1-ku0+0.1,0.05,kv1-kv0+0.06,topM,(ku0+ku1)/2-0.05,F+kH-0.025,(kv0+kv1)/2,IN);
+  box(su1-T-ku1,kH,0.4,counterM,(ku1+su1-T)/2,F+kH/2,kv1-0.2,IN);box(su1-T-ku1,0.05,0.44,topM,(ku1+su1-T)/2,F+kH,kv1-0.2,IN);
+  {const rv=46.0,u=(ku0+ku1)/2;box(0.4,0.12,0.38,blackM,u,F+kH+0.06,rv,IN);box(0.03,0.26,0.36,blackM,u+0.08,F+kH+0.3,rv,IN).rotation.z=-0.2;
+    plane(0.32,0.22,B(0x2a6a8a,{glow:0.9}),u+0.1,F+kH+0.3,rv,Math.PI/2,0,IN).rotation.z=0;
+    box(0.08,0.03,0.14,blackM,u-0.25,F+kH+0.015,rv+0.4,IN);box(0.06,0.02,0.1,B(0x3ac46a,{glow:0.6}),u-0.25,F+kH+0.035,rv+0.4,IN);
+    // a lottery ticket dispenser, a tray of candy facing you, a hot dog roller at the end
+    box(0.35,0.45,0.3,B(0x2a62c8,{roughness:0.4,glow:0.15}),u,F+kH+0.22,kv0+0.4,IN);
+    box(0.3,0.28,1.6,blackM,ku0-0.16,F+0.14,(kv0+kv1)/2,IN);for(let i=0;i<10;i++)for(let r=0;r<2;r++)put(BOX,ku0-0.22+r*0.1,F+0.36+r*0.06,kv0+1.35+i*0.14,0,candyC[(i+r*3)%candyC.length],0.08,0.16,0.11);
+    box(0.5,0.18,0.45,steel,u,F+kH+0.09,kv1-0.45,IN);for(let i=0;i<6;i++){const c=cyl(0.022,0.022,0.4,B(0x9a4a2a,{roughness:0.5,glow:0.2}),u,F+kH+0.2,kv1-0.62+i*0.065,8,IN);c.rotation.x=0;c.rotation.z=Math.PI/2;}
+    box(0.5,0.25,0.45,glass,u,F+kH+0.3,kv1-0.45,GL);}
+  {const u=su1-T-0.18,v0=44.2,v1=48.2;box(0.36,1.3,v1-v0,wood,u,F+0.65,(v0+v1)/2,IN);box(0.3,1.1,v1-v0,blackM,u+0.02,F+1.85,(v0+v1)/2,IN);
+    for(let r=0;r<5;r++)for(let z=v0+0.1;z<v1-0.05;z+=0.075)put(BOX,u-0.18,F+1.38+r*0.21,z,0,[0xf2f2ee,0xd2302c,0x2a62c8,0x1c1c1e,0x3aa04a,0xe8c83a][((z*40|0)+r)%6],0.08,0.16,0.06);
+    const lT=gasPoster(512,128,(x,w,h)=>{x.fillStyle='#1f6fd0';x.fillRect(0,0,w,h);x.fillStyle='#ffd34d';x.font='800 72px '+GAS_FONT;x.textAlign='center';x.fillText('FLORIDA LOTTO',w/2,82);});
+    plane(2.2,0.55,new THREE.MeshStandardMaterial({map:lT,emissive:0xffffff,emissiveMap:lT,emissiveIntensity:0.4}),u-0.2,F+2.75,(v0+v1)/2,-Math.PI/2,0,IN);}
+  // the coffee counter at the back right: machines, cups, the fountain, a slush machine
+  {const u0=31.3,u1=su1-T,vb=sv1-T,d=0.7;box(u1-u0,0.92,d,wood,(u0+u1)/2,F+0.46,vb-d/2,IN);box(u1-u0+0.04,0.04,d+0.04,topM,(u0+u1)/2,F+0.94,vb-d/2,IN);
+    for(let i=0;i<3;i++){const u=u0+0.5+i*0.55;box(0.42,0.6,0.42,blackM,u,F+1.26,vb-0.3,IN);box(0.3,0.08,0.05,B(0xff7a2f,{glow:0.4}),u,F+1.46,vb-0.52,IN);cyl(0.08,0.08,0.18,B(0x2a2018,{roughness:0.3}),u,F+1.05,vb-0.38,10,IN);}
+    {const u=u0+2.45;box(0.9,0.9,0.55,B(0xc8202a,{roughness:0.4,glow:0.15}),u,F+1.41,vb-0.3,IN);for(let i=0;i<4;i++)box(0.14,0.12,0.04,B(drinkC[i],{glow:0.4}),u-0.3+i*0.2,F+1.55,vb-0.58,IN);}
+    {const u=u0+3.6;box(0.75,0.35,0.5,steel,u,F+1.12,vb-0.28,IN);for(const [o,c] of [[-0.18,0xd2302c],[0.18,0x3aa0e8]])cyl(0.15,0.15,0.5,new THREE.MeshStandardMaterial({color:c,roughness:0.1,transparent:true,opacity:0.85,emissive:c,emissiveIntensity:0.25}),u+o,F+1.55,vb-0.28,14,IN);}
+    for(let i=0;i<3;i++)cyl(0.045,0.04,0.35,B(0xf4f1ea,{glow:0.1}),u0+0.3+i*0.12,F+1.13,vb-0.6,10,IN);}
+  // the restroom door in the corner, a dome camera, a round mirror
+  box(0.9,2.1,0.05,B(0x6a7378,{roughness:0.5,glow:0.05}),su1-T-0.5,F+1.05,sv1-T-0.03,IN);
+  {const d=new THREE.Mesh(new THREE.SphereGeometry(0.12,12,8,0,Math.PI*2,Math.PI/2,Math.PI/2),blackM);d.position.set(28.5,F+CH-0.01,47);ST.add(d);
+    const mr=new THREE.Mesh(new THREE.SphereGeometry(0.35,16,10,0,Math.PI*2,0,Math.PI/2.5),B(0xc9d3da,{roughness:0.05,metalness:0.95,glow:0.1}));mr.rotation.set(-Math.PI/2,0,0);mr.rotation.order='YXZ';mr.rotation.y=-Math.PI*0.75;mr.position.set(su0+T+0.2,F+2.7,sv1-T-0.9);ST.add(mr);}
+  goods.forEach(im=>{im.instanceMatrix.needsUpdate=true;if(im.instanceColor)im.instanceColor.needsUpdate=true;im.computeBoundingSphere&&im.computeBoundingSphere();});
+  ST.traverse(o=>{if(o.isMesh){o.castShadow=false;o.receiveShadow=true;}});
+  {const ms=new Set(goods.map(g=>g.material));IN.traverse(o=>{if(o.isMesh){o.castShadow=false;o.receiveShadow=true;ms.add(o.material);}});for(const m of ms)if(m&&m.isMeshStandardMaterial)m.envMapIntensity=0.32;}
+  SH.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true;}});
+  /* ---- the doors: two glass leaves that swing out when someone comes to them ---- */
+  {const leaves=[];[[DU0,1],[DU1,-1]].forEach(([hu,sd])=>{const g=new THREE.Group();g.position.set(hu,F,sv0+0.1);G.add(g);const w=DW/2;
+      box(w,0.08,0.05,fr,sd*w/2,0.04,0,g);box(w,0.1,0.05,fr,sd*w/2,2.4,0,g);box(0.06,2.44,0.05,fr,sd*0.03,1.22,0,g);box(0.06,2.44,0.05,fr,sd*(w-0.03),1.22,0,g);
+      const gl=plane(w-0.1,2.3,glass,sd*w/2,1.22,0,0,0,g);box(0.03,0.9,0.05,chrome,sd*(w-0.16),1.1,-0.06,g);box(0.03,0.9,0.05,chrome,sd*(w-0.16),1.1,0.06,g);
+      if(sd>0){const t=canvasTex(256,128,(x,W,H)=>{x.clearRect(0,0,W,H);x.fillStyle='rgba(255,255,255,.92)';x.font='700 38px '+GAS_FONT;x.textAlign='center';x.fillText('PUSH',W/2,52);x.font='600 22px '+GAS_FONT;x.fillText('OPEN 24 HRS',W/2,90);});
+        const o=new THREE.Mesh(new THREE.PlaneGeometry(0.4,0.2),new THREE.MeshBasicMaterial({map:t,transparent:true,depthWrite:false,side:THREE.DoubleSide}));o.position.set(sd*w/2,1.45,-0.03);g.add(o);}
+      leaves.push({g,sd});});
+    GAS.doors={leaves,k:0};}
+  /* ---- what you bump into ---- */
+  const y0=GAS.y0,seg=(ua,va,ub,vb,y1,yb)=>{const a=gsW(ua,0,va),c=gsW(ub,0,vb);gridAdd(WALLS,Math.min(a.x,c.x),Math.min(a.z,c.z),Math.max(a.x,c.x),Math.max(a.z,c.z),{ax:a.x,az:a.z,bx:c.x,bz:c.z,y0:y0+(yb||-2),y1:y0+(y1||par+0.2),hy:y0+(y1||par+0.2),shop:true});};
+  const post=(u,v,r,h)=>{const w=gsW(u,0,v);gridAdd(POSTS,w.x,w.z,w.x,w.z,{x:w.x,z:w.z,r,y:y0,h:h||2});};
+  // the store's shell, the door left open
+  seg(su0,sv0,su0,sv1);seg(su1,sv0,su1,sv1);seg(su0,sv1,su1,sv1);seg(su0,sv0,DU0,sv0);seg(DU1,sv0,su1,sv0);
+  // inside: the counter, the aisles, the chest, the coffee counter, the coolers' face, the cases
+  seg(ku0-0.3,kv0,ku0-0.3,kv1,kH+F);seg(ku0-0.3,kv0,su1,kv0,kH+F);seg(ku0-0.3,kv1,su1,kv1,kH+F);
+  for(const u of [22.4,25.0,27.6]){seg(u-0.45,45.3,u-0.45,50.4,1.6);seg(u+0.45,45.3,u+0.45,50.4,1.6);seg(u-0.45,45.3,u+0.45,45.3,1.6);seg(u-0.45,50.4,u+0.45,50.4,1.6);}
+  seg(29.4,49.3,30.8,49.3,1);seg(29.4,50.3,30.8,50.3,1);seg(29.4,49.3,29.4,50.3,1);seg(30.8,49.3,30.8,50.3,1);
+  seg(29.2,51.1,30.7,51.1,1.3);seg(29.2,52.1,30.7,52.1,1.3);seg(29.2,51.1,29.2,52.1,1.3);seg(30.7,51.1,30.7,52.1,1.3);
+  seg(31.3,sv1-T-0.7,su1,sv1-T-0.7,1.1);seg(su0,sv1-T-0.85,30.9,sv1-T-0.85,2.5);seg(su0+T+0.4,45.6,su0+T+0.4,51.2,2.0);
+  // outside: the canopy columns, the islands (cars can't drive over them), the pumps, the bollards, the sign, the ice chest
+  for(const iv of IS){for(let u=iu0+0.3;u<=iu1-0.29;u+=0.75)post(u,iv,0.58,1.0);for(const u of [iu0-0.35,iu1+0.35])post(u,iv,0.12,1.0);}
+  for(const d of [-0.9,0.9])post(53.8,18.6+d,0.2,6);seg(21.35,42.15,23.05,42.15,1.3);seg(21.35,42.95,23.05,42.95,1.3);
+  for(const u of [20.6,25.5,28.6,32.4,35.4])if(Math.abs(u-30.5)>1.3)post(u,41.35,0.12,1.0);
+  post(38.1,46,0.85,1.6);post(3.2,40,0.4,1.4);post(pu0+1.2,pv1-1.2,0.18,8);post(pu1-1.2,pv1-1.2,0.18,8);post(pu0+1.2,26,0.18,8);
+  seg(2.5,pv1-2.9,4.5,pv1-2.9,1.5);seg(2.5,pv1-1.5,4.5,pv1-1.5,1.5);seg(2.5,pv1-2.9,2.5,pv1-1.5,1.5);seg(4.5,pv1-2.9,4.5,pv1-1.5,1.5);
+  // the ground to stand and drive on: the pad, the driveways, the store's floor and walk
+  const surf=(u0,v0,u1,v1,y)=>{const o=[gsW(u0,0,v0),gsW(u1,0,v0),gsW(u1,0,v1),gsW(u0,0,v1)].map(p=>[p.x,p.z]),L={o,h:[],y:y0+y-0.03},bb=bbox(o);gridAdd(SURFG,bb[0],bb[1],bb[2],bb[3],{L,kind:'plaza',dy:0.03,gas:true});return L;};
+  surf(pu0,pv0,pu1,pv1,0);for(const [a,b] of S.drives)surf(a,12.3,b,15.6,0.025);
+  GAS.room=surf(su0-1.5,41.6,su1+1.5,sv1,F);surf(36,44,38.6,53,F);
+  /* ---- night: the canopy and the store light the lot (the lamp term), the lot poles too ---- */
+  if(typeof LAMPS!=='undefined'){for(const [u,v] of [[20,22],[36,22],[20,32],[36,32],[28,27]]){const w=gsW(u,cH-0.3,v);LAMPS.push({x:w.x,y:w.y,z:w.z,c:0xf2f4ff,k:0.7});}
+    {const w=gsW(28,F+CH-0.3,48.5);LAMPS.push({x:w.x,y:w.y,z:w.z,c:0xfff4e6,k:0.3});}
+    for(const [u,y,v] of GAS.lampPts){const w=gsW(u,y,v);LAMPS.push({x:w.x,y:w.y,z:w.z,c:0xf6f0e0});}}
+  gasClerkMake();
+  // the moving nozzle and hose for filling up
+  {const m=new THREE.Mesh(GAS.nzG,new THREE.MeshStandardMaterial({color:0x1c1e21,roughness:0.45,metalness:0.3}));m.visible=false;m.castShadow=true;scene.add(m);GAS.mnz=m;
+    const h=new THREE.Mesh(new THREE.BufferGeometry(),new THREE.MeshStandardMaterial({color:0x17191b,roughness:0.6}));h.visible=false;h.frustumCulled=false;h.castShadow=true;scene.add(h);GAS.mho=h;}}
+function gasMerge(){if(GAS.merged||!GAS.ST)return;try{if(typeof TH!=='undefined'&&!TH)throw 0;for(const g of [GAS.ST,GAS.SH,GAS.IN]){mergeGroupsFix(g);shopDedupMats(g);TR.merge(g);}GAS.merged=true;}catch(e){return;}
+  try{mergeGroupsFix(GAS.GL);TR.merge(GAS.GL);}catch(e){}
+  GAS.ST.traverse(o=>{if(o.isMesh)o.castShadow=false;});GAS.IN.traverse(o=>{if(o.isMesh)o.castShadow=false;});GAS.SH.traverse(o=>{if(o.isMesh)o.castShadow=true;});}
+/* ---- the clerk ---- */
+const GAS_CLERK={name:'Clerk',sex:'m',build:'avg',skin:3,hair:'black',hstyle:'short',hat:'cap',hatC:0x0d5f66,top:{type:'polo',c:0x0d5f66,sleeve:'short'},bot:{type:'pants',c:0x2a2c30},shoes:0x111111,sole:0x111111,index:5};
+function gasClerkMake(){const g=buildNPC(GAS_CLERK),node=new THREE.Group();node.add(g);g.traverse(o=>{if(o.isMesh)o.castShadow=true;});scene.add(node);
+  const S=window.GAS_STATION,w=gsW(GAS.ku1+0.45,GS.FY,46.4),psi=Math.atan2(S.uz,-S.ux);   // facing -u: across the counter
+  GAS.clerk={g,node,x:w.x,z:w.z,psi,psi0:psi};node.position.set(w.x,GAS.y0+GS.FY,w.z);node.rotation.set(0,psi,0);}
+function gasClerkStep(dt){const C=GAS.clerk;if(!C||!ME.it)return;if(camera.position.distanceTo(C.node.position)>55)return;const P=ME.it.pl,d=Math.hypot(P.x-C.x,P.z-C.z);
+  const want=d<10&&inGasStore(P.x,P.z,-0.5)?Math.atan2(-(P.z-C.z),P.x-C.x):C.psi0;C.psi+=clamp(wrapA(want-C.psi),-1.5*dt,1.5*dt);C.psi=C.psi0+clamp(wrapA(C.psi-C.psi0),-0.9,0.9);
+  C.node.rotation.set(0,C.psi,0);const g=C.g;npcPose(g,ME.t*0.8+5,0,dt);g.updateMatrixWorld(true);
+  const fw=new THREE.Vector3(Math.cos(C.psi),0,-Math.sin(C.psi)),rt=new THREE.Vector3(-fw.z,0,fw.x),base=new THREE.Vector3(C.x,GAS.y0+GS.FY+GAS.kH+0.06,C.z).addScaledVector(fw,0.55);
+  armTo(g,'L',base.clone().addScaledVector(rt,0.22),0.9,new THREE.Vector3(-0.3,-1,0.8));armTo(g,'R',base.clone().addScaledVector(rt,-0.22),0.9,new THREE.Vector3(-0.3,-1,-0.8));}
+function gasDoorStep(dt){const D=GAS.doors;if(!D)return;const c=gsW((GAS.door.u0+GAS.door.u1)/2,0,GAS.door.v);let near=false;
+  if(ME.it&&!ME.car&&Math.hypot(ME.it.pl.x-c.x,ME.it.pl.z-c.z)<2.6)near=true;
+  if(!near)for(const p of PEDS)if(p.mode!=='rag'&&Math.hypot(p.x-c.x,p.z-c.z)<2.2){near=true;break;}
+  const was=D.k;D.k=clamp(D.k+(near?1:-1)*dt*(near?2.4:1.3),0,1);if(was===0&&D.k>0&&sndOK()){const t=DAC.currentTime,k=sndAt(c);ring(t+0.02,1568,0.35,0.035*k);ring(t+0.18,1175,0.45,0.03*k);}
+  const e=ezs(D.k);for(const L of D.leaves)L.g.rotation.y=L.sd*e*1.35;}
+/* ---- fuel: which pump you're at and which car is beside it ---- */
+function gasPumpNear(){if(!GAS.ok||!ME.it)return null;const P=ME.it.pl;let best=null;
+  const q=gsL(P.x,P.z);if(q.u<20||q.u>36||q.v<19||q.v>35)return null;
+  for(const p of GAS.pumps)for(const s of [-1,1]){const f=gsW(p.u,0,p.v+s*0.95),d=Math.hypot(P.x-f.x,P.z-f.z);if(d>1.3||Math.abs(P.y-f.y)>1.2)continue;if(!best||d<best.d)best={p,s,d,f};}
+  if(!best)return null;let car=null,cd=1e9;
+  for(const v of CARS){if(!v.alive||!v.ph||v===DRIVE||Math.hypot(v.ph.u,v.ph.v)>0.6)continue;const q2=g6CarPt(v.ph.x,v.ph.z,v.ph.psi,v.halfLen||2.3,v.halfWid||0.95,0,best.f),d=Math.hypot(q2[0]-best.f.x,q2[2]-best.f.z);
+    // on this side of the island
+    const qc=gsL(v.ph.x,v.ph.z);if((qc.v-best.p.v)*best.s<0.4)continue;if(d<cd&&d<3.2){cd=d;car=v;}}
+  best.v=car;return best;}
+function gasCost(v){if(v.fuel==null)v.fuel=0.5;return Math.max(1,Math.ceil((1-v.fuel)*gasTank(v)*GAS.price));}
+function gasInteract(){if(!GAS.ok||!ME.it||ME.car||ME.rag||ME.dead)return null;const P=ME.it.pl;
+  if(GAS.fill){const F=GAS.fill;return {kind:'gasstop',a:{x:F.at.x,y:F.at.y-1.15,z:F.at.z},text:'E Stop'};}
+  if(inGasStore(P.x,P.z,-0.3)){const q=gsL(P.x,P.z),C=GAS.clerk;if(C&&q.u>31.2&&q.u<GAS.ku0&&q.v>GAS.kv0-0.4&&q.v<GAS.kv1+0.3)return {kind:'gasshop',a:{x:C.x,y:GAS.y0+GS.FY+0.5,z:C.z},text:'E Shop'};return null;}
+  const N=gasPumpNear();if(!N||!N.v||GAS.ret)return null;const a=gsW(N.p.u,0.1,N.p.v+N.s*0.32);
+  if((N.v.fuel==null?0.5:N.v.fuel)>0.985)return {kind:'gasfull',a:{x:a.x,y:a.y,z:a.z},text:'E Tank full',off:true};
+  return {kind:'gaspump',a:{x:a.x,y:a.y,z:a.z},N,text:'E Refuel  '+fmt$(gasCost(N.v))};}
+// the filler: behind the rear door on the side facing the pump
+function gasFiller(v,f){const c=Math.cos(v.ph.psi),s=Math.sin(v.ph.psi),dx=f.x-v.ph.x,dz=f.z-v.ph.z,sd=(dx*s+dz*c)>=0?1:-1,hl=v.halfLen||2.3,hw=v.halfWid||0.95,fo=-hl*0.58,l=sd*(hw+0.03);
+  return {p:new THREE.Vector3(v.ph.x+fo*c+l*s,(v.y||0)+0.88,v.ph.z-fo*s+l*c),n:new THREE.Vector3(s*sd,0,c*sd)};}
+function gasHose(from,to,out){const mid=from.clone().lerp(to,0.5);mid.y=Math.min(from.y,to.y)-0.55;const a=from.clone().addScaledVector(out,0.25);a.y-=0.3;
+  const g=new THREE.TubeGeometry(new THREE.CatmullRomCurve3([from,a,mid,to]),28,0.022,6,false);if(GAS.mho.geometry)GAS.mho.geometry.dispose();GAS.mho.geometry=g;GAS.mho.visible=true;}
+function gasFillStart(I){const N=I.N||gasPumpNear();if(!N||!N.v||GAS.fill)return;const v=N.v,money=(SAVE.cash||0)+(SAVE.bank||0);
+  if(money<1){toast('Not enough money for fuel');return;}const gal=gasTank(v),cap=Math.min(1,v.fuel+money/GAS.price/gal);
+  const F=gasFiller(v,N.f),P=ME.it.pl;
+  // the nozzle on your side of the pump nearest the car
+  let nz=null,bd=1e9;for(const z of GAS.nz){if(z.p!==N.p||z.s!==N.s)continue;const w=gsW(z.p.u+z.dx,0,z.p.v);const d=Math.hypot(w.x-v.ph.x,w.z-v.ph.z);if(d<bd){bd=d;nz=z;}}
+  // the one in the holster goes out to the car
+  const hide=new THREE.Matrix4().makeScale(0,0,0);GAS.NZ.setMatrixAt(nz.k,hide);GAS.HO.setMatrixAt(nz.k,hide);GAS.NZ.instanceMatrix.needsUpdate=true;GAS.HO.instanceMatrix.needsUpdate=true;
+  const top=gsW(nz.p.u+(nz.dx<0?-0.5:0.5),2.6,nz.p.v),hold=gsW(nz.p.u+nz.dx,1.16,nz.p.v+nz.s*0.36);
+  // you step up to the car's filler, facing it
+  const st=F.p.clone().addScaledVector(F.n,0.5);
+  GAS.fill={v,N,nz,gal,cap,f0:v.fuel,spent:0,t:0,top,hold,at:F.p,n:F.n,st,p0:{x:P.x,z:P.z},out:new THREE.Vector3(S_vx(),0,S_vz()).multiplyScalar(nz.s),tick:0,flow:0,dollars:0};
+  P.psi=Math.atan2(-(F.p.z-P.z),F.p.x-P.x);try{ME.it.node.rotation.set(0,P.psi,0);}catch(e){}
+  if(sndOK()){const t=DAC.currentTime,k=1;thump(t,140,80,0.12,0.12*k);ring(t+0.1,2093,0.12,0.03);}}
+function S_vx(){return window.GAS_STATION.vx;}function S_vz(){return window.GAS_STATION.vz;}
+function gasFillStop(why){const F=GAS.fill;if(!F)return;GAS.fill=null;let amt=Math.round(F.spent);if(F.v.fuel>F.f0+0.003)amt=Math.max(1,amt);
+  if(amt>0){let a=amt;const c=Math.min(SAVE.cash||0,a);if(c>0){pay(c,'cash');a-=c;}if(a>0)pay(Math.min(a,SAVE.bank||0),'bank');}
+  if(sndOK()){const t=DAC.currentTime;thump(t,180,120,0.08,0.1);ring(t+0.12,1760,0.25,0.04);ring(t+0.3,2349,0.3,0.035);}
+  if(amt>0)toast('Fuel: '+fmt$(amt)+(F.v.fuel>=0.995?' · full tank':why==='money'?' · that is all you can pay for':''));
+  GAS.ret={t:0,F};const el=g$('gasfill');if(el)el.style.display='none';}
+function gasNzPlace(p,dir){const m=GAS.mnz;m.position.copy(p);m.lookAt(p.clone().add(dir));m.rotateY(Math.PI);m.visible=true;}
+function gasFillStep(dt){const F=GAS.fill;
+  if(F){F.t+=dt;const v=F.v,P=ME.it&&ME.it.pl,mi=moveInput();
+    if(!P||ME.car||ME.dead||ME.rag||!v.alive||Math.hypot(v.ph.u,v.ph.v)>0.3||Math.hypot(mi.f,mi.r)>0.35||Math.hypot(P.x-F.at.x,P.z-F.at.z)>(F.t<0.5?4:1.6)){gasFillStop('cancel');}
+    else{// you step over to the filler (facing it), the nozzle comes out of the holster and into the car
+      if(F.t<0.45){const k0=ezs(clamp(F.t/0.4,0,1));P.x=F.p0.x+(F.st.x-F.p0.x)*k0;P.z=F.p0.z+(F.st.z-F.p0.z)*k0;P.psi=Math.atan2(F.n.z,-F.n.x);}
+      const k=clamp(F.t/0.75,0,1),e=ezs(k),p=F.hold.clone().lerp(F.at,e);p.y+=Math.sin(e*Math.PI)*0.35;gasNzPlace(p,F.n.clone().multiplyScalar(-1));
+      if(k<1||!F.hosed){gasHose(F.top,p.clone().add(new THREE.Vector3(0,0.06,0)),F.out);if(k>=1)F.hosed=true;}
+      // your hand on it
+      try{const g=ME.it.g;g.updateMatrixWorld(true);armTo(g,'R',p.clone().add(new THREE.Vector3(0,0.02,0)),1,new THREE.Vector3(0.3,-1,-0.6));}catch(e){}
+      if(F.t>0.9){const rate=1/7;const nv=Math.min(F.cap,v.fuel+rate*dt);F.spent+=(nv-v.fuel)*F.gal*GAS.price;v.fuel=nv;if(v.ph)v.ph.disabled=!!v.engDead;
+        // the pump running, a tick for each dollar
+        F.flow-=dt;if(F.flow<=0&&sndOK()){F.flow=0.16;const t=DAC.currentTime,kk=sndAt(F.at);burst(t,0.2,260,0.8,0.025*kk,'lowpass');}
+        const dl=Math.floor(F.spent);if(dl>F.dollars){F.dollars=dl;if(sndOK())ring(DAC.currentTime,2637,0.04,0.012);}
+        if(nv>=F.cap-1e-4)gasFillStop(nv>=0.999?'full':'money');}
+      gasFillHud(F);}}
+  const R=GAS.ret;if(R){R.t+=dt;const F0=R.F,k=clamp(R.t/0.6,0,1),e=ezs(k),p=F0.at.clone().lerp(F0.hold,e);p.y+=Math.sin(e*Math.PI)*0.3;gasNzPlace(p,new THREE.Vector3(0,-1,0));gasHose(F0.top,p.clone().add(new THREE.Vector3(0,0.06,0)),F0.out);
+    if(k>=1){GAS.ret=null;GAS.mnz.visible=false;GAS.mho.visible=false;const z=F0.nz;GAS.NZ.setMatrixAt(z.k,z.mN);GAS.HO.setMatrixAt(z.k,z.mH);GAS.NZ.instanceMatrix.needsUpdate=true;GAS.HO.instanceMatrix.needsUpdate=true;}}}
+function gasFillHud(F){let el=g$('gasfill');if(!el){el=document.createElement('div');el.id='gasfill';el.style.cssText='position:absolute;left:50%;bottom:calc(22% + env(safe-area-inset-bottom,0px));transform:translateX(-50%);display:flex;align-items:center;gap:12px;padding:8px 16px 8px 10px;background:rgba(14,16,18,.78);border-radius:6px;color:#fff;font:700 22px "Barlow Condensed",sans-serif;letter-spacing:.03em;pointer-events:none;z-index:7';(g$('ghud')||document.body).appendChild(el);}
+  const fu=F.v.fuel,key=Math.round(fu*100)+'|'+Math.floor(F.spent);el.style.display='flex';if(el._k===key)return;el._k=key;
+  let ring='';try{ring=g6Ring(fu,G6SVG.fuel,true);}catch(e){}
+  el.innerHTML='<div style="width:40px;height:40px">'+ring+'</div><div style="display:flex;flex-direction:column;line-height:1.05"><span style="font-size:15px;opacity:.7;text-transform:uppercase">Refueling · '+Math.round(fu*100)+'%</span><span>'+fmt$(F.spent)+'</span></div>';}
+/* ---- every frame ---- */
+function gasStep(dt){if(!GAS.ok)return;gasMerge();gasDoorStep(dt);gasClerkStep(dt);gasFillStep(dt);
+  if(UI.open==='gas'&&(!ME.it||ME.car||ME.rag||ME.dead||!inGasStore(ME.it.pl.x,ME.it.pl.z,-0.5)))uiClose();}
+/* ---- the counter: snacks ---- */
+function gasSnacks(){SAVE.snack=SAVE.snack||{};return SAVE.snack;}
+function gasOpen(){if(!ME.it)return;UI.open='gas';GAS.msg='';if(document.pointerLockElement)document.exitPointerLock();
+  let e=g$('ggas');if(!e){e=document.createElement('div');e.id='ggas';e.style.cssText='position:absolute;inset:0;pointer-events:auto';(g$('ghud')||document.body).appendChild(e);e.addEventListener('click',gasClick);}
+  e.hidden=false;gasRender();ME.lockWas=false;}
+function gasClose(){const e=g$('ggas');if(e)e.hidden=true;}
+function gasRender(){const el=g$('ggas');if(!el)return;const S=gasSnacks();
+  let h='<div class="gpanel" role="dialog" aria-label="Glades Gas and Go" style="left:auto;right:28px;top:50%;transform:translateY(-50%);animation:none;width:min(420px,calc(100vw - 32px));border-top-color:#ff7a2f">'+
+    '<div class="eyebrow">Gardenia Causeway · Food mart</div><h3>Glades Gas &amp; Go</h3>'+
+    '<div class="wal">Cash<b>'+fmt$(SAVE.cash)+'</b> Bank<b>'+fmt$(SAVE.bank)+'</b></div>';
+  for(const it of GAS_ITEMS){const n=S[it.id]||0,full=n>=it.max;
+    h+='<div class="gitem"><div><div class="nm"><span style="display:inline-block;width:10px;height:10px;border-radius:2px;background:'+it.col+';margin-right:7px"></span>'+it.name+' <span style="opacity:.6;font-weight:500">'+fmt$(it.price)+'</span></div>'+
+      '<div class="gtag" style="margin-top:4px;opacity:.8">'+it.sub+' · you have '+n+'/'+it.max+'</div></div><div class="acts">'+
+      (full?'<span class="gtag">Full</span>':'<button type="button" class="gbtn" data-buy="cash" data-id="'+it.id+'"'+(SAVE.cash<it.price?' disabled':'')+'>Cash</button><button type="button" class="gbtn go" data-buy="bank" data-id="'+it.id+'"'+(SAVE.bank<it.price?' disabled':'')+'>Card</button>')+'</div></div>';}
+  h+='<div class="gtag" style="margin-top:8px;opacity:.75">Use them from the Items wheel: hold Tab, R for Items, Health (Q / E to pick).</div><div class="gmsg">'+(GAS.msg||'')+'</div>'+
+    '<div style="display:flex;justify-content:flex-end;margin-top:6px"><button type="button" class="gbtn go" data-close="1">Done</button></div></div>';
+  el.innerHTML=h;}
+function gasClick(e){const t=e.target.closest('button');if(!t){if(e.target.id==='ggas')uiClose();return;}
+  if(t.dataset.close){uiClose();return;}
+  if(t.dataset.buy){const it=GAS_ITEMS.find(i=>i.id===t.dataset.id);if(!it)return;const S=gasSnacks();if((S[it.id]||0)>=it.max){GAS.msg='You can\'t carry any more.';gasRender();return;}
+    if(!pay(it.price,t.dataset.buy)){GAS.msg='Not enough money.';gasRender();return;}S[it.id]=(S[it.id]||0)+1;saveGame();sndRegister();GAS.msg=it.name+': in your pocket.';gasRender();}}
+/* eat or drink one (from the wheel) */
+function gasUse(id){const S=gasSnacks();if(!(S[id]>0)||ME.dead||!ME.it)return false;S[id]--;saveGame();const it=GAS_ITEMS.find(i=>i.id===id);
+  if(id==='bar'){PLAYER.hp=Math.min(100,PLAYER.hp+40);}else{PLAYER.hp=Math.min(100,PLAYER.hp+15);try{STAM.v=1;STAM.ex=false;}catch(e){}}
+  try{hpShow();}catch(e){}
+  if(sndOK()){const t=DAC.currentTime;if(id==='bar'){for(let i=0;i<5;i++)burst(t+i*0.05,0.04,3800+Math.random()*1500,2,0.02,'bandpass');thump(t+0.4,120,90,0.08,0.05);}
+    else{ring(t,520,0.05,0.02);for(let i=0;i<4;i++)thump(t+0.18+i*0.22,160,110,0.09,0.06);}}
+  toast(it.name+(id==='bar'?': +40 health':': stamina refilled, +15 health'));return true;}
+/* ---- the map: a pump ---- */
+function gasIcon(x,s){x.save();x.scale(s,s);x.fillStyle='#ffffff';x.fillRect(-4.5,-5,6,10);x.fillStyle='#0d5f66';x.fillRect(-3.3,-3.6,3.6,2.8);x.strokeStyle='#ffffff';x.lineWidth=1.3;x.beginPath();x.moveTo(1.5,-3);x.lineTo(4,-1);x.lineTo(4,3.5);x.lineTo(2.6,3.5);x.stroke();x.restore();}
+function gasBlips(x,toScreen,W,H){if(!GAS.ok)return;const c=gsW(28,0,27),q=toScreen(c.x,c.z);if(!q)return;const R=W/2-14;let dx=q[0]-W/2,dy=q[1]-H/2;const l=Math.hypot(dx,dy);if(l>R){if(l>R*1.6)return;dx*=R/l;dy*=R/l;}
+  x.save();x.translate(W/2+dx,H/2+dy);x.beginPath();x.arc(0,0,8,0,TAU);x.fillStyle='#0d5f66';x.fill();x.lineWidth=1.5;x.strokeStyle='#ff7a2f';x.stroke();gasIcon(x,0.85);x.restore();}
+function gasMapBlip(x,P){if(!GAS.ok)return;const c=gsW(28,0,27),q=P(c.x,c.z);x.save();x.translate(q[0],q[1]);x.beginPath();x.arc(0,0,9,0,TAU);x.fillStyle='#0d5f66';x.fill();x.lineWidth=2;x.strokeStyle='#ff7a2f';x.stroke();gasIcon(x,1);x.restore();}
+window.BAY_GAS=()=>({dbgNear:(x,z)=>({w:gridAt(WALLS,x,z).filter(w=>Math.min(Math.hypot(w.ax-x,w.az-z),Math.hypot(w.bx-x,w.bz-z))<6).map(w=>[w.ax.toFixed(1),w.az.toFixed(1),w.bx.toFixed(1),w.bz.toFixed(1),w.y0,w.y1]),p:gridAt(POSTS,x,z).filter(p=>Math.hypot(p.x-x,p.z-z)<4).map(p=>[p.x.toFixed(1),p.z.toFixed(1),p.r,p.y,p.h])}),GAS,GS,gasInteract,gasFillStart,gasFillStop,gasPumpNear,gasOpen,gasClick,gasRender,gasUse,gsW,gsL,inGasStore,gasSnacks,gasCost});
 
 function toolW(u,y,v){const S=window.TOOL_SHOP;return new THREE.Vector3(S.A.x+S.ux*u+S.vx*v,(TSHOP.y||0)+y,S.A.z+S.uz*u+S.vz*v);}
 function toolL(x,z){const S=window.TOOL_SHOP,dx=x-S.A.x,dz=z-S.A.z;return {u:dx*S.ux+dz*S.uz,v:dx*S.vx+dz*S.vz};}
@@ -26970,6 +27443,9 @@ TRPAR.run=function(B,h){const T=TRPAR,t0=performance.now();
 // newest first; the top entry is what the "updated" card lists
 const CHANGELOG=[
   {title:'What\'s new',notes:[
+    'New: Glades Gas and Go, a gas station on the empty lot at Gardenia Causeway and New Road (a pump on the map). Four pumps under a canopy, two driveways off the causeway, a price sign, and a food mart you can walk into: coolers of drinks, three aisles of snacks, a coffee and slush counter, an ice cream chest and a clerk at the counter',
+    'Fill up: park beside a pump, get out and walk up to it. The prompt shows what a full tank costs; press E and the nozzle goes into the car and the tank fills (E again stops it). It is paid when you are done, from cash first, then your card',
+    'Snacks: at the counter (E) buy Swole Bar protein bars (+40 health) and Gator-Aid sports drinks (full stamina, +15 health), up to five of each. Use them from the Items wheel: hold Tab, R for Items, then Health (Q and E pick which)',
     'Shader warm-up done the way engines do it: every shader is queued at once and the graphics driver compiles them side by side, instead of one at a time with the game stopping after each to read its error log. The loading screen counts them off and keeps moving while it waits',
     'Only the shader versions the game actually draws with are built: with post-processing on (the default) it no longer also builds a second set for drawing straight to the screen, which it never does. 91 shader programs instead of 163, and none built mid-game (checked in a gunfight)',
     'Much faster loading, done the way big studios do it. The work that comes out the same every time (the ground textures, how each police car fits its lights) is saved on your PC after the first launch and read back after that, and checked against the code and car shapes so an update never uses stale data. In tests the load went from about 84 to 57 seconds the first time and 41 seconds after that',
@@ -27449,7 +27925,7 @@ function lampsTerm(){const W=window.BAY_LAMPW,C=window.BAY_LAMPC;if(!W)return;co
   const NL=W.length;
   if(!k){for(let i=0;i<NL;i++)if(W[i].w)W[i].w=0;return;}
   const ord=lampOrder(),nl=LT.lamps.length;
-  let j=0;for(let i=0;i<NL;i++){const e=ord[i];if(!e||i<nl)continue;const l=e[1],w=3*k*clamp(1.6-Math.sqrt(e[0])/150,0,1);if(w<=0)continue;W[j].set(l.x,l.y,l.z,w);_lcol.setHex(lampCol(l.x,l.z));C[j].set(_lcol.r,_lcol.g,_lcol.b);j++;}
+  let j=0;for(let i=0;i<NL;i++){const e=ord[i];if(!e||i<nl)continue;const l=e[1],w=3*k*(l.k||1)*clamp(1.6-Math.sqrt(e[0])/150,0,1);if(w<=0)continue;W[j].set(l.x,l.y,l.z,w);_lcol.setHex(l.c||lampCol(l.x,l.z));C[j].set(_lcol.r,_lcol.g,_lcol.b);j++;}
   for(;j<NL;j++)if(W[j].w)W[j].w=0;}
 function gfxFrame(dt,t){try{todCycle(dt||0.016);}catch(e){console.warn('cycle',e);}occStep();try{lampsTerm();}catch(e){console.warn('lamps term',e);}try{npcLodStep(dt||0.016);}catch(e){}try{blobsStep();}catch(e){console.warn('blobs',e);}try{lightsFrame();}catch(e){console.warn('lights',e);}try{shadowRates();}catch(e){console.warn('shrates',e);}try{beamsStep(dt);}catch(e){console.warn('beams',e);}
   try{windowsStep(t);}catch(e){}try{reflStep();}catch(e){console.warn('refl',e);}
@@ -27751,7 +28227,7 @@ function drawMini(){if(!ME.it)return;
   {const rr=34;x.beginPath();x.moveTo(rr,0);x.arcTo(W,0,W,H,rr);x.arcTo(W,H,0,H,rr);x.arcTo(0,H,0,0,rr);x.arcTo(0,0,W,0,rr);x.closePath();x.clip();}
   miniLayer(x,W,H,cx,cy,rot,k,px,pz);
   const toScreen=(wx,wz)=>{const dx=(wx-o.x)*MINI_SCALE*k,dz=(wz-o.z)*MINI_SCALE*k,c=Math.cos(rot),s=Math.sin(rot);return[cx+dx*c-dz*s,cy+dx*s+dz*c];};
-  try{gpsMini(x,toScreen,W,H);}catch(e){}try{wantedMini(x,toScreen,W,H);}catch(e){}miniBlip(x,toScreen,W,H);try{shopBlips(x,toScreen,W,H);}catch(e){}try{toolBlips(x,toScreen,W,H);}catch(e){}try{clothBlips(x,toScreen,W,H);}catch(e){}try{stationBlip(x,toScreen);}catch(e){}
+  try{gpsMini(x,toScreen,W,H);}catch(e){}try{wantedMini(x,toScreen,W,H);}catch(e){}miniBlip(x,toScreen,W,H);try{shopBlips(x,toScreen,W,H);}catch(e){}try{toolBlips(x,toScreen,W,H);}catch(e){}try{clothBlips(x,toScreen,W,H);}catch(e){}try{gasBlips(x,toScreen,W,H);}catch(e){}try{stationBlip(x,toScreen);}catch(e){}
   // a soft shade along the top, for the readouts
   {const g=x.createLinearGradient(0,0,0,H*0.3);g.addColorStop(0,'rgba(10,6,22,.55)');g.addColorStop(1,'rgba(10,6,22,0)');x.fillStyle=g;x.fillRect(0,0,W,H*0.3);}
   if(GPS.wp&&GPS.route){const G=gpsGraph(),R=GPS.route;let rem=0;for(let i=GPS.ri+1;i<R.length;i++)rem+=Math.hypot(G.X[R[i]]-G.X[R[i-1]],G.Z[R[i]]-G.Z[R[i-1]]);
@@ -27804,7 +28280,7 @@ function step(dt){try{bgBuildStep(dt);}catch(e){console.warn('bg build',e);}if(M
     else if(ME.rag){const R=ME.rag,P=ME.it.pl;if(R.mode!=='up'){P.x=R.p[0].x;P.z=R.p[0].z;P.y=groundAt(P.x,P.z,R.p[0].y+0.5).y;}}
     else{// on foot: a car coming into you knocks you down
       const P=ME.it.pl,riding=NET.ride&&!NET.ride.seq,h=!riding&&!ME.climb&&!ME.dead&&carHitting(P.x,P.z,P.y,0.3);if(h){ME.punch=null;WANT.surr.on=false;knockDown(h);carHitHurt(h);}else if((WANT.surr.on||WANT.busted)&&!ME.climb){wSurrPose(dt);}else{playStep(dt);playerFightStep(dt);}}t0=pfT('player',t0);
-    shopStep(dt);try{toolStep(dt);}catch(e){console.warn('tools',e);}try{clothStep(dt);}catch(e){console.warn('cloth',e);}try{netStep(dt);}catch(e){console.warn('net',e);}if(NET.ride&&!NET.ride.seq)try{netRidePlace();}catch(e){}wpStep(dt);fxStep(dt);t0=pfT('guns',t0);
+    shopStep(dt);try{toolStep(dt);}catch(e){console.warn('tools',e);}try{clothStep(dt);}catch(e){console.warn('cloth',e);}try{gasStep(dt);}catch(e){console.warn('gas',e);}try{netStep(dt);}catch(e){console.warn('net',e);}if(NET.ride&&!NET.ride.seq)try{netRidePlace();}catch(e){}wpStep(dt);fxStep(dt);t0=pfT('guns',t0);
     if(NET.on&&!(DRIVE&&!ME.seq)&&!(NET.ride&&!NET.ride.seq))try{NET.pzC=nwPoseOut(ME.it.g);NET.pzT=ME.t;}catch(e){}
     if(!DRIVE&&!ME.car){const P=ME.it.pl;PED.x=P.x;PED.z=P.z;PED.y=P.y;}   // traffic must always know where you really are
     TR.setPlayer(DRIVE?DRIVE.ph:ME.car?ME.car.ph:PED);TR.police.frame(dt);TR.frame(dt);t0=pfT('traffic',t0);trafficDamageStep(dt);trafficPanelsStep(dt);t0=pfT('traffic damage',t0);placeCam(dt);TR.visuals(dt);trafficLampsPost();flatPost(dt);TR.audio();
