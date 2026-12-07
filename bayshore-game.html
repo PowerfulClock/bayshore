@@ -23653,7 +23653,7 @@ function wpStop(){const w=g$('gwasted');if(w){w.hidden=true;w.classList.remove('
   if(UI.open)uiClose();WP.wheel=null;const wh=g$('gwheel');if(wh)wh.hidden=true;MOUSE.l=MOUSE.r=false;SHOOTERS.length=0;FLATS.length=0;SMOKERS.length=0;fxClear();}
 // a car into you: hard enough, it kills
 function carHitHurt(h){if(ME.dead)return;const d=h.spd>5.5?(h.spd-4.5)*10:0;if(!d)return;PLAYER.hp-=d;PLAYER.regenT=8;hpShow();hurtFlash(1);if(PLAYER.hp<=0){PLAYER.hp=0;playerDie(new THREE.Vector3(h.vx,0,h.vz).normalize());}}
-function hurtFlash(k){const e=g$('ghurt');if(!e)return;e.style.transition='none';e.style.opacity=Math.min(1,k);void e.offsetWidth;e.style.transition='opacity .9s';e.style.opacity=PLAYER.hp<35?0.45:0;}
+let HURT_T=0;function hurtFlash(k){HURT_T=performance.now();const e=g$('ghurt');if(!e)return;e._t=null;e.style.transition='none';e.style.opacity=Math.min(1,k);void e.offsetWidth;e.style.transition='opacity .9s';e.style.opacity=PLAYER.hp<35?0.45:0;}
 
 /* ---------------------------------------------------------------------------
    Drive-by: the handgun out of the window
@@ -27461,13 +27461,7 @@ TRPAR.run=function(B,h){const T=TRPAR,t0=performance.now();
 // newest first; the top entry is what the "updated" card lists
 const CHANGELOG=[
   {title:'What\'s new',notes:[
-    'Busted: the guns you were carrying are taken (the ones left in your car stay yours), so the gun shop sells them to you again instead of saying Yours',
-    'Gas station driveways: the sidewalk is cut where they cross it, and they ramp smoothly up from the street',
-    'Gas station: the lot and driveways are now the same asphalt as the street',
-    'Settings: Show coordinates (Graphics, Display) puts your X, Z and height and the way you are facing on screen, to make places easy to point to',
-    'New: Glades Gas and Go, a gas station on the empty lot at Gardenia Causeway and New Road (a pump on the map). Four pumps under a canopy, two driveways off the causeway, a price sign, and a food mart you can walk into: coolers of drinks, three aisles of snacks, a coffee and slush counter, an ice cream chest and a clerk at the counter',
-    'Fill up: park beside a pump, get out and walk up to it. The prompt shows what a full tank costs; press E and the nozzle goes into the car and the tank fills (E again stops it). It is paid when you are done, from cash first, then your card',
-    'Snacks: at the counter (E) buy Swole Bar protein bars (+40 health) and Gator-Aid sports drinks (full stamina, +15 health), up to five of each. Use them from the Items wheel: hold Tab, R for Items, then Health (Q and E pick which)'
+    'The red at the edge of the screen when you are hurt now fades once your health comes back up (or you respawn) instead of staying on'
   ]}
 ];
 function updCard(head,sub,list,buttons){const old=document.getElementById('updCard');if(old)old.remove();
@@ -28152,7 +28146,7 @@ function coordsHud(){let e=g$('gcoords');const on=!!CFG.gfx.coords;if(!e){if(!on
   // heading as a compass bearing (north is -z)
   const b=((90-psi*180/Math.PI)%360+360)%360,dirs=['N','NE','E','SE','S','SW','W','NW'],c=dirs[Math.round(b/45)%8];
   const t='X '+x.toFixed(1)+'   Z '+z.toFixed(1)+'\nY '+y.toFixed(2)+'   '+Math.round(b)+'° '+c;if(e._t!==t){e._t=t;e.textContent=t;}}
-function hud(dt){drawMini();try{coordsHud();}catch(e){}try{g6Frame(dt);}catch(e){}{const e=g$('gfps'),h=!CFG.gfx.fps;if(e.hidden!==h)e.hidden=h;}fpsN++;fpsT+=dt;if(fpsT>0.5){if(CFG.gfx.fps){const h=PF.hit&&performance.now()-PF.hit.at<10000?PF.hit:null;g$('gfps').textContent=Math.round(fpsN/fpsT)+' fps · '+TR.stats().cars+' cars'+(h?' · hitch '+h.gap+' ms ('+h.top+(h.top.includes('graphics')?'':' '+h.tv+' ms')+')'+h.ev:'');}fpsN=0;fpsT=0;}
+function hud(dt){drawMini();{const e=g$('ghurt');if(e&&performance.now()-HURT_T>950){const t=PLAYER.hp>0&&PLAYER.hp<35&&!ME.dead?0.45:0;if(e._t!==t){e._t=t;e.style.transition='opacity 1.2s';e.style.opacity=t;}}}try{coordsHud();}catch(e){}try{g6Frame(dt);}catch(e){}{const e=g$('gfps'),h=!CFG.gfx.fps;if(e.hidden!==h)e.hidden=h;}fpsN++;fpsT+=dt;if(fpsT>0.5){if(CFG.gfx.fps){const h=PF.hit&&performance.now()-PF.hit.at<10000?PF.hit:null;g$('gfps').textContent=Math.round(fpsN/fpsT)+' fps · '+TR.stats().cars+' cars'+(h?' · hitch '+h.gap+' ms ('+h.top+(h.top.includes('graphics')?'':' '+h.tv+' ms')+')'+h.ev:'');}fpsN=0;fpsT=0;}
   hudT-=dt;if(hudT>0)return;hudT=0.3;if(!DRIVE&&!ME.seq)setHint();const P=ME.it.pl;let best=null,bd=1e9;for(const q of gridAt(RPTS,P.x,P.z)){const d=Math.hypot(q.x-P.x,q.z-P.z);if(d<bd){bd=d;best=q;}}
   g$('gRoad').textContent=best&&bd<30?best.r.name:'Bayshore';}
 
