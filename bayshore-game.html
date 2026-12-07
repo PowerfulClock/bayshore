@@ -960,6 +960,18 @@ window.BAY_WD_EDIT=function(WD){try{
     ex=[W(pu0-0.5,17.4),W(pu1+0.5,17.4),W(pu1+0.5,pv1+0.5),W(pu0-0.5,pv1+0.5)];
   const bb=[1e9,1e9,-1e9,-1e9];padX.forEach(p=>{bb[0]=Math.min(bb[0],p[0]);bb[1]=Math.min(bb[1],p[1]);bb[2]=Math.max(bb[2],p[0]);bb[3]=Math.max(bb[3],p[1]);});
   window.GAS_STATION={O,ux,uz,vx,vz,PY:0.27,pu0,pu1,pv1,pad,padX,ex,bbX:bb,drives:[[9,17],[44.5,52.5]],name:'Glades Gas & Go'};
+  // curb cuts: the sidewalk is taken out where each driveway crosses it (gas.js lays a ramp there from the street up to the lot)
+  try{const S2=WD.surf;if(S2&&S2.walk){const U=p=>(p[0]-O.x)*ux+(p[1]-O.z)*uz,V=p=>(p[0]-O.x)*vx+(p[1]-O.z)*vz;
+    // keep the part of a ring where f(p)>=0 (Sutherland-Hodgman against one half-plane; every coordinate is interpolated)
+    const clip=(R,f)=>{const out=[];for(let i=0;i<R.length;i++){const a=R[i],b=R[(i+1)%R.length],fa=f(a),fb=f(b);if(fa>=0)out.push(a);if((fa>=0)!==(fb>=0)){const t=fa/(fa-fb);out.push(a.map((x,k)=>x+(b[k]-x)*t));}}return out;};
+    const area=R=>{let A=0;for(let i=0;i<R.length;i++){const a=R[i],b=R[(i+1)%R.length];A+=a[0]*b[1]-b[0]*a[1];}return Math.abs(A/2);};
+    for(const [da,db] of [[9,17],[44.5,52.5]]){const v0=8,v1=17.2,out=[];
+      for(const L of S2.walk){const R=L.o;if(L.h&&L.h.length||!R.some(p=>{const u=U(p),v=V(p);return u>da-60&&u<db+60&&v>v0-8&&v<v1+8;})){out.push(L);continue;}
+        const inR=R.some(p=>{const u=U(p),v=V(p);return u>da&&u<db&&v>v0&&v<v1;})||R.some((p,i)=>{const q=R[(i+1)%R.length];return (U(p)-da)*(U(q)-da)<0||(U(p)-db)*(U(q)-db)<0;});
+        if(!inR){out.push(L);continue;}
+        const parts=[clip(R,p=>da-U(p)),clip(R,p=>U(p)-db),clip(clip(clip(R,p=>U(p)-da),p=>db-U(p)),p=>v0-V(p)),clip(clip(clip(R,p=>U(p)-da),p=>db-U(p)),p=>V(p)-v1)];
+        for(const P of parts)if(P.length>=3&&area(P)>0.05)out.push(Object.assign({},L,{o:P,h:[]}));}
+      S2.walk=out;}}}catch(e){console.warn('gas curb cut',e);}
 }catch(e){console.warn('gas station',e);}};})();
 </script>
 <script>
@@ -19780,7 +19792,7 @@ function groundAt(x,z,fromY){const h=heightAt(x,z);let best=-1e9,kind='ground';
   if(h>best&&h<=fromY+0.5&&kind!=='walk'&&kind!=='road'&&kind!=='deck')return {y:h,kind:'ground'};
   return {y:best,kind};}
 // a car's road height (the tyres on the surface)
-function carY(x,z,prev){const r=roadAt(x,z,prev);if(r)return r.y+0.06;
+function carY(x,z,prev){{const g=gasRampY(x,z);if(g!=null)return g+0.03;}const r=roadAt(x,z,prev);if(r)return r.y+0.06;
   for(const s of gridAt(SURFG,x,z)){if((s.kind==='lot'||s.kind==='plaza')&&inPoly(x,z,s.L))return (s.L.y!=null?s.L.y:heightAt(x,z))+0.03;}
   // the junction corners (curb returns) are outside every centre line's half width: the nearest street's height
   let best=null,bd=1e9;for(const q of gridAt(RPTS,x,z)){const d=Math.hypot(q.x-x,q.z-z);if(d<bd&&(prev==null||Math.abs(q.y-prev)<2.5)){bd=d;best=q;}}
@@ -24526,6 +24538,9 @@ const GAS_ITEMS=[{id:'bar',name:'Swole Bar',sub:'Protein bar · +40 health',pric
   {id:'drink',name:'Gator-Aid',sub:'Sports drink · full stamina, +15 health',price:3,max:5,col:'#3aa0e8'}];
 function gsW(u,y,v){const S=window.GAS_STATION;return new THREE.Vector3(S.O.x+S.ux*u+S.vx*v,S.PY+y,S.O.z+S.uz*u+S.vz*v);}
 function gsL(x,z){const S=window.GAS_STATION,dx=x-S.O.x,dz=z-S.O.z;return {u:dx*S.ux+dz*S.uz,v:dx*S.vx+dz*S.vz};}
+// the height of a driveway ramp at (x, z) (null off them): one even slope from the street to the lot
+function gasRampY(x,z){const S=window.GAS_STATION;if(!GAS.ok||!S)return null;const b=S.bbX;if(x<b[0]-6||x>b[2]+6||z<b[1]-6||z>b[3]+6)return null;const q=gsL(x,z);if(q.v<11.4||q.v>15.8)return null;
+  for(const [a,c] of S.drives)if(q.u>=a&&q.u<=c)return S.PY-0.145*clamp((15.8-q.v)/4.2,0,1);return null;}
 function inGasStore(x,z,m){if(!GAS.ok)return false;const q=gsL(x,z);m=m||0;return q.u>GS.SU0+GS.T+m&&q.u<GS.SU1-GS.T-m&&q.v>GS.SV0+GS.T+m&&q.v<GS.SV1-GS.T-m;}
 function gasTank(v){const hl=v.halfLen||2.3;return hl<2.15?12:hl>2.75?24:16;}
 /* the ground under the lot, levelled to the pad (and eased back into the land round it) before the terrain is built */
@@ -24580,11 +24595,9 @@ function gasBuild(){const S=window.GAS_STATION;if(!S||GAS.ok)return;GAS.ok=true;
   // the driveways: over the sidewalk at its own height, a lip down to the street
   const conc2=conc.clone();conc2.needsUpdate=true;conc2.repeat.set(8/5,3.8/5);const drvM=new THREE.MeshStandardMaterial({map:conc2,roughness:0.92,color:0xc4c4c4});
   GAS.drives=S.drives;
-  for(const [a,b] of S.drives){ASP.push(flat(b-a,15.6-12.3,drvM,(a+b)/2,0.025,(12.3+15.6)/2));
-    const g=new THREE.BufferGeometry(),P=[a,-0.13,11.75, b,-0.13,11.75, b,0.025,12.3, a,0.025,12.3];g.setAttribute('position',new THREE.Float32BufferAttribute(P,3));g.setIndex([0,2,1,0,3,2]);g.computeVertexNormals();
-    const m=new THREE.Mesh(g,drvM);m.receiveShadow=true;ST.add(m);ASP.push(m);
-    // the flared kerb returns either side
-    for(const [u,s] of [[a,-1],[b,1]]){const g2=new THREE.BufferGeometry(),Q=[u,-0.13,11.75, u+s*1.2,0.01,12.3, u,0.025,12.3, u,0.025,15.6, u+s*0.6,0.01,15.6];g2.setAttribute('position',new THREE.Float32BufferAttribute(Q,3));g2.setIndex(s>0?[0,1,2,2,1,4,2,4,3]:[0,2,1,2,4,1,2,3,4]);g2.computeVertexNormals();const m2=new THREE.Mesh(g2,drvM);ST.add(m2);ASP.push(m2);}}
+  // the driveways: a smooth ramp from the street, through the cut in the sidewalk, up to the lot
+  for(const [a,b] of S.drives){const g=new THREE.BufferGeometry(),P=[a,-0.145,11.6, b,-0.145,11.6, b,0,15.8, a,0,15.8];g.setAttribute('position',new THREE.Float32BufferAttribute(P,3));g.setIndex([0,2,1,0,3,2]);g.computeVertexNormals();
+    const m=new THREE.Mesh(g,drvM);m.receiveShadow=true;ST.add(m);ASP.push(m);}
   // the same asphalt as the street, its texture laid in world metres like the street's (so it matches where they meet)
   if(typeof MAT!=='undefined'&&MAT.asphalt){G.updateMatrixWorld(true);const v=new THREE.Vector3();for(const m of ASP){const P=m.geometry.attributes.position,uv=new Float32Array(P.count*2);
     for(let i=0;i<P.count;i++){v.fromBufferAttribute(P,i).applyMatrix4(m.matrixWorld);uv[i*2]=v.x/9;uv[i*2+1]=v.z/9;}m.geometry.setAttribute('uv',new THREE.BufferAttribute(uv,2));m.material=MAT.asphalt;}}
@@ -24821,7 +24834,8 @@ function gasBuild(){const S=window.GAS_STATION;if(!S||GAS.ok)return;GAS.ok=true;
   seg(2.5,pv1-2.9,4.5,pv1-2.9,1.5);seg(2.5,pv1-1.5,4.5,pv1-1.5,1.5);seg(2.5,pv1-2.9,2.5,pv1-1.5,1.5);seg(4.5,pv1-2.9,4.5,pv1-1.5,1.5);
   // the ground to stand and drive on: the pad, the driveways, the store's floor and walk
   const surf=(u0,v0,u1,v1,y)=>{const o=[gsW(u0,0,v0),gsW(u1,0,v0),gsW(u1,0,v1),gsW(u0,0,v1)].map(p=>[p.x,p.z]),L={o,h:[],y:y0+y-0.03},bb=bbox(o);gridAdd(SURFG,bb[0],bb[1],bb[2],bb[3],{L,kind:'plaza',dy:0.03,gas:true});return L;};
-  surf(pu0,pv0,pu1,pv1,0);for(const [a,b] of S.drives)surf(a,12.3,b,15.6,0.025);
+  surf(pu0,pv0,pu1,pv1,0);// the ramp as strips, each at its height (smooth enough to drive and walk)
+  for(const [a,b] of S.drives)for(let i=0;i<8;i++){const v0=11.6+i*0.525,t=(i+0.5)/8;surf(a,v0,b,v0+0.525,-0.145*(1-t));}
   GAS.room=surf(su0-1.5,41.6,su1+1.5,sv1,F);surf(36,44,38.6,53,F);
   /* ---- night: the canopy and the store light the lot (the lamp term), the lot poles too ---- */
   if(typeof LAMPS!=='undefined'){for(const [u,v] of [[20,22],[36,22],[20,32],[36,32],[28,27]]){const w=gsW(u,cH-0.3,v);LAMPS.push({x:w.x,y:w.y,z:w.z,c:0xf2f4ff,k:0.7});}
@@ -27100,7 +27114,7 @@ function wSurrPose(dt){const it=ME.it,g=it.g;npcPose(g,ME.t,0,dt);g.updateMatrix
   const P=it.pl;Object.assign(PED,{x:P.x,z:P.z,y:P.y,psi:P.psi,u:0,v:0});place();}
 function wBusted(){if(WANT.busted||ME.dead)return;WANT.busted=true;ME.dead=true;MOUSE.l=MOUSE.r=false;if(WP.wheel){WP.wheel=null;g$('gwheel').hidden=true;}if(UI.open)uiClose();if(PHONE.open)phoneToggle(false);
   wpSnapHolster();if(ME.car){ME.seq=null;finishOut(true);}
-  const lost=SAVE.cash,guns=[SAVE.hand,SAVE.long].filter(Boolean).length;SAVE.cash=0;SAVE.hand=null;SAVE.long=null;SAVE.hand2=null;SAVE.long2=null;saveGame();try{armPlayer(true);}catch(e){}
+  const lost=SAVE.cash,guns=[SAVE.hand,SAVE.long].filter(Boolean).length;{const gone=[SAVE.hand,SAVE.hand2,SAVE.long,SAVE.long2].filter(Boolean);if(SAVE.ownG)SAVE.ownG=SAVE.ownG.filter(id=>!gone.includes(id)||g6Stored().includes(id));}SAVE.cash=0;SAVE.hand=null;SAVE.long=null;SAVE.hand2=null;SAVE.long2=null;saveGame();try{armPlayer(true);}catch(e){}
   const cv=renderer.domElement;cv.style.transition='filter 1.2s';cv.style.filter='grayscale(.85) contrast(1.1) brightness(0.85)';
   const w=g$('gwasted');w.hidden=false;w.classList.add('busted');const b=w.querySelector('b');if(b)b.textContent='Busted';
   g$('gwastedSub').textContent=[lost>0?'You lost '+fmt$(lost)+' in cash':'',guns?'Your weapons were confiscated':''].filter(Boolean).join(' · ');requestAnimationFrame(()=>w.classList.add('on'));
@@ -27447,134 +27461,15 @@ TRPAR.run=function(B,h){const T=TRPAR,t0=performance.now();
 // newest first; the top entry is what the "updated" card lists
 const CHANGELOG=[
   {title:'What\'s new',notes:[
+    'Busted: the guns you were carrying are taken (the ones left in your car stay yours), so the gun shop sells them to you again instead of saying Yours',
+    'Gas station driveways: the sidewalk is cut where they cross it, and they ramp smoothly up from the street',
     'Gas station: the lot and driveways are now the same asphalt as the street',
     'Settings: Show coordinates (Graphics, Display) puts your X, Z and height and the way you are facing on screen, to make places easy to point to',
     'New: Glades Gas and Go, a gas station on the empty lot at Gardenia Causeway and New Road (a pump on the map). Four pumps under a canopy, two driveways off the causeway, a price sign, and a food mart you can walk into: coolers of drinks, three aisles of snacks, a coffee and slush counter, an ice cream chest and a clerk at the counter',
     'Fill up: park beside a pump, get out and walk up to it. The prompt shows what a full tank costs; press E and the nozzle goes into the car and the tank fills (E again stops it). It is paid when you are done, from cash first, then your card',
-    'Snacks: at the counter (E) buy Swole Bar protein bars (+40 health) and Gator-Aid sports drinks (full stamina, +15 health), up to five of each. Use them from the Items wheel: hold Tab, R for Items, then Health (Q and E pick which)',
-    'Shader warm-up done the way engines do it: every shader is queued at once and the graphics driver compiles them side by side, instead of one at a time with the game stopping after each to read its error log. The loading screen counts them off and keeps moving while it waits',
-    'Only the shader versions the game actually draws with are built: with post-processing on (the default) it no longer also builds a second set for drawing straight to the screen, which it never does. 91 shader programs instead of 163, and none built mid-game (checked in a gunfight)',
-    'Much faster loading, done the way big studios do it. The work that comes out the same every time (the ground textures, how each police car fits its lights) is saved on your PC after the first launch and read back after that, and checked against the code and car shapes so an update never uses stale data. In tests the load went from about 84 to 57 seconds the first time and 41 seconds after that',
-    'Cars are built when they are needed instead of all at once: four traffic models while loading and the rest in the background while you are in the menu (traffic uses each one once it is ready); your own cars when you call them; and the spare for a car you walk up to, built a moment before you take it. Several hundred MB less memory, with at most 8 spares kept',
-    'Street lamps cost less to draw at night: each pixel now skips the lamps out of reach with a quick distance check, and stops at the last lit one instead of going through all 48',
-    'Gunfights no longer freeze: the shaders the game draws with are now all built while it loads. Before, the loading warm-up built the wrong versions (for drawing straight to the screen, and before the graphics settings were applied), so every police car, officer and effect built its real one the first time it showed up, often mid-fight, freezing the game for up to a second each time',
-    'Smoke, muzzle flashes and dust from gunfire are drawn in a few batches instead of up to 90 separate sprites, and bullet holes in walls and the ground in one batch per kind instead of one each (up to 180): far fewer draw calls in a long gunfight',
-    'Faster loading: the police cars fit their light bars and LED heads once per model and reuse the fit for every other car of that model (the spare cruisers and the ones that come for you), about 15 seconds off the load and no stall when one is called in',
-    'Shooting from your car: bullets go through your own car (windows and body) instead of stopping in it',
-    'Aiming is true: aimed and standing still, every shot lands exactly on the dot (it used to scatter up to 5 degrees, nearly 2 m at 20 m, without the dot showing it). Firing fast opens it only a little; the camera kick is what moves your aim, so you can see and correct it. Shooting from the hip or on the run is looser, shown by a faint ring',
-    'The aim point is taken the instant you fire (it was a frame old), and hits on people follow their real build: broader or slimmer bodies, shoulders and neck included, so a dot on someone is a hit on them',
-    'A new reticle: a small clean dot that turns red when it is on a person; white hit markers, red for a kill',
-    'New: Pelican Threads, a clothing store in the corner of the glass condo block at Pelican Road and Flagler Road (a hanger on the map). Walk in through the sliding door: racks of shirts, a wall of trousers, a shoe wall, a hat wall, window mannequins, fitting rooms, and a clerk at the register',
-    'Buy clothes at the counter (E): shirts (tees, polos, button-ups, Hawaiian shirts, sweaters, hoodies, jackets, shirt and tie, blazers), pants (jeans, chinos, dress trousers, joggers, shorts, cargo shorts, skirts), hats (caps, beanies, bucket hats, fedoras, sun hats) and shoes (sneakers, runners, boots, dress shoes, loafers, sandals), each in several colours. Pick one to try it on, pay cash or card to keep it; anything you have bought you can put back on for free. Your clothes are saved for each character and your friends online see them',
-    'Witnesses are quicker on the phone: a call to the police now goes through 5 seconds after they start dialling, not 10, so you have half the time to stop them',
-    'Trees no longer reach up through the expressway: a tree standing under the deck or beside a raised road is grown to fit under it, or left out if it cannot fit, so no treetops sit on the carriageway, and cars on the deck no longer hit trunks standing on the ground below it',
-    'Police lights overhaul: every Bayshore PD cruiser carries the same full LED package, fitted to each model: the roof bar (front, rear and end heads, white takedowns in the middle), four grille heads, the push-bar heads, front and rear bumper heads, a deck bar inside the back glass, a visor bar inside the windshield, side heads front and rear, a head on each mirror and hideaways in the head and tail lamps. Each head is a row of individual LEDs, dark behind a clear lens when off',
-    'Real light patterns: triple-flash wig-wag, sweeps left to right and back, rapid quad flash, centre-out, outside-in and split, every group of heads on its own phase and each car on its own timing; parked at a scene a car switches to a calmer pattern with the front dimmed and the rear and sides working traffic',
-    'The lights light the world: each car throws its red and blue separately from its front, rear and sides, so the driver side washes blue and the passenger side red instead of everything turning purple. The road, sidewalks, walls, parked cars, trees and people all catch it and fade with distance, paint, glass and the road show its reflections, it stops at the first building in its way, and it glints on the water',
-    'The bars look right at any hour: crisp coloured heads in sunshine, a stronger glow at dusk, and at night bright heads with bloom (dimmed a little, as real bars do at night) and a vivid wash on everything around. Far off, each head is still a distinct point of light',
-    'Gunplay overhaul: recoil climbs over a few hundredths of a second and most of it settles back when you stop; each gun has its own climb, sideways kick, drift (the AK pulls right on a long burst), flip, sway, weight when aiming, flash and report, and no two shots sound or flash quite alike',
-    'Bullet impacts by surface: concrete, stucco, stone, brick, asphalt, metal, wood, glass towers, dirt, grass, gravel, sand and water each have their own dust, chips, splinters, sand spray or splash, sparks only off metal (thrown along the ricochet), their own mark and sound; marks lie on the slope they hit, come from a reused pool and fade after a couple of minutes',
-    'Hit reactions for everyone on foot, police included: flinches, staggers with real steps, lurches when running, a leg buckling, falls with the speed they had, and deaths that collapse, stagger or turn before going down (never thrown); each person has a balance that hits wear down; reactions blend in and out, and an officer\'s AI simply waits and carries on',
-    'Guns fall from dying hands and clatter to the ground; someone shot in the gun arm (not police) lets go of it; people knocked down get up onto their knees and push up, then hold the wound for a while, and the badly hurt stay down',
-    'Fixed: officers (and anyone running) no longer swing their body from side to side while chasing; only a real side-step turns the hips',
-    'Police on foot stay near their car: chasing a runner, they go only so far (about 35 m) before running back to the car together and coming after you in it',
-    'Police gunfights move naturally: officers hold their cover instead of hopping from end to end of the car, run to cover that is far and back or side-step to near cover with the gun up, flankers move to a spot then hold it and shoot; anyone stepping sideways or backwards now turns their hips into the step or backpedals, instead of sliding',
-    'Performance overhaul: the same world in about 40% fewer draw calls (around 2,200 down to 1,200-1,400 a frame downtown, shadows included), with nothing taken out and nothing drawn worse',
-    'Transforms are only worked out for what moved, and hidden things (stand-in cars, spare cars, merged-away parts) are skipped: that work is down 80-90% a frame; far less garbage made each frame, so fewer hitches',
-    'Near trees are drawn per kind for all of them at once; small city pieces, traffic lights and far terrain are drawn joined; traffic cars draw their plain parts together, each keeping its exact colour, roughness and shine; the minimap only repaints when it has moved',
-    'Fixed: the prompts on a car door slid along the car with you; they now stay on the door handle (and the ones at counters stay where they first appear)',
-    'New look, GTA 6 style: prompts now appear where you interact (the key in a circle and what it does), at the back of a car, on a car door, at counters and ATMs',
-    'Trunks: walk to the back of a car and press E to open it. R opens Storage (4, 6 or 8 slots by the size of the car) to leave guns in it or take them out; in your own car Tab opens the Loadout to choose which of the guns you own you carry. E closes it',
-    'You can now carry two sidearms and two longarms. Guns you have bought stay yours: anything you are not carrying waits in your own car for the Loadout, even after you are busted',
-    'The weapon wheel (hold Tab) is new: cards round the middle with the background blurred, R switches between Weapons and Items, Q and E go through the choices in a slot (fists or your melee weapon). The Items tab puts on and takes off the masks and hats you own',
-    'Parked cars show Break in, with Clone key greyed out for now',
-    'Driving: icons over the minimap show the engine and the fuel as rings, and a tracker icon in a police car. Cars now use fuel (a tank lasts about 25 minutes of ordinary driving; stolen cars are rarely full) and run dry; there is nowhere to refuel yet. Crashes, the front most of all, wear the engine down until it loses power and dies',
-    'Directions now show as a card over the minimap (Turn Right, 240 ft) with a teal route',
-    'Traffic that gets knocked no longer stops with its hazards on: it brakes for a moment and carries on, back the way it was going (a car that really cannot go on still stops)',
-    'Traffic gets out of the way of police with lights and siren: cars ahead slow and pull right over, up onto the pavement if the street is too narrow, and stop until the cruiser is past; cars coming the other way move over too',
-    'Turning traffic no longer cuts across the corner of the pavement: turns are kept off the kerb',
-    'Fixed: police and traffic cars with a shot-out tyre twisted on their wheels the same way',
-    'Fixed: a car with a shot-out tyre slowly twisted on its wheels as you drove, until the wheels stuck out from under the body',
-    'Shootouts with lots of police run much smoother when you look at them: each officer was drawn as about 110 separate pieces (vest, pouches, badge, belt, holsters, radio, pistol), now about 20, and police cars are drawn in fewer pieces too. Looking at a fight with eight officers went from about 4,400 draws a frame to about 2,400',
-    'Police bullets now do a set amount wherever they hit you: 10 for a pistol (15 for a rifle, 20 for a shotgun blast), and a police headshot no longer kills you outright',
-    'Swimming: walk or drop into deep water and you swim on the surface (W to swim, Shift to swim faster), with a front crawl, treading water when you stop, ripples and splashes. No guns or fists in the water. You wade out where it gets shallow and pull yourself up onto docks and sea walls up to about chest height. Officers stop at the edge instead of following you in',
-    'Cars no longer roll over from steering alone, however hard you turn. They still roll if they slide sideways fast into grass or a kerb, go off a ramp or land badly, and the roll now comes from those forces alone rather than a push that started the car spinning',
-    'A car that ends up on its roof or side stays there: no more rocking it back onto its wheels with the steering',
-    'Foot chases: officers run straight at you and cut the corner toward where you are heading (they used to swerve left and right the whole way, because the check meant for getting round a parked car kept going off). They run nearly as fast as your sprint and stay on you much longer before going back for the car',
-    'Losing the police: the red search area is much bigger at every level (six stars is still the whole city). Units work through it street by street, each taking the nearest street nobody has checked yet, outward from where you were last seen',
-    'Searching on foot: in built-up streets a unit pulls in at the kerb and the crew get out to check the gaps between buildings and round the backs, a few seconds at each corner, then go back to the car when their time is up',
-    'At night, searching cars sweep their pillar spotlights along both sides of the street, and officers on foot use torches. Get caught in a beam and they see you from much further away',
-    'What the police know is shown under the stars: a camera (CCTV), your face (or the mask they saw), a hanger (what you are wearing) and the vehicle. Change clothes and the hanger goes; take off the mask they saw and the face goes; get in another car and the vehicle goes. With nothing left, the stars go hollow',
-    'Robbing an ATM: when the alarm goes off, its camera gets your face and your clothes',
-    'Masks at Pelican Threads: a ski mask, a bandana and a hockey mask, in a few colours. K takes your mask off or puts it back on',
-    'Four stars and up, in a car: officers ram you from behind, and one car at a time pulls out when the lane beside you is clear, gets in front of you and brakes',
-    'Under five stars, arriving: no more swinging in sideways. Cars slow down in time, pull in at the kerb a way off, stop in a straight line and the crew get out; the next car goes past the first instead of stopping behind it',
-    '911 calls: the responding unit stops short of the scene, the officers get out and look around on foot, then search the area in the car',
-    'People overhaul: every person is now one continuous skinned body with real proportions and builds (slim, average, athletic, heavy; heights vary), sculpted faces (brow, eye sockets, nose, cheekbones, lips, jaw, chin, ears) and eyes that blink and look around',
-    'Hair you can see strands in: fades, crops, side parts, quiffs, curls, afros, braids, locs, buns, ponytails that swing, long hair that falls over the shoulders; beards, moustaches and stubble',
-    'Real clothes in layers: tees, polos, shirts with collars and buttons, guayaberas, Hawaiian shirts, hoodies with drawstrings, blazers and jackets, jeans with pockets, shorts, skirts, dresses; fabrics with weaves, prints and folds; sneakers, runners, dress shoes, sandals, boots, heels; caps, hats, sunglasses, watches, chains, bags and backpacks',
-    'A whole Miami population: 220 people generated from real looks (business, casual, beach, athletic, streetwear, tourist, retired, service, student, a night out), so outfits make sense and the same face never turns up twice at once; police officers rebuilt the same way with their full duty kit',
-    'Natural movement: everyone walks their own way (pace, stride, arm swing, posture, sway); strides match the ground they really cover so feet stay planted; turns speed up and slow down; walkers drift in pace and stop now and then',
-    'Standing around for real: weight shifts from foot to foot, arms rest one way then another, heads turn to cars and people going by, and now and then someone checks a watch, rubs their neck, adjusts a sleeve or looks at their phone',
-    'Vegetation overhaul: trees grown branch by branch, with leaf clusters, gaps and shade inside the crown: live oaks (some hung with Spanish moss), mahogany, gumbo limbo, royal poinciana in flower, slash pine, sea grape, flowering ornamentals, mangroves on the wild shore',
-    'Palms rebuilt: royal palms with their green crownshafts, curving coconut palms with folded fronds and coconuts, cabbage palms with booted trunks and fan heads, tall Mexican fan palms with skirts of dead leaves',
-    'Real grass: blades growing out of the ground round you (clipped lawns in town, longer verges, tall wild grass, sparse forest floor), following the terrain and its dryness, swaying in the wind',
-    'Ground plants: hibiscus, croton, ficus hedges and bird-of-paradise by the houses; saw palmetto and ferns under the woods; palmetto and sea grape clumps on wild land',
-    'One wind for everything: trees sway, leaves flutter, palm fronds whip at their tips, grass ripples in gusts; leaves and fronds glow when the sun is behind them',
-    'Trees switch detail one by one with distance, never grow into buildings or onto roads; grass and tree detail scale with the quality setting',
-    'Car and water reflections no longer redraw the trees, grass and the other cars: cheaper, and no more graphics warnings while driving',
-    'City overhaul: every building rebuilt by its architecture: glass towers with curtain walls, fins, sunshades and crowns; condos and hotels with balconies and glass railings on every floor; Art Deco on the beach with rounded corners, eyebrows, pastel stucco, speed lines and neon names; shops with storefronts, signs and awnings',
-    'Facades with real depth: windows set back in their openings (lit and shaded by the sun), frames and mullions, stucco, precast concrete, brick, stone and metal that all catch the light; glass that reflects the sky and the city around it',
-    'Street-level shops are exterior-only: lit window displays behind reflective glass, doors, pilasters and fascia signs that glow at night',
-    'Rooftops: packaged air units, condensers, ducts, vents, stair and lift housings, cooling towers, water tanks, dishes, antennas, rooftop pools on condos',
-    'Streets: trees in grated pits, benches, bins, hydrants, parking meters, newspaper boxes, bike racks, bus shelters, signal cabinets, transformers and real street-name signs at the corners; café tables outside restaurants',
-    'Roads and sidewalks: patched and cracked asphalt with oil stains and tar seams, gutters, storm drains and manhole covers; concrete slabs along the street; paved plazas with planted beds, palms and benches',
-    'The waterfront: seawalls and railings with a promenade, marinas full of boats, a boat ramp, waterside cafés; on the beach, lifeguard towers, umbrellas, loungers, boardwalks and dunes',
-    'Homes: tiled hip roofs with eaves, garage and front doors, driveways, mailboxes, hedges and flower beds',
-    'Terrain overhaul: the countryside has real shape now: eroded hills and ridgelines, valleys and hollows, rock escarpments and gullies, all blending smoothly into the city, roads and shore',
-    'The ground itself: detailed grass, soil with stones, rock, sand, forest litter and gravel, blended naturally by height and slope, with surface relief, ambient occlusion and per-material roughness',
-    'Natural variation: lush grass in damp hollows, dry straw on rises and slopes, worn gravel verges beside roads, wet mud at the water\'s edge',
-    'Finer terrain near you and lighter far away, with lighting that stays steady as detail changes',
-    'Atmosphere: haze that sits low in valleys and over the water and thins with height; a slightly lower, stronger midday sun',
-    'Car alarms go off again when you break into a parked car (and ATM alarms still ring)',
-    'Online: pausing (and the settings and full map from it) no longer stops your game: the world keeps going for everyone, so your police, traffic and people don\'t vanish from the others\' screens',
-    'Online: riding in another player\'s car is solid: you\'re no longer thrown out or knocked over by the car you\'re in, you sit exactly in the seat at any speed, the car camera follows, and a brief network hiccup doesn\'t drop you',
-    'Online: getting out of a moving car you\'re riding in sends you tumbling along the road',
-    'Online: other players\' guns are shown exactly as they hold and aim them (and only once they\'re actually drawn)',
-    'Animation overhaul: walking and running plant the feet and roll heel to toe; bodies lean into turns, starts and stops; every change of pose blends smoothly',
-    'Carjacking: you lean into the car, grab the driver by the shoulder and shirt, and haul them out with your hands on them while they flinch and grab at your wrist',
-    'Guns: a real shooting stance (feet staggered, knees soft), recoil through the shoulders, stepping sideways and back with the gun up; police and armed people too',
-    'Getting in and out of cars: weight forward and a push up out of the seat (you, police, drivers)',
-    'Punches turn the hips and shoulders into the blow; hits (punches and bullets) knock the body the way they came',
-    'People in the street look at you when you come close or point a gun at them',
-    'Online: people falling, tumbling over a bonnet, lying hurt or dead, getting up: everyone sees exactly the same fall, joint for joint',
-    'Online: other players climbing into and out of cars, falling, crouching, aiming and punching look exactly as they do on their own screen',
-    'Online: officers at work (getting out, taking cover, aiming, arresting) look the same to everyone',
-    'Online: dents, bullet holes and broken glass made before you arrived are there when you get near, and stay when a car changes hands',
-    'Online: a police car that was out on patrol when you joined drives back to the station instead of disappearing',
-    'Online: other players\' cars are solid: you can\'t walk through them, you can stand on them and take cover behind them (the one they\'re driving and the ones they\'ve left parked)',
-    'Online: doors, bonnets and boots are the same for everyone: police doors open when officers get out, on traffic and on players\' cars too, and a door torn off is off for all',
-    'Online: officers on foot are seen as they are: gun drawn and on the suspect, or crouched behind cover; players crouch in cover too',
-    'Online: a player\'s car is the same car when they get out or back in (its dents and open doors stay), with its flat tyres, lost wheels and smoke',
-    'Online: one police force for everyone: a car one game has sent out is gone from the station in every game, and no two games send out the same car',
-    'Police search areas: lights and sirens off, and they cruise the area looking for you instead of racing through it',
-    'Stolen police cars are tracked: while you drive one, they always know where you are',
-    'Arrests: officers hold you at gunpoint and only chase with the taser once you run. Stay put without surrendering and one walks up, gun on you, to make the arrest',
-    'On scene: police cars stop on different sides of you at different angles instead of lining up together',
-    'Gunfights: officers fire while moving to cover, each takes his own spot, and they wear vests (body shots hurt them less)',
-    'Guns: more recoil and climb in rapid fire, the sights sway, and getting shot or shot at throws your aim off',
-    'Officers no longer speak; only the dispatcher is heard',
-    'Graphics are set for your computer the first time you play: a starting level from your graphics card, then the game watches how smoothly it runs for the first minute and adjusts. Change any setting yourself and yours are kept (Settings → Graphics → Optimise for this computer runs it again)',
-    'Police driving rebuilt: they look a few seconds ahead at where every car will be and take the gap, instead of dodging the nearest car at the last moment',
-    'Police stay with you: they close right up on open roads (they used to hang back about 80 m), launch harder, and spin round with a handbrake turn when you pass them head-on',
-    'Police crash less: they slow properly for bends when catching up, keep clear of buildings, posts and railings, back out when boxed in, and no longer queue behind a stuck unit',
-    'Traffic pulls right and slows for sirens instead of stopping dead in its lane',
-    'Online: Server 1, up to 4 players. Play as a guest or with an account (username + password) that keeps your money and weapons on any computer',
-    'Online: F at another player\'s car takes a passenger seat; hold F to pull them out and take it. Names (and wanted stars) over players\' heads',
-    'Online: the time of day runs by itself: 20 minutes of day, 15 of night, smooth sunrises and sunsets; traffic always medium',
-    'Police: better grip and stability in a chase, and they keep going after losing you: down your last path at speed, then searching',
-    'Flashing stars: no search circle yet. Red stars: two search areas, where they lost you and where the chase led',
-    'Crashes: gentler dents, in the spot that actually hit, and the inside of the car no longer shows through']}];
+    'Snacks: at the counter (E) buy Swole Bar protein bars (+40 health) and Gator-Aid sports drinks (full stamina, +15 health), up to five of each. Use them from the Items wheel: hold Tab, R for Items, then Health (Q and E pick which)'
+  ]}
+];
 function updCard(head,sub,list,buttons){const old=document.getElementById('updCard');if(old)old.remove();
   const d=document.createElement('div');d.id='updCard';
   d.style.cssText='position:fixed;inset:0;z-index:100000;display:flex;align-items:center;justify-content:center;background:rgba(8,4,18,.55);backdrop-filter:blur(3px);font-family:Barlow,system-ui,sans-serif';
