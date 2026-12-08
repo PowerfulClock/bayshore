@@ -26545,13 +26545,21 @@ const W_CRIME={steal:{lvl:1,name:'a vehicle theft',see:30,hear:0},carjack:{lvl:1
   atmRob:{lvl:2,name:'someone breaking into an ATM',see:34,hear:0},storeRob:{lvl:2,name:'an armed robbery at the Glades gas station',see:30,hear:0}};
 // what the police can see from where they are: each unit with officers in it, each officer on foot
 function wEyesList(){const L=[];for(const u of TR.pd.units()){const a=u.a;if(!a.alive||u.out||!a.cops||!a.cops.length||u.foot)continue;if(u.st==='parked'&&!a.pd)continue;
-    L.push({x:a.x,z:a.z,psi:a.psi,car:true,u,key:'u'+u.id});}
-  for(const p of WCOPS)if(!p.dead&&p.mode!=='rag')L.push({x:p.x,z:p.z,psi:p.psi,car:false,u:p.unit,p,key:'p'+p.id});
+    L.push({x:a.x,z:a.z,y:a.y,psi:a.psi,car:true,u,key:'u'+u.id});}
+  for(const p of WCOPS)if(!p.dead&&p.mode!=='rag')L.push({x:p.x,z:p.z,y:p.y,psi:p.psi,car:false,u:p.unit,p,key:'p'+p.id});
   // online: the other games' police cars see you too (a patrol car that does is handed over to this game, see wPursuit)
-  for(const a of (window.BAY_NETCOPS||[]))if(a.alive&&a.nwR&&!a.nwR.gone)L.push({x:a.x,z:a.z,psi:a.psi,car:true,u:null,net:a,key:'n'+a.id});return L;}
+  for(const a of (window.BAY_NETCOPS||[]))if(a.alive&&a.nwR&&!a.nwR.gone)L.push({x:a.x,z:a.z,y:a.y,psi:a.psi,car:true,u:null,net:a,key:'n'+a.id});return L;}
 function wCanSee(e,x,z,range,trk){const dx=x-e.x,dz=z-e.z,d=Math.hypot(dx,dz);if(d>range)return -1;
+  if(wDeckBlind(e))return -1;
   if(d>9&&!(trk&&e.car)){const a=Math.abs(wrapA(Math.atan2(-dz,dx)-e.psi));if(a>(e.car?2.1:1.75))return -1;}
   return wLOSc(e.key,e.x,e.z,x,z)?d:-1;}
+// one of you up on a raised deck (the expressway, a ramp, a roof) and the other well below: the deck is in the way
+function wDeckBlind(e){if(e.y==null)return false;const me=wMe();if(!me||me.y==null)return false;const dy=me.y-e.y;if(Math.abs(dy)<3.5)return false;
+  const hx=dy>0?me.x:e.x,hz=dy>0?me.z:e.z,hy=dy>0?me.y:e.y,lx=dy>0?e.x:me.x,lz=dy>0?e.z:me.z,ly=dy>0?e.y:me.y;if(hy-heightAt(hx,hz)<=3)return false;
+  // following up the same ramp or a long way off: still in view
+  if(Math.hypot(hx-lx,hz-lz)>90)return false;const rh=roadAt(hx,hz,hy),rl=roadAt(lx,lz,ly);if(rh&&rl&&rh.ri!=null&&rh.ri===rl.ri)return false;
+  return ly-heightAt(lx,lz)<2.5;}
+window.__deck=()=>({wDeckBlind,wCanSee,wMe});
 function wSeeRange(foot){const dk=wDark();return (foot?95:135)*(1-dk*0.32);}
 // a crime: the police who see it know everything at once; otherwise people who see it (or hear the shots) phone it in
 function crime(type,x,z,o){if(!ME.it||ME.dead||WANT.busted)return;o=o||{};const C=W_CRIME[type];if(!C)return;const me=wMe();if(x==null){x=me.x;z=me.z;}
@@ -28017,10 +28025,7 @@ TRPAR.run=function(B,h){const T=TRPAR,t0=performance.now();
 // newest first; the top entry is what the "updated" card lists
 const CHANGELOG=[
   {title:'What\'s new',notes:[
-    'Pelican Threads can be robbed too, on the same rules as the gas station: point a gun at anyone inside and they get down, point it at the clerk and E threatens her into putting four stacks on the counter (up to 2,000 dollars). Shoot her and go round the open end of the counter by the trousers to jam the register yourself',
-    'Pelican Threads has customers now: up to three people browsing the racks, the shoe wall and the hats and paying at the counter. Some park along the street outside and drive off into traffic when they are done, others walk in off the sidewalk and walk on',
-    'Silent alarm, hero 911 callers, witnesses outside, the store cameras (mask rules as at an ATM) and police holding the store from the street before coming in all work at the clothing store as they do at the gas station',
-    'Both stores close for ten minutes after a robbery: once you walk out the door locks behind you, a CLOSED sign goes up, the clerk is gone and no customers come. Nothing can be bought and the register cannot be robbed again until it opens with a new clerk'
+    'Up on the expressway you are out of sight of police on the streets below (and they are out of yours): they cannot spot you or keep eyes on you through the deck, so getting up there is a way to lose them'
   ]}
 ];
 function updCard(head,sub,list,buttons){const old=document.getElementById('updCard');if(old)old.remove();
