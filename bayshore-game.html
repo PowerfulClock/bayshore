@@ -27263,7 +27263,7 @@ function pdUnits(dt){const me=wMe();
     if(P.fs&&P.role==='stop'&&P.held&&!u.foot&&Math.hypot(a.u||0,a.v||0)<0.6){P.fs.out=true;wCrewOut(u);wFsCrew(u);continue;}
     // a stopped unit near the suspect: everyone out
     if(P.role==='stop'&&P.held&&!u.foot&&Math.hypot(a.u||0,a.v||0)<0.6&&me&&Math.hypot(me.x-a.x,me.z-a.z)<55)wCrewOut(u);
-    if(u.foot&&!WCOPS.some(p=>p.unit===u&&!p.dead)){u.foot=false;if(uCrew(u)===0){wUnitOut(u);continue;}wDoors(u,false);if(u.releaseWhenIn||!WANT.stars)wRelease(u);else if(P){P.role='pursue';if(P.fs){P.fs=null;P.held=false;P.fsCool=WANT.t+30+Math.random()*25;}}}}}
+    if(u.foot&&!WCOPS.some(p=>p.unit===u&&!p.dead&&!p.cs.solo)){u.foot=false;if(uCrew(u)===0){wUnitOut(u);continue;}wDoors(u,false);if(u.releaseWhenIn||!WANT.stars)wRelease(u);else if(P){P.role='pursue';if(P.fs){P.fs=null;P.held=false;P.fsCool=WANT.t+30+Math.random()*25;}}}}}
 // the partner pulls the dead driver out of the door and slides across into the seat
 function wSwapStep(u,dt){const S=u.swap,a=u.a;S.t+=dt;
   if(S.t>1.1&&!S.out){S.out=true;const m=S.m;if(m){m.visible=false;const i=a.cops.indexOf(m);if(i>=0)a.cops.splice(i,1);}
@@ -27352,7 +27352,7 @@ const WCOP_LEASH=110;   // how far an officer runs after someone on foot before 
 function wBoardAll(){for(const p of WCOPS)if(!p.dead&&p.cs.st!=='board'&&p.cs.st!=='arrest')p.cs.st='board';}
 // one officer's frame
 function wCopStep(p,dt,far){const me=wMe(),cs=p.cs,u=p.unit,a=u.a,g=p.g;cs.t+=dt;if(!me)return;
-  const orphan=!a.alive;if(orphan&&cs.door)cs.door=null;if(orphan&&['board','exit','in'].includes(cs.st)){cs.st=WANT.stars>0?'stand':'leave';cs.t=0;}
+  const orphan=!a.alive||!!cs.solo;if(orphan&&cs.door)cs.door=null;if(orphan&&['board','exit','in'].includes(cs.st)){cs.st=WANT.stars>0?'stand':'leave';cs.t=0;}
   if(cs.st==='leave'){if(WANT.stars>0&&!WANT.busted){cs.st='stand';}
     else{const dd=Math.hypot(me.x-p.x,me.z-p.z);if((dd>45&&!TR.seen(p.x,p.z,1.5))||cs.t>45){copRemove(p);return;}cs.leaveT=cs.leaveT||Math.atan2(-(p.z-me.z),p.x-me.x)+(Math.random()-0.5);}}
   {const h=carHitting(p.x,p.z,p.y,0.28);if(h){pedCarHit(p,h);return;}}
@@ -27407,13 +27407,17 @@ function wCopStep(p,dt,far){const me=wMe(),cs=p.cs,u=p.unit,a=u.a,g=p.g;cs.t+=dt
     if(hostile){cs.st='shoot';cs.t=0;}
     else if(!orphan&&!S.on&&fromCarD>WCOP_LEASH&&d>8&&!(d<7.5&&cs.taserT<=0)){
       // too far from the car: everyone of this crew who's after him on foot heads back to it, and they follow in the car
-      for(const q of WCOPS)if(q.unit===u&&!q.dead&&['chase','stand','door','approach'].includes(q.cs.st)){q.cs.st='board';q.cs.ret=true;q.cs.t=0;}
-      if(Math.random()<0.7)wShout(p,['He\'s running, get back to the car!','Back to the car, we\'ll cut him off!','Dispatch, suspect fleeing on foot, we\'re pursuing in the vehicle!'][(Math.random()*3)|0]);}
+      const back=WCOPS.filter(q=>q.unit===u&&!q.dead&&!q.cs.solo&&['chase','stand','door','approach'].includes(q.cs.st));
+      // two of them: one (the passenger if he's out, else whoever is closest) keeps after him on foot, on his own from here
+      let stay=null;if(back.length>=2&&me.foot){stay=back.find(q=>q.seat==='passenger')||back.reduce((m,q)=>Math.hypot(q.x-me.x,q.z-me.z)<Math.hypot(m.x-me.x,m.z-me.z)?q:m);
+        if(stay.seat==='driver'&&uSeats(u).passenger.alive){const o=back.find(q=>q!==stay);if(o&&o.seat==='passenger'){stay=o;}}
+        stay.cs.solo=true;try{uSeats(u)[stay.seat].alive=false;}catch(e){}stay.cs.st='chase';stay.cs.t=0;}
+      for(const q of back)if(q!==stay){q.cs.st='board';q.cs.ret=true;q.cs.t=0;}
+      if(Math.random()<0.7)wShout(p,['He\'s running, I\'m on him, bring the car!','Back to the car, we\'ll cut him off!','Dispatch, suspect fleeing on foot, we\'re pursuing in the vehicle!'][(Math.random()*3)|0]);}
     else if(S.on){cs.st=wArrester()===p?'arrest':'door';}
     else if(me.car||d>85){cs.st=orphan?'stand':'board';}
     else if(arrChase(p,cs,me,d,dt)){}
-    // he's stopped running: held at gunpoint where he is
-    else if((WANT.runT||0)<=0&&me.spd<1&&cs.t>0.8&&d<30){cs.st='stand';cs.t=0;}}
+    }
   else if(st==='tackle'||st==='pin'||st==='stumble'||st==='gunpt'||st==='rush'){const r=arrCopState(p,cs,me,d,dt,hostile);tx=r.tx;tz=r.tz;gait=r.gait;stopR=r.stopR;aim=r.aim;crouch=r.crouch;if(r.face!=null)face=r.face;}
   else if(st==='shoot'){aim=1;if(!hostile){cs.st='chase';cs.t=0;wShout(p,'Drop it! Get on the ground!');}else copShoot(p,dt,d);if(d>30){tx=me.x;tz=me.z;gait=1.6;stopR=25;}}
   else if(st==='tase'){aim=1;if(cs.t>0.5){wTase(p);cs.st='arrest';cs.t=0;cs.taserT=6;}}
@@ -27504,10 +27508,11 @@ function arrChase(p,cs,me,d,dt){cs.chT=(cs.chT||0)+dt;if(cs.tkCD>0)cs.tkCD-=dt;
   if(arrArmed()){cs.st='gunpt';cs.t=0;wShout(p,['Drop the weapon!','Gun! Drop it, now!','Put the gun down!'][(Math.random()*3)|0]);return true;}
   const run=(WANT.runT||0)>0.15||me.spd>1.6;
   // close enough: the dive
-  if(run&&d<2.7&&!(cs.tkCD>0)&&!WANT.cuff){cs.st='tackle';cs.t=0;cs.tk0={x:me.x,z:me.z};return true;}
+  // close enough: the dive (running, or stood still once he's run: they don't stop to hold a gun on him again)
+  if((run?d<2.7:d<2.1)&&!(cs.tkCD>0)&&!WANT.cuff){cs.st='tackle';cs.t=0;cs.tk0={x:me.x,z:me.z};return true;}
   // the taser: once he's got away from them before, after a long chase, or when he's been hitting them
   const tz=WANT.t<(cs.taseOK||0)||(WANT.escN||0)>0||cs.chT>12;
-  if(tz&&d>3&&d<7.5&&cs.taserT<=0&&run){cs.st='tase';cs.t=0;return true;}
+  if(tz&&d>3&&d<7.5&&cs.taserT<=0){cs.st='tase';cs.t=0;return true;}
   return false;}
 /* the states this adds to an officer: diving, pinning, getting up off the ground after a miss, holding a gun on you */
 function arrCopState(p,cs,me,d,dt,hostile){const r={tx:null,tz:null,gait:0,stopR:0.3,aim:0,crouch:0,face:null};
@@ -28025,7 +28030,8 @@ TRPAR.run=function(B,h){const T=TRPAR,t0=performance.now();
 // newest first; the top entry is what the "updated" card lists
 const CHANGELOG=[
   {title:'What\'s new',notes:[
-    'Up on the expressway you are out of sight of police on the streets below (and they are out of yours): they cannot spot you or keep eyes on you through the deck, so getting up there is a way to lose them'
+    'When two officers chase you on foot and get too far from their car, one goes back for it while the other keeps running after you, so they do not lose sight of you',
+    'Once you run from the police on foot they chase you down: stopping no longer makes them pull up and hold their guns on you again. They keep coming until they can tackle you (or tase you), unless they have run too far from their car and go back for it'
   ]}
 ];
 function updCard(head,sub,list,buttons){const old=document.getElementById('updCard');if(old)old.remove();
