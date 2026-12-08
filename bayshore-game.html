@@ -21403,7 +21403,7 @@ function parkInit(){const L=WD.parking||[];PARK.spots=L.map(p=>{let ang=p[2],bes
     for(const q of L){if(q===p||q[3]!==p[3])continue;const d=Math.hypot(q[0]-p[0],q[1]-p[1]);
       const da=Math.abs(Math.atan2(Math.sin(q[2]-p[2]),Math.cos(q[2]-p[2])));if(d>1.5&&d<7.5&&(da<0.6||da>Math.PI-0.6)&&d<bd){bd=d;best=q;}}
     if(best){const rx=best[0]-p[0],rz=best[1]-p[1],l=Math.hypot(rx,rz),px=-rz/l,pz=rx/l;let a2=Math.atan2(-pz,px);
-      if(Math.cos(a2-p[2])<0)a2+=Math.PI;if(Math.abs(Math.atan2(Math.sin(a2-p[2]),Math.cos(a2-p[2])))<0.6)ang=a2;}
+      if(Math.cos(a2-p[2])<0)a2+=Math.PI;if(Math.abs(Math.atan2(Math.sin(a2-p[2]),Math.cos(a2-p[2])))<0.175)ang=a2;}
     return {x:p[0],z:p[1],ang,lot:p[3],want:null,a:null};});}
 // which spots have a car, which car, which way round and what colour: the same numbers in every game (online, everyone
 // sees the same parked cars), new numbers every ten minutes
@@ -28030,8 +28030,7 @@ TRPAR.run=function(B,h){const T=TRPAR,t0=performance.now();
 // newest first; the top entry is what the "updated" card lists
 const CHANGELOG=[
   {title:'What\'s new',notes:[
-    'When two officers chase you on foot and get too far from their car, one goes back for it while the other keeps running after you, so they do not lose sight of you',
-    'Once you run from the police on foot they chase you down: stopping no longer makes them pull up and hold their guns on you again. They keep coming until they can tackle you (or tase you), unless they have run too far from their car and go back for it'
+    'Parked cars no longer spawn twisted across their bays: at most a few degrees off straight'
   ]}
 ];
 function updCard(head,sub,list,buttons){const old=document.getElementById('updCard');if(old)old.remove();
