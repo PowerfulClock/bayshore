@@ -22440,7 +22440,7 @@ function sndCash(dep){if(!sndOK())return;const t=DAC.currentTime;sndBeep(1);for(
 function interactHere(){{const T=toolInteract();if(T)return T;}{const T=clothInteract();if(T)return T;}{const T=gasInteract();if(T)return T;}if(!ME.it||ME.car||ME.rag||ME.dead||!SHOP.ok)return null;const P=ME.it.pl;
   if(SHOP.clerk&&!SHOP.clerk.dead&&inShop(P.x,P.z)){const q=shopL(P.x,P.z);if(q.v>SHOP.cz0-1.7&&q.v<SHOP.cz0+0.1&&Math.abs(q.u-SHOP.u0)<SHOP.uB-SHOP.u0-1.0)return {kind:'shop',text:'E talk to the clerk'};}
   const a=atmNear();if(a)return {kind:'atm',a,text:'E use the ATM'};return null;}
-function interact(){const I=interactHere();if(!I)return false;if(I.kind==='tools'){toolsOpen();return true;}if(I.kind==='cloth'){clothOpen();return true;}if(I.kind==='gasthreat'){gasThreaten();return true;}if(I.kind==='gasempty'){toast('The register is empty');return true;}if(I.kind==='gascash'){gasTakeCash(I.S);return true;}if(I.kind==='gasshop'){gasOpen();return true;}if(I.kind==='gaspump'){gasFillStart(I);return true;}if(I.kind==='gasstop'){gasFillStop('stop');return true;}if(I.kind==='gasfull'){toast('The tank is full');return true;}if(I.kind==='rob'){robStart(I.a);return true;}if(I.kind==='atmbroken'){toast('Out of service');return true;}if(I.kind==='shop')shopOpen();else atmOpen(I.a);return true;}
+function interact(){const I=interactHere();if(!I)return false;if(I.kind==='tools'){toolsOpen();return true;}if(I.kind==='cloth'){clothOpen();return true;}if(I.kind==='gasthreat'){gasThreaten();return true;}if(I.kind==='gasjam'){GROB.jam={t:0,s:0};return true;}if(I.kind==='gasempty'){toast('The register is empty');return true;}if(I.kind==='gascash'){gasTakeCash(I.S);return true;}if(I.kind==='gasshop'){gasOpen();return true;}if(I.kind==='gaspump'){gasFillStart(I);return true;}if(I.kind==='gasstop'){gasFillStop('stop');return true;}if(I.kind==='gasfull'){toast('The tank is full');return true;}if(I.kind==='rob'){robStart(I.a);return true;}if(I.kind==='atmbroken'){toast('Out of service');return true;}if(I.kind==='shop')shopOpen();else atmOpen(I.a);return true;}
 function shopStep(dt){if(!SHOP.ok)return;doorStep(dt);clerkStep(dt);}
 
 /* ---- blips: the gun shop (always shown, at the edge when it's off the map) and the ATMs ---- */
@@ -23083,7 +23083,7 @@ function staticNormal(h,D){const P=h.point;
   return D.clone().negate();}
 // people who can be hit: those on the street, owners you've thrown out, the clerk; you (by other people's bullets)
 function targets(o){const L=[];for(const p of PEDS)L.push({p,g:p.g,node:p.node,kind:'ped'});for(const V of VICTIMS)L.push({p:V,g:V.g,node:V.node,kind:'vic'});
-  if(SHOP.clerk)L.push({p:SHOP.clerk,g:SHOP.clerk.g,node:SHOP.clerk.node,kind:'clerk'});if(o.player&&ME.it&&!ME.dead)L.push({p:ME,g:ME.it.g,node:ME.it.node,kind:'me'});
+  if(SHOP.clerk)L.push({p:SHOP.clerk,g:SHOP.clerk.g,node:SHOP.clerk.node,kind:'clerk'});if(GAS.clerk&&GAS.ok)L.push({p:GAS.clerk,g:GAS.clerk.g,node:GAS.clerk.node,kind:'clerk'});if(o.player&&ME.it&&!ME.dead)L.push({p:ME,g:ME.it.g,node:ME.it.node,kind:'me'});
   for(const p of SHOOTERS)if(!L.some(q=>q.p===p))L.push({p,g:p.g,node:p.node,kind:'ped'});
   if(NET.on){for(const R of NW.rped.values())if(R.node&&R.g)L.push({p:R,g:R.g,node:R.node,kind:'np'});for(const R of NET.rem.values())if(R.node&&R.g&&R.node.visible)L.push({p:R,g:R.g,node:R.node,kind:'rp'});}
   if(o&&o.onlyP)return L.filter(T=>T.p===o.onlyP);return L;}
@@ -24859,7 +24859,7 @@ function gasBuild(){const S=window.GAS_STATION;if(!S||GAS.ok)return;GAS.ok=true;
   // the counter, the register, and the wall of smokes behind it
   const ku0=32.9,ku1=33.7,kv0=44.5,kv1=48.6,kH=1.0;Object.assign(GAS,{ku0,ku1,kv0,kv1,kH});
   box(ku1-ku0,kH-0.05,kv1-kv0,counterM,(ku0+ku1)/2,F+(kH-0.05)/2,(kv0+kv1)/2,IN);box(ku1-ku0+0.1,0.05,kv1-kv0+0.06,topM,(ku0+ku1)/2-0.05,F+kH-0.025,(kv0+kv1)/2,IN);
-  box(su1-T-ku1,kH,0.4,counterM,(ku1+su1-T)/2,F+kH/2,kv1-0.2,IN);box(su1-T-ku1,0.05,0.44,topM,(ku1+su1-T)/2,F+kH,kv1-0.2,IN);
+  box(34.5-ku1,kH,0.4,counterM,(ku1+34.5)/2,F+kH/2,kv1-0.2,IN);box(34.5-ku1,0.05,0.44,topM,(ku1+34.5)/2,F+kH,kv1-0.2,IN);   // (the gap by the wall: the way behind the counter)
   {const rv=46.0,u=(ku0+ku1)/2;box(0.4,0.12,0.38,blackM,u,F+kH+0.06,rv,IN);box(0.03,0.26,0.36,blackM,u+0.08,F+kH+0.3,rv,IN).rotation.z=-0.2;
     plane(0.32,0.22,B(0x2a6a8a,{glow:0.9}),u+0.1,F+kH+0.3,rv,Math.PI/2,0,IN).rotation.z=0;
     {const dm=new THREE.Mesh(new THREE.BoxGeometry(0.3,0.07,0.34),new THREE.MeshStandardMaterial({color:0x2a2c30,roughness:0.5,metalness:0.3}));dm.position.set(u+0.04,F+kH+0.035,rv);
@@ -24904,7 +24904,7 @@ function gasBuild(){const S=window.GAS_STATION;if(!S||GAS.ok)return;GAS.ok=true;
   // the store's shell, the door left open
   seg(su0,sv0,su0,sv1);seg(su1,sv0,su1,sv1);seg(su0,sv1,su1,sv1);seg(su0,sv0,DU0,sv0);seg(DU1,sv0,su1,sv0);
   // inside: the counter, the aisles, the chest, the coffee counter, the coolers' face, the cases
-  seg(ku0-0.3,kv0,ku0-0.3,kv1,kH+F);seg(ku0-0.3,kv0,su1,kv0,kH+F);seg(ku0-0.3,kv1,su1,kv1,kH+F);
+  seg(ku0-0.3,kv0,ku0-0.3,kv1,kH+F);seg(ku0-0.3,kv0,su1,kv0,kH+F);seg(ku0-0.3,kv1,34.5,kv1,kH+F);
   for(const u of [22.4,25.0,27.6]){seg(u-0.45,45.3,u-0.45,50.4,1.6);seg(u+0.45,45.3,u+0.45,50.4,1.6);seg(u-0.45,45.3,u+0.45,45.3,1.6);seg(u-0.45,50.4,u+0.45,50.4,1.6);}
   seg(29.4,49.3,30.8,49.3,1);seg(29.4,50.3,30.8,50.3,1);seg(29.4,49.3,29.4,50.3,1);seg(30.8,49.3,30.8,50.3,1);
   seg(29.2,51.1,30.7,51.1,1.3);seg(29.2,52.1,30.7,52.1,1.3);seg(29.2,51.1,29.2,52.1,1.3);seg(30.7,51.1,30.7,52.1,1.3);
@@ -24935,8 +24935,8 @@ function gasMerge(){if(GAS.merged||!GAS.ST)return;try{if(typeof TH!=='undefined'
 const GAS_CLERK={name:'Clerk',sex:'m',build:'avg',skin:3,hair:'black',hstyle:'short',hat:'cap',hatC:0x0d5f66,top:{type:'polo',c:0x0d5f66,sleeve:'short'},bot:{type:'pants',c:0x2a2c30},shoes:0x111111,sole:0x111111,index:5};
 function gasClerkMake(){const g=buildNPC(GAS_CLERK),node=new THREE.Group();node.add(g);g.traverse(o=>{if(o.isMesh)o.castShadow=true;});scene.add(node);
   const S=window.GAS_STATION,w=gsW(GAS.ku1+0.45,GS.FY,46.4),psi=Math.atan2(S.uz,-S.ux);   // facing -u: across the counter
-  GAS.clerk={g,node,x:w.x,z:w.z,psi,psi0:psi};node.position.set(w.x,GAS.y0+GS.FY,w.z);node.rotation.set(0,psi,0);}
-function gasClerkStep(dt){const C=GAS.clerk;if(!C||!ME.it)return;if(camera.position.distanceTo(C.node.position)>55)return;const P=ME.it.pl,d=Math.hypot(P.x-C.x,P.z-C.z);
+  GAS.clerk={g,node,x:w.x,z:w.z,psi,psi0:psi,hp:100,dead:false,mode:'clerk',px:w.x,pz:w.z};node.position.set(w.x,GAS.y0+GS.FY,w.z);node.rotation.set(0,psi,0);}
+function gasClerkStep(dt){const C=GAS.clerk;if(!C||!ME.it)return;if(C.dead||C.mode==='rag'||C.rag)return;if(camera.position.distanceTo(C.node.position)>55)return;const P=ME.it.pl,d=Math.hypot(P.x-C.x,P.z-C.z);
   const want=d<12&&(inGasStore(P.x,P.z,-0.5)||GROB.on)?Math.atan2(-(P.z-C.z),P.x-C.x):C.psi0;C.psi+=clamp(wrapA(want-C.psi),-1.5*dt,1.5*dt);C.psi=C.psi0+clamp(wrapA(C.psi-C.psi0),-0.9,0.9);
   C.node.rotation.set(0,C.psi,0);const g=C.g;npcPose(g,ME.t*0.8+5,0,dt);g.updateMatrixWorld(true);
   const fw=new THREE.Vector3(Math.cos(C.psi),0,-Math.sin(C.psi)),rt=new THREE.Vector3(-fw.z,0,fw.x),base=new THREE.Vector3(C.x,GAS.y0+GS.FY+GAS.kH+0.06,C.z).addScaledVector(fw,0.55);
@@ -24960,7 +24960,7 @@ function gasCost(v){if(v.fuel==null)v.fuel=0.5;return Math.max(1,Math.ceil((1-v.
 function gasInteract(){if(!GAS.ok||!ME.it||ME.car||ME.rag||ME.dead)return null;const P=ME.it.pl;
   if(GAS.fill){const F=GAS.fill;return {kind:'gasstop',a:{x:F.at.x,y:F.at.y-1.15,z:F.at.z},text:'E Stop'};}
   {const R=gasRobInteract();if(R)return R;}
-  if(inGasStore(P.x,P.z,-0.3)){const q=gsL(P.x,P.z),C=GAS.clerk;if(C&&!GROB.on&&GROB.clerk==='idle'&&q.u>31.2&&q.u<GAS.ku0&&q.v>GAS.kv0-0.4&&q.v<GAS.kv1+0.3)return {kind:'gasshop',a:{x:C.x,y:GAS.y0+GS.FY+0.5,z:C.z},text:'E Shop'};return null;}
+  if(inGasStore(P.x,P.z,-0.3)){const q=gsL(P.x,P.z),C=GAS.clerk;if(C&&!C.dead&&!GROB.on&&GROB.clerk==='idle'&&q.u>31.2&&q.u<GAS.ku0&&q.v>GAS.kv0-0.4&&q.v<GAS.kv1+0.3)return {kind:'gasshop',a:{x:C.x,y:GAS.y0+GS.FY+0.5,z:C.z},text:'E Shop'};return null;}
   const N=gasPumpNear();if(!N||!N.v||GAS.ret)return null;const a=gsW(N.p.u,0.1,N.p.v+N.s*0.32);
   if((N.v.fuel==null?0.5:N.v.fuel)>0.985)return {kind:'gasfull',a:{x:a.x,y:a.y,z:a.z},text:'E Tank full',off:true};
   return {kind:'gaspump',a:{x:a.x,y:a.y,z:a.z},N,text:'E Refuel  '+fmt$(gasCost(N.v))};}
@@ -25063,7 +25063,7 @@ window.BAY_GAS=()=>({dbgNear:(x,z)=>({w:gridAt(WALLS,x,z).filter(w=>Math.min(Mat
    behind their cars and hold their guns on the store. A minute of that and they come in: guns on an armed man (they fire
    if you don't drop it), a tackle for one who isn't.
 --------------------------------------------------------------------------- */
-const GROB={on:false,phase:'none',t:0,stacks:[],reported:false,left:false,alarmT:0,reportT:0,cd:0,leftT:0,clerk:'idle',clT:0,crime:false};
+const GROB={violent:false,jam:null,on:false,phase:'none',t:0,stacks:[],reported:false,left:false,alarmT:0,reportT:0,cd:0,leftT:0,clerk:'idle',clT:0,crime:false};
 const GCUST={list:[],cars:[],want:0,wantT:0,spawnT:2,tick:0};
 // where things are (station frame: u along the causeway toward the junction, v into the lot)
 const GBAYS=[0,1,2,3,4].map(k=>({kind:'bay',u:22.4+k*2.8,v:39.2,dir:'-v'}));
@@ -25125,7 +25125,7 @@ function gasPedStep(p,dt){const G=p.gas;if(!G||p.dead)return false;if(!ME.it)ret
   else if(G.st==='kneel'){if(G.t>0.6){G.st='down';G.t=0;G.heroT=5+Math.random()*12;}}
   else if(G.st==='down'){// a hero: up off the floor and on the phone when you're not looking (and not too close)
     if(G.hero&&!GROB.reported&&G.t>G.heroT&&!gAimedAt(p)&&Math.hypot(me.x-p.x,me.z-p.z)>2.6&&!WANT.calls.some(c=>!c.done&&c.p===p)){
-      gUp(p);G.st='call';G.hero=false;pedCall(p,{id:++WANT.crimeId,type:'storeRob',lvl:2,x:GAS.G.position.x,z:GAS.G.position.z,desc:true,veh:null,name:'an armed robbery at the Glades gas station'});return false;}
+      gUp(p);G.st='call';G.hero=false;pedCall(p,{id:++WANT.crimeId,type:'storeRob',lvl:GROB.violent?3:2,x:GAS.G.position.x,z:GAS.G.position.z,desc:true,veh:null,name:'an armed robbery at the Glades gas station'});return false;}
     // the police are here and you're gone: up and out of there
     if(!inMe&&(gCopsHere()||G.t>120)){gUp(p);p.gas=null;pedFlee(p,me.x,me.z,0.3+Math.random());return false;}}
   else if(G.st==='call'){gDown(p);}
@@ -25184,8 +25184,8 @@ function gasLifeStep(dt){if(!GAS.ok||!ME.it)return;const me=ME.it.pl,c=GAS.G.pos
 function gAimRay(px,py,pz,r){if(!WP.eq||WP.aimK<0.5||ME.car||ME.rag)return false;const O=camera.position,f=camera.getWorldDirection(V3());const vx=px-O.x,vy=py-O.y,vz=pz-O.z,al=vx*f.x+vy*f.y+vz*f.z;if(al<0.5||al>22)return false;
   let m=1e9;for(const dy of [-0.45,0,0.4]){const wy=vy+dy,a2=vx*f.x+wy*f.y+vz*f.z;m=Math.min(m,Math.hypot(vx-f.x*a2,wy-f.y*a2,vz-f.z*a2));}return m<r+al*0.012;}
 function gAimedAt(p){return WP.aimPed===p||gAimRay(p.x,p.y+(p.gas&&p.gas.st==='down'?0.3:1.25),p.z,0.55);}
-function gClerkAimed(){const C=GAS.clerk;return !!C&&gAimRay(C.x,GAS.y0+GS.FY+1.3,C.z,0.5);}
-function gRobStart(){if(GROB.on)return;Object.assign(GROB,{on:true,phase:'held',t:0,stacks:[],reported:false,left:false,alarmT:0,reportT:0,leftT:0,crime:false,clerk:'up',clT:0,inT:0});
+function gClerkAimed(){const C=GAS.clerk;return !!C&&!C.dead&&gAimRay(C.x,GAS.y0+GS.FY+1.3,C.z,0.5);}
+function gRobStart(){if(GROB.on)return;Object.assign(GROB,{violent:false,jam:null,on:true,phase:'held',t:0,stacks:[],reported:false,left:false,alarmT:0,reportT:0,leftT:0,crime:false,clerk:'up',clT:0,inT:0});
   try{crime('storeRob',GAS.G.position.x,GAS.G.position.z,{veh:null});}catch(e){}}
 function gasRobStep(dt){if(!GAS.ok||!ME.it)return;const me=ME.it.pl,inMe=inGasStore(me.x,me.z,-0.3),armed=!!WP.eq&&!ME.car;
   // a gun pointed at someone in here: the robbery's on, and everyone in the store goes down
@@ -25194,7 +25194,14 @@ function gasRobStep(dt){if(!GAS.ok||!ME.it)return;const me=ME.it.pl,inMe=inGasSt
     if(hit&&!GROB.on)gRobStart();}
   // stopping a caller in time: the gun on them, and they drop the phone and get back down
   for(const p of GCUST.list)if(p.call&&gAimedAt(p)){callStop(p);p.mode='gasc';p.gas.st='hands';p.gas.t=0;}
-  if(!GROB.on){if(GROB.clerk!=='idle'&&!(GROB.cd>ME.t)){GROB.clerk='idle';}return;}
+  {const C=GAS.clerk;if(C&&C.hp<100&&!C.hitSeen){C.hitSeen=true;if(!GROB.on)gRobStart();GROB.violent=true;if(GROB.clerk!=='give'&&GROB.clerk!=='drawer'){GROB.clerk='cower';GROB.clT=0;}}
+    if(C&&C.dead&&!C.deadSeen){C.deadSeen=true;if(!GROB.on)gRobStart();GROB.clerk='dead';GROB.violent=true;}}
+  if(!GROB.on){if(GROB.clerk!=='idle'&&GROB.clerk!=='dead'&&!(GROB.cd>ME.t)){GROB.clerk='idle';}gClerkRevive();return;}
+  if(GROB.violent&&WANT.stars>0&&WANT.stars<3&&GROB.reported)try{wStars(3,'The clerk was shot.');}catch(e){}
+  // jamming the register open yourself
+  if(GROB.jam){const J=GROB.jam;J.t+=dt;J.s-=dt;const mi=moveInput();if(Math.hypot(mi.f,mi.r)>0.3||ME.rag||ME.dead){GROB.jam=null;toast('You stopped');}
+    else{if(J.s<=0&&sndOK()){J.s=0.45;const t=DAC.currentTime;thump(t,150,70,0.08,0.25);burst(t,0.05,2200,2,0.12);ring(t,700+Math.random()*600,0.15,0.03);}
+      if(J.t>1.8){GROB.jam=null;gCashOut(true);}}}
   GROB.t+=dt;
   if(GROB.t>1.5)for(const p of GCUST.list)if(p.gas&&!p.call&&['browse','walk','pay'].includes(p.gas.st))gDown(p);   // the others see it
   // the clerk: hands up, the drawer open, four stacks one at a time onto the counter
@@ -25208,7 +25215,7 @@ function gasRobStep(dt){if(!GAS.ok||!ME.it)return;const me=ME.it.pl,inMe=inGasSt
       // the cameras: your face (or your mask) and what you're wearing
       try{wEvDesc();WANT.evid.cctv=true;}catch(e){}if(WANT.stars>0)try{wRadio('cctv','disp','Be advised, the store cameras at the Glades gas station have images of the suspect.',20);}catch(e){}
       if(!GROB.reported)GROB.reportT=6+Math.random()*5;
-      if(GROB.clerk!=='idle'){GROB.clerk='cower';GROB.clT=0;}}}
+      if(GROB.clerk!=='idle'&&GROB.clerk!=='dead'){GROB.clerk='cower';GROB.clT=0;}}}
   if(inMe&&GROB.left){GROB.left=false;}   // back in
   if(GROB.reportT>0){GROB.reportT-=dt;if(GROB.reportT<=0&&!GROB.reported){gRobReport(true);try{wEvDesc();WANT.evid.cctv=true;}catch(e){}}}
   if(GROB.left){GROB.leftT+=dt;const c=GAS.G.position,d=Math.hypot(me.x-c.x,me.z-c.z);
@@ -25216,14 +25223,16 @@ function gasRobStep(dt){if(!GAS.ok||!ME.it)return;const me=ME.it.pl,inMe=inGasSt
     if((d>150&&GROB.leftT>30)||GROB.leftT>240){gRobEnd();}}
   gSiegeStep(dt,inMe);}
 function gRobReport(desc){if(GROB.reported)return;GROB.reported=true;
-  const c=GAS.G.position;try{wReport({type:'storeRob',lvl:2,x:c.x,z:c.z,desc:!!desc,veh:null,name:'an armed robbery at the Glades gas station'});}catch(e){console.warn('rob report',e);}}
+  const c=GAS.G.position;try{wReport({type:'storeRob',lvl:GROB.violent?3:2,x:c.x,z:c.z,desc:!!desc,veh:null,name:'an armed robbery at the Glades gas station'});}catch(e){console.warn('rob report',e);}}
 function gRobEnd(){for(const S of GROB.stacks){if(S.m.parent)S.m.parent.remove(S.m);}GROB.stacks=[];GROB.on=false;GROB.phase='none';GROB.clerk='idle';GAS.siege=null;
   if(GAS.drawer)GAS.drawer.position.copy(GAS.drawer.userData.p0);}
 // E: the threat, and the cash
 function gasRobInteract(){if(!GAS.ok||!ME.it)return null;const me=ME.it.pl;
   if(GROB.on&&GROB.stacks.length){let best=null,bd=1.7;for(const S of GROB.stacks){if(!S.on||S.taken)continue;const d=Math.hypot(S.w.x-me.x,S.w.z-me.z);if(d<bd){bd=d;best=S;}}
     if(best)return {kind:'gascash',S:best,a:{x:best.w.x,y:best.w.y-1.05,z:best.w.z},text:'E Take cash  '+fmt$(best.amt)};}
-  if(WP.eq&&gClerkAimed()&&GROB.clerk==='up'&&!GROB.stacks.length){const C=GAS.clerk;
+  {const C=GAS.clerk,q=gsL(me.x,me.z);if(C&&(C.dead||GROB.violent)&&!GROB.stacks.length&&!GROB.jam&&q.u>GAS.ku1-0.1&&q.u<35.5&&q.v>45&&q.v<47.4){const d=GAS.drawer.getWorldPosition(V3());
+      return {kind:GROB.cd>ME.t?'gasempty':'gasjam',a:{x:d.x,y:d.y-1.1,z:d.z},text:'E Jam open the register'};}}
+  if(WP.eq&&gClerkAimed()&&GROB.clerk==='up'&&!GROB.stacks.length&&GAS.clerk&&!GAS.clerk.dead){const C=GAS.clerk;
     if(GROB.cd>ME.t)return {kind:'gasempty',a:{x:C.x,y:GAS.y0+GS.FY+0.4,z:C.z},text:'E Threaten'};
     return {kind:'gasthreat',a:{x:C.x,y:GAS.y0+GS.FY+0.4,z:C.z},text:'E Threaten'};}
   return null;}
@@ -25231,14 +25240,22 @@ function gasThreaten(){if(!GROB.on)gRobStart();GROB.clerk='drawer';GROB.clT=0;GR
   // the drawer comes out with a ring of the register
   if(GAS.drawer){const D=GAS.drawer;D.position.copy(D.userData.p0).add(D.userData.out);}
   try{if(sndOK()){const t=DAC.currentTime,k=sndAt(GAS.drawer?GAS.drawer.getWorldPosition(V3()):camera.position);ring(t,2100,0.3,0.06*k);thump(t+0.05,140,90,0.08,0.1*k);}}catch(e){}
-  // the take: four stacks, in fifties, no more than a thousand between them
-  const tot=50*(4+Math.floor(Math.random()*17)),parts=[50,50,50,50];let left=tot/50-4;while(left>0){parts[Math.floor(Math.random()*4)]+=50;left--;}
-  const F=GS.FY,top=GAS.y0+F+GAS.kH+0.045,spots=[45.25,45.6,46.55,46.9],from=gsW(33.55,F+GAS.kH+0.05,46.0);
-  GROB.stacks=parts.map((amt,i)=>{const m=gCashMesh(amt);m.visible=false;scene.add(m);const to=gsW(33.0,F+GAS.kH+0.045,spots[i]);m.rotation.y=GAS.G.rotation.y+(Math.random()-0.5)*0.4;
-    return {amt,m,from:from.clone(),to,w:to,on:false,taken:false};});
+  gCashOut(false);
   // the silent alarm, now and then
   if(Math.random()<0.35&&!GROB.reported)GROB.alarmT=6+Math.random()*8;
   try{crime('storeRob',GAS.G.position.x,GAS.G.position.z,{veh:null});}catch(e){}}
+// the register's money out: handed over by the clerk onto the counter (four stacks one at a time), or there in the open drawer
+function gCashOut(jammed){const tot=50*(4+Math.floor(Math.random()*17)),parts=[50,50,50,50];let left=tot/50-4;while(left>0){parts[Math.floor(Math.random()*4)]+=50;left--;}
+  const F=GS.FY,spots=[45.25,45.6,46.55,46.9],from=gsW(33.55,F+GAS.kH+0.05,46.0);GROB.cd=ME.t+600;
+  if(jammed&&GAS.drawer){const D=GAS.drawer;D.position.copy(D.userData.p0).add(D.userData.out);try{if(sndOK()){const t=DAC.currentTime;ring(t,2100,0.3,0.06);thump(t+0.05,140,90,0.08,0.1);}}catch(e){}}
+  GROB.stacks=parts.map((amt,i)=>{const m=gCashMesh(amt);scene.add(m);m.rotation.y=GAS.G.rotation.y+(Math.random()-0.5)*0.4;
+    if(jammed){const to=gsW(33.62+(i%2)*0.1-0.05,F+GAS.kH+0.085,45.9+(i<2?-0.07:0.07));m.position.copy(to);return {amt,m,from:to,to,w:to,on:true,taken:false};}
+    m.visible=false;const to=gsW(33.0,F+GAS.kH+0.045,spots[i]);return {amt,m,from:from.clone(),to,w:to,on:false,taken:false};});}
+// a dead (or shot) clerk is replaced once you're long gone and nobody's looking
+function gClerkRevive(){const C=GAS.clerk;if(!C||(!C.dead&&C.hp>=100))return;if(GROB.cd>ME.t||!ME.it)return;const c=GAS.G.position;if(Math.hypot(ME.it.pl.x-c.x,ME.it.pl.z-c.z)<80||TR.seen(c.x,c.z,8))return;
+  if(C.rag){try{ragKill(C.rag);}catch(e){}C.rag=null;}if(C.blood){C.blood.forEach(b=>{if(b.parent)b.parent.remove(b);});C.blood=null;}
+  Object.assign(C,{hp:100,dead:false,mode:'clerk',cower:false,hurt:null,hitSeen:false,deadSeen:false,x:C.px,z:C.pz,psi:C.psi0});C.node.position.set(C.px,GAS.y0+GS.FY,C.pz);C.node.rotation.set(0,C.psi0,0);C.g.position.set(0,0,0);C.g.rotation.set(0,0,0);try{npcState(C.g).v=0;}catch(e){}
+  GROB.clerk='idle';}
 function gasTakeCash(S){if(!S||S.taken)return;S.taken=true;if(S.m.parent)S.m.parent.remove(S.m);SAVE.cash+=S.amt;saveGame();try{moneyShow(S.amt);}catch(e){}try{sndCash();}catch(e){}toast('+'+fmt$(S.amt));}
 function gCashMesh(amt){const g=new THREE.Group(),n=Math.max(1,Math.min(5,Math.round(amt/50)));
   if(!GAS.cashM){GAS.cashM=new THREE.MeshStandardMaterial({color:0x7fa877,roughness:0.8});GAS.bandM=new THREE.MeshStandardMaterial({color:0xf2efe6,roughness:0.7});GAS.cashG=new THREE.BoxGeometry(0.156,0.012,0.068);GAS.bandG=new THREE.BoxGeometry(0.03,0.0125,0.07);}
@@ -25269,7 +25286,7 @@ function gSiegeStep(dt,inMe){const reported=WANT.stars>0&&(GROB.reported||WANT.s
 /* ---- every frame, and the blip for the minimap is the gas pump already ---- */
 function gasStoreStep(dt){if(!GAS.ok)return;try{gasLifeStep(dt);}catch(e){console.warn('gas life',e);}try{gasRobStep(dt);}catch(e){console.warn('gas rob',e);}}
 window.gasPedStep=gasPedStep;window.gasSiegeSlot=gasSiegeSlot;window.gHold=gHold;window.inGasStore=inGasStore;window.gsW=gsW;
-window.BAY_GROB=()=>({gDown,GSIEGE:()=>GAS.siege,GROB,GCUST,gSpawnCustomer,gasThreaten,gasTakeCash,gasRobInteract,gClerkAimed,gAimedAt,gCarGo,gRobEnd});
+window.BAY_GROB=()=>({gCashOut,gClerkRevive,gDown,GSIEGE:()=>GAS.siege,GROB,GCUST,gSpawnCustomer,gasThreaten,gasTakeCash,gasRobInteract,gClerkAimed,gAimedAt,gCarGo,gRobEnd});
 
 function toolW(u,y,v){const S=window.TOOL_SHOP;return new THREE.Vector3(S.A.x+S.ux*u+S.vx*v,(TSHOP.y||0)+y,S.A.z+S.uz*u+S.vz*v);}
 function toolL(x,z){const S=window.TOOL_SHOP,dx=x-S.A.x,dz=z-S.A.z;return {u:dx*S.ux+dz*S.uz,v:dx*S.vx+dz*S.vz};}
@@ -27895,6 +27912,7 @@ TRPAR.run=function(B,h){const T=TRPAR,t0=performance.now();
 // newest first; the top entry is what the "updated" card lists
 const CHANGELOG=[
   {title:'What\'s new',notes:[
+    'The gas station clerk can be shot. Hurt, he cowers and will not open the register; dead, he cannot. Either way go round the end of the counter (by the wall) and press E at the register to jam it open and take the cash yourself. A robbery where the clerk was shot is 3 stars once it is reported (by a 911 call, or the cameras once you leave) instead of 2',
     'Glades Gas and Go has customers now: up to three people inside some of the time, browsing and paying, each with a car parked outside (in a bay or at a pump, never more than two at the pumps). When they are done they walk out, get in and drive off into traffic',
     'Rob it: gun out, point it at anyone inside and they put their hands up and get down on the floor. Point it at the clerk and his hands go up; E threatens him, he opens the register and puts four stacks of cash on the counter (up to 1,000 dollars), E takes each',
     'The clerk sometimes hits a silent alarm, a customer on the floor may try to be a hero and call 911 (stop them in time), and people outside who see it can call too. The store cameras catch you on the way out (your face, or your mask and clothes, like at an ATM) and the clerk calls it in once you are gone. The register is worth robbing again after 10 minutes',
