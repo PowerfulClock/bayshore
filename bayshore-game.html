@@ -23367,10 +23367,10 @@ function jitter(D,s){if(s<=0)return D;const a=Math.random()*TAU,r=Math.sqrt(Math
 // one shot from M along D, by the player or someone else
 function shoot(M,D,o){const W=o.W,player=o.by==='player';
   fxFlash(M,D,W,o.from&&o.from.g);sndShot(M,W,player);
-  const T=traceAll(M,D,300,{me:player,shooter:o.shooter,player:!player,ownCar:player?ME.car:null,skipCar:o.skipCar||(player&&ME.car?ME.car:undefined)||(player&&COVER.on?COVER.car:undefined)});
+  const T=traceAll(M,D,300,{skipHeli:o.skipHeli,me:player,shooter:o.shooter,player:!player,ownCar:player?ME.car:null,skipCar:o.skipCar||(player&&ME.car?ME.car:undefined)||(player&&COVER.on?COVER.car:undefined)});
   // through glass first, then whatever stopped it
-  T.glass.forEach(g=>hitGlass(g,D,W));
-  const h=T.hit;h.viaGlass=T.glass.some(g=>g.c.a&&h.c&&g.c.a===h.c.a||g.c.v&&h.c&&g.c.v===h.c.v);if(h.kind!=='none')impact(h,D,W,o);
+  T.glass.forEach(g=>g.H?heliGlass(g,D,W):hitGlass(g,D,W));
+  const h=T.hit;h.viaGlass=T.glass.some(g=>g.c&&(g.c.a&&h.c&&g.c.a===h.c.a||g.c.v&&h.c&&g.c.v===h.c.v));if(h.kind!=='none')impact(h,D,W,o);
   if(NET.on)try{nwShotOut(M,D,W,h);}catch(e){console.warn('net shot',e);}
   // a near miss past your head
   if(!player&&!(h.kind==='person'&&h.tk==='me')){whizzPast(M,D,h.t);if(ME.it&&h.point)intNearMiss(h.point.distanceTo(V3().set(ME.it.pl.x,ME.it.pl.y+1.1,ME.it.pl.z)),W.rifle);}
@@ -23472,8 +23472,9 @@ function traceCars(O,D,far,o){let best=null;const glass=[];
 function occOf(a,obj){const L=[a.driver,...(a.riders||[]),...(a.cops||[])].filter(Boolean);for(let q=obj;q;q=q.parent){const i=L.indexOf(q);if(i>=0)return {g:q,driver:q===a.driver};}return null;}
 function traceAll(O,D,far,o){o=o||{};const st=traceStatic(O,D,far);let hit=st||{t:far,kind:'none'};
   const cr=traceCars(O,D,hit.t,o);if(cr.hit&&cr.hit.t<hit.t)hit=cr.hit;
+  let hr={hit:null,glass:[]};if(HELI.list.length)try{hr=traceHelis(O,D,hit.t,o);if(hr.hit&&hr.hit.t<hit.t)hit=hr.hit;}catch(e){}
   const pr=tracePeople(O,D,hit.t,o);if(pr&&pr.t<hit.t)hit=pr;
-  const glass=o.noGlass?[]:cr.glass.filter(g=>g.t<hit.t).sort((a,b)=>a.t-b.t);
+  const glass=o.noGlass?[]:cr.glass.concat(hr.glass).filter(g=>g.t<hit.t).sort((a,b)=>a.t-b.t);
   if(hit.kind==='none')hit.point=null;return {hit,glass};}
 
 /* ---------------------------------------------------------------------------
@@ -23779,6 +23780,7 @@ function getupPose2(u,N){const K=crouchPose(N,0,0);K.spz=(K.spz||0)-0.4;K.sh=[[0
   if(u<0.5)return K;return lerpP(K,PZ(),ezs((u-0.5)/0.5));}
 
 function impact(h,D,W,o){const P=h.point,N=h.normal||D.clone().negate(),big=W.rifle?1.4:1;
+  if(h.kind==='heli'){heliHit(h,D,W,o);return;}
   if(h.kind==='person'){personShot(h,D,W,o);return;}
   if(h.kind==='occupant'){occupantShot(h,D,W);return;}
   if(h.kind==='car'){carShot(h,D,W);return;}
@@ -26879,10 +26881,11 @@ const W_CRIME={steal:{lvl:1,name:'a vehicle theft',see:30,hear:0},carjack:{lvl:1
 // what the police can see from where they are: each unit with officers in it, each officer on foot
 function wEyesList(){const L=[];for(const u of TR.pd.units()){const a=u.a;if(!a.alive||u.out||!a.cops||!a.cops.length||u.foot)continue;if(u.st==='parked'&&!a.pd)continue;
     L.push({x:a.x,z:a.z,y:a.y,psi:a.psi,car:true,u,key:'u'+u.id});}
+  for(const H of HELI.list)if(H.st==='in'||H.st==='orbit')L.push({x:H.x,z:H.z,y:H.y,psi:H.psi,car:false,heli:H,key:'h'+H.id});
   for(const p of WCOPS)if(!p.dead&&p.mode!=='rag')L.push({x:p.x,z:p.z,y:p.y,psi:p.psi,car:false,u:p.unit,p,key:'p'+p.id});
   // online: the other games' police cars see you too (a patrol car that does is handed over to this game, see wPursuit)
   for(const a of (window.BAY_NETCOPS||[]))if(a.alive&&a.nwR&&!a.nwR.gone)L.push({x:a.x,z:a.z,y:a.y,psi:a.psi,car:true,u:null,net:a,key:'n'+a.id});return L;}
-function wCanSee(e,x,z,range,trk){const dx=x-e.x,dz=z-e.z,d=Math.hypot(dx,dz);if(d>range)return -1;
+function wCanSee(e,x,z,range,trk){if(e.heli)return heliSees(e.heli,x,z);const dx=x-e.x,dz=z-e.z,d=Math.hypot(dx,dz);if(d>range)return -1;
   if(wDeckBlind(e))return -1;
   if(d>9&&!(trk&&e.car)){const a=Math.abs(wrapA(Math.atan2(-dz,dx)-e.psi));if(a>(e.car?2.1:1.75))return -1;}
   return wLOSc(e.key,e.x,e.z,x,z)?d:-1;}
@@ -27190,6 +27193,553 @@ function rbStep(dt){try{rbTry();}catch(e){console.warn('roadblock',e);}const me=
       if(Pd.slot&&Pd.slot.rb&&!u.foot&&me&&Math.hypot(me.x-a.x,me.z-a.z)<130&&Math.hypot(a.u||0,a.v||0)<0.8)try{wCrewOut(u);}catch(e){}}
     if(past||far||!WANT.stars||B.t>150){for(const u of B.units){const Pd=u.a.pd;if(Pd&&Pd.slot&&Pd.slot.rb){Pd.slot=null;Pd.held=false;Pd.role='pursue';}}RBLK.list.splice(RBLK.list.indexOf(B),1);}}}
 window.__pol3=()=>({SPIKE,RBLK,spikeTry,rbTry,wAhead,wMe});
+/* the police helicopter (Bell 407 type) from the Model Workshop, as built there */
+const HELIMOD=(function(){
+const HPX=0.0272;
+function tabF(T){return x=>{if(x>=T[0][0])return T[0][1];for(let i=1;i<T.length;i++)if(x>=T[i][0]){const a=T[i-1],b=T[i],t=(x-b[0])/(a[0]-b[0]);return b[1]+(a[1]-b[1])*t;}return T[T.length-1][1];};}
+
+/* loft: rings of section points along x, triangles sorted into material groups by classify() */
+function loftMesh(xs,secFn,classify,mats){
+  const pos=[],N=secFn(xs[0]).length,byMat=mats.map(()=>[]);
+  xs.forEach(x=>secFn(x).forEach(([z,y])=>pos.push(x,y,z)));
+  const V=i=>[pos[i*3],pos[i*3+1],pos[i*3+2]];
+  const tri=(a,b,c)=>{const A=V(a),B=V(b),C=V(c);byMat[classify((A[0]+B[0]+C[0])/3,(A[1]+B[1]+C[1])/3,(A[2]+B[2]+C[2])/3)].push(a,b,c);};
+  for(let i=0;i<xs.length-1;i++)for(let j=0;j<N;j++){const r0=i*N,r1=(i+1)*N,j2=(j+1)%N;tri(r0+j,r1+j,r0+j2);tri(r0+j2,r1+j,r1+j2);}
+  [0,xs.length-1].forEach(i=>{let cx=0,cy=0,cz=0;for(let j=0;j<N;j++){const p=V(i*N+j);cx+=p[0];cy+=p[1];cz+=p[2];}
+    const base=pos.length/3;for(let j=0;j<N;j++){const p=V(i*N+j);pos.push(p[0],p[1],p[2]);}
+    const c=pos.length/3;pos.push(cx/N,cy/N,cz/N);for(let j=0;j<N;j++)tri(c,base+j,base+(j+1)%N);});
+  const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));
+  let idx=[];byMat.forEach((l,m)=>{if(l.length)g.addGroup(idx.length,l.length,m);for(let i=0;i<l.length;i++)idx.push(l[i]);});
+  g.setIndex(idx);g.computeVertexNormals();
+  const mesh=new THREE.Mesh(g,mats);mesh.castShadow=true;mesh.receiveShadow=true;return mesh;
+}
+/* rounded-rectangle section whose flanks bulge out to wm at height ym (fuselage pods, cowls) */
+function bulgeSection(wb,wm,wt,yb,ym,yt,rb,rt,nA,nS){
+  const R=[[0.0001,yb]];
+  const arc=(cz,cy,r,a0,a1)=>{for(let k=0;k<=nA;k++){const a=(a0+(a1-a0)*k/nA)*Math.PI/180;R.push([Math.max(0.0001,cz+r*Math.cos(a)),cy+r*Math.sin(a)]);}};
+  rb=Math.max(0.05,Math.min(rb,wb*0.95,(yt-yb)*0.48));rt=Math.max(0.05,Math.min(rt,wt*0.95,(yt-yb)*0.48));
+  arc(wb-rb,yb+rb,rb,-90,0);
+  const P0=[wb,yb+rb],P2=[wt,yt-rt],M=[wm,Math.min(Math.max(ym,P0[1]+0.01),P2[1]-0.01)];
+  const P1=[2*M[0]-(P0[0]+P2[0])/2,2*M[1]-(P0[1]+P2[1])/2];
+  for(let k=1;k<nS;k++){const t=k/nS,u=1-t;R.push([u*u*P0[0]+2*u*t*P1[0]+t*t*P2[0],u*u*P0[1]+2*u*t*P1[1]+t*t*P2[1]]);}
+  arc(wt-rt,yt-rt,rt,0,90);
+  R.push([0.0001,yt]);
+  const L=R.slice(1,-1).reverse().map(([z,y])=>[-z,y]);
+  return R.concat(L);
+}
+function ellipseSection(yc,rv,rh,n){const R=[];for(let k=0;k<n;k++){const a=-Math.PI/2+k/n*Math.PI*2;R.push([rh*Math.cos(a),yc+rv*Math.sin(a)]);}return R;}
+/* z of the right-hand surface of a section at height y */
+function ringZ(ring,y){let best=null;for(let i=0;i<ring.length-1;i++){const a=ring[i],b=ring[i+1];if(a[0]<0||b[0]<0)continue;
+    const lo=Math.min(a[1],b[1]),hi=Math.max(a[1],b[1]);if(y<lo||y>hi||hi===lo)continue;const t=(y-a[1])/(b[1]-a[1]),z=a[0]+(b[0]-a[0])*t;if(best===null||z>best)best=z;}
+  return best===null?0:best;}
+/* rounded polygon outline */
+function roundPoly(pts,r,seg){const out=[],n=pts.length;seg=seg||5;
+  for(let i=0;i<n;i++){const p0=pts[(i+n-1)%n],p1=pts[i],p2=pts[(i+1)%n];
+    const l1=Math.hypot(p0[0]-p1[0],p0[1]-p1[1]),l2=Math.hypot(p2[0]-p1[0],p2[1]-p1[1]),rr=Math.min(r,l1*0.48,l2*0.48);
+    const a=[p1[0]+(p0[0]-p1[0])/l1*rr,p1[1]+(p0[1]-p1[1])/l1*rr],b=[p1[0]+(p2[0]-p1[0])/l2*rr,p1[1]+(p2[1]-p1[1])/l2*rr];
+    for(let k=0;k<=seg;k++){const t=k/seg,u=1-t;out.push([u*u*a[0]+2*u*t*p1[0]+t*t*b[0],u*u*a[1]+2*u*t*p1[1]+t*t*b[1]]);}}
+  return out;}
+
+function buildPoliceHeli(livery){
+  const L=livery||HELI_LIVERIES[0];
+  const grp=new THREE.Group(),body=new THREE.Group();grp.add(body);
+  const mk=(c,r,m,o,phys)=>{const q=new (phys?THREE.MeshPhysicalMaterial:THREE.MeshStandardMaterial)(Object.assign({color:c,roughness:r,metalness:m||0,side:THREE.DoubleSide},o||{}));
+    q.color.convertSRGBToLinear();if(q.emissive)q.emissive.convertSRGBToLinear();return q;};
+  const M={top:mk(L.top,0.3,0.25,{clearcoat:0.7,clearcoatRoughness:0.2},true),low:mk(L.low,0.32,0.35,{clearcoat:0.7,clearcoatRoughness:0.2},true),
+    stripe:mk(L.stripe,0.3,0.5,{clearcoat:0.6},true),
+    glass:mk(0x1a2630,0.04,0.3,{envMapIntensity:1.0,transparent:true,opacity:0.3,depthWrite:false}),dark:mk(0x0d0e10,0.7,0.2),rubber:mk(0x070708,0.9,0),
+    metal:mk(0x9a9fa6,0.35,0.85),steel:mk(0x5d6168,0.42,0.8),alu:mk(0xc4c8cd,0.3,0.9),soot:mk(0x2b2622,0.75,0.5),
+    blade:mk(0x2a2c30,0.55,0.3),tip:mk(0xe9e6dc,0.4,0.1),
+    navR:mk(0xff2a1e,0.3,0,{emissive:0xff1a10,emissiveIntensity:1.2}),navG:mk(0x2cff6a,0.3,0,{emissive:0x10ff50,emissiveIntensity:1.2}),
+    white:mk(0xffffff,0.2,0,{emissive:0xffffff,emissiveIntensity:0.6}),
+    red:mk(0xff2a24,0.25,0,{emissive:0xff1010,emissiveIntensity:0.15}),blue:mk(0x2a5cff,0.25,0,{emissive:0x1040ff,emissiveIntensity:0.15}),
+    lens:mk(0xfff6e0,0.1,0,{emissive:0xfff2d0,emissiveIntensity:0.25})};
+  const add=(o,x,y,z,par)=>{if(x!=null)o.position.set(x,y,z);o.castShadow=true;(par||body).add(o);return o;};
+
+  /* ---------------- main fuselage pod ---------------- */
+  const KEEL=tabF([[136,42],[132,37.5],[129,35.3],[122,31.5],[116,29.7],[99,28],[74,27],[14,27.7],[-20,29.5],[-38,32],[-61,37],[-84,47],[-101,65.3]]);
+  const TOP=tabF([[136,42],[134,46.5],[132,50.3],[128,55],[124,59],[119,63],[114,67],[108,71.3],[102,75.3],[95,79],[89,82],[82,84.5],[74,86],[-101,87]]);
+  const PLAN=tabF([[136,1],[135.5,8],[134,13],[132,16.5],[128,20.5],[124,23],[119,25.5],[114,27.5],[106,29.5],[99,31],[88,32.5],[74,33],[-20,33],[-28,30],[-40,25.5],[-55,21],[-70,17.5],[-86,14],[-101,10]]);
+  const podSec=x=>{const yb=KEEL(x),yt=TOP(x),h=yt-yb,wm=PLAN(x);
+    return bulgeSection(wm*0.86,wm,wm*0.8,yb,yb+0.43*h,yt,Math.min(h*0.32,wm*0.6),Math.min(h*0.34,wm*0.62),16,30);};
+  const RC=new Map(),ringAt=(fn,key,x)=>{const k=key+(Math.round(x*20)/20);let r=RC.get(k);if(!r){r=fn(Math.round(x*20)/20);RC.set(k,r);}return r;};
+  const podZ=(x,y)=>ringZ(ringAt(podSec,'p',x),y);
+  // windshield: everything ahead of the slanted A-post, above the dash line; chin windows below
+  const aPost=y=>73+(83.7-y)/51.7*21;
+  const dashL=x=>44+(x-94)*9/35.6;
+  const fs=m=>{const q=m.clone();q.side=THREE.FrontSide;return q;},HIDE=new THREE.MeshBasicMaterial({visible:false});
+  M.liner=mk(0x3b3e43,0.85,0.05);M.liner.side=THREE.BackSide;M.trim=mk(0x2a2c30,0.8,0.05);M.seat=mk(0x23252a,0.85,0.02);
+  M.floor=mk(0x1b1c1f,0.95,0);M.screen=mk(0x0a1a2a,0.2,0.1,{emissive:0x2a6aa0,emissiveIntensity:0.55});
+  const pmats=[fs(M.top),fs(M.low),M.glass,M.dark,fs(M.stripe),HIDE];
+  const pxs=[];for(let x=-101;x<136;x+=0.4)pxs.push(+x.toFixed(2));pxs.push(135.7,136);
+  // doors (side view, both sides): crew door from the A-post back to 50.6, passenger door 25.8 to 50.6
+  const frontDoor=(x,y)=>x>50.6&&x<aPost(y)&&y<84.2&&y>30.5+(x-50.6)*1.1/44&&!(y>dashL(x)&&x>aPost(y));
+  const rearDoor=(x,y)=>x>25.8&&x<50.6&&y>30.5&&y<84.2;
+  const inDoor=(x,y)=>frontDoor(x,y)||rearDoor(x,y);
+  const W=[roundPoly([[73.7,79.6],[52.3,78.6],[52.3,49],[82.3,49]],4.5,6),
+    roundPoly([[48.8,77.3],[29.3,77.3],[29.3,48.7],[48.8,48.7]],5,6),
+    roundPoly([[22.3,77.3],[-16,77.3],[-16,47.3],[22.3,47.3]],6,6)];
+  const inPoly=(P,x,y)=>{let c=false;for(let i=0,j=P.length-1;i<P.length;j=i++){const a=P[i],b=P[j];if((a[1]>y)!==(b[1]>y)&&x<(b[0]-a[0])*(y-a[1])/(b[1]-a[1])+a[0])c=!c;}return c;};
+  const inWin=(x,y)=>W.some(P=>inPoly(P,x,y));   // side windows: the skin is cut away so the glass sheet is a real window
+
+  const podCls=(x,y,z)=>{const az=Math.abs(z);
+    if(x>aPost(y)&&y>dashL(x)&&(x>79||y<TOP(x)-1.6))return az<0.55?3:2;
+    if(x>97&&y>27.6&&y<40.4&&az>4.6&&az<25.4)return 2;
+    if(inDoor(x,y)&&az>3)return 5;
+    if(az>3&&inWin(x,y))return 5;
+    if(y<44.6)return 1;return 0;};
+  body.add(loftMesh(pxs,podSec,podCls,pmats));
+  // the inside of the skin: grey trim, with the windows and door openings left clear
+  body.add(loftMesh(pxs,podSec,(x,y,z)=>{const c=podCls(x,y,z);return c===2||c===5?1:0;},[M.liner,HIDE]));
+
+  /* ---------------- engine / transmission cowl ---------------- */
+  const CW=tabF([[68,0.5],[64,6],[58,11],[50,15],[40,18],[28,20],[10,21],[-30,21],[-45,19.5],[-60,17],[-76,13.5],[-92,10],[-101,8.5]]);
+  const CT=tabF([[68,84],[64,89],[58,93],[50,96],[40,97.5],[28,98],[23,100],[19,105],[16,107],[-24,107.5],[-34,106],[-46,104],[-60,100.5],[-76,96],[-90,91.5],[-101,88]]);
+  const cowlSec=x=>{const w=CW(x),yb=80,yt=CT(x),wt=w*0.72;return bulgeSection(w,(w+wt)/2+0.05,wt,yb,(yb+yt)/2,yt,0.4,Math.min(0.55*(yt-yb),wt*0.9),5,10);};
+  const cowlZ=(x,y)=>ringZ(ringAt(cowlSec,'c',x),y);
+  const cxs=[];for(let x=-101;x<=68;x+=0.5)cxs.push(x);
+  body.add(loftMesh(cxs,cowlSec,()=>0,[M.top]));
+
+  /* ---------------- tail boom ---------------- */
+  const BY=tabF([[-96,76],[-240,85],[-250,86]]),BV=tabF([[-96,11.2],[-240,6.6],[-252,4.0]]),BH=tabF([[-96,9.5],[-240,4.6],[-252,2.8]]);
+  const boomSec=x=>ellipseSection(BY(x),BV(x),BH(x),40);
+  const boomZ=(x,y)=>{const r=(y-BY(x))/BV(x);return BH(x)*Math.sqrt(Math.max(0,1-r*r));};
+  const bxs=[];for(let x=-252;x<=-96;x+=1)bxs.push(x);
+  body.add(loftMesh(bxs,boomSec,()=>0,[L.boomLow?M.low:M.top]));
+
+  /* ---------------- surface sheets: windows, frames, panel lines, lettering ---------------- */
+  const sheetGeo=(V,I,UV)=>{const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(V,3));if(UV)g.setAttribute('uv',new THREE.Float32BufferAttribute(UV,2));g.setIndex(I);g.computeVertexNormals();return g;};
+  const P3=(zFn,s,off)=>(x,y)=>[x,y,s*(zFn(x,y)+off)];
+  const polySheet=(outline,zFn,off,mat,R,par,sides)=>{R=R||8;(sides||[1,-1]).forEach(s=>{const p=P3(zFn,s,off),V=[],I=[];
+      let cx=0,cy=0;outline.forEach(q=>{cx+=q[0];cy+=q[1];});cx/=outline.length;cy/=outline.length;
+      V.push(...p(cx,cy));const n=outline.length;
+      for(let k=1;k<=R;k++)outline.forEach(q=>V.push(...p(cx+(q[0]-cx)*k/R,cy+(q[1]-cy)*k/R)));
+      for(let i=0;i<n;i++)I.push(0,1+i,1+(i+1)%n);
+      for(let k=1;k<R;k++)for(let i=0;i<n;i++){const a=1+(k-1)*n+i,b=1+(k-1)*n+(i+1)%n,c=a+n,d=b+n;I.push(a,c,b,b,c,d);}
+      add(new THREE.Mesh(sheetGeo(V,I),mat),null,null,null,par);});};
+  const offsetPoly=(pts,w)=>{let A=0;for(let i=0;i<pts.length;i++){const a=pts[i],b=pts[(i+1)%pts.length];A+=a[0]*b[1]-b[0]*a[1];}const sg=A>0?1:-1;
+    return pts.map((q,i)=>{const a=pts[(i+pts.length-1)%pts.length],b=pts[(i+1)%pts.length];let dx=b[0]-a[0],dy=b[1]-a[1];const l=Math.hypot(dx,dy)||1;return[q[0]+sg*dy/l*w,q[1]-sg*dx/l*w];});};
+  const ringSheet=(inner,outer,zFn,off,mat,par,sides)=>{(sides||[1,-1]).forEach(s=>{const p=P3(zFn,s,off),V=[],I=[],n=inner.length;
+      inner.forEach(q=>V.push(...p(q[0],q[1])));outer.forEach(q=>V.push(...p(q[0],q[1])));
+      for(let i=0;i<n;i++){const j=(i+1)%n;I.push(i,n+i,j,j,n+i,n+j);}add(new THREE.Mesh(sheetGeo(V,I),mat),null,null,null,par);});};
+  const lineSheet=(pl,w,zFn,off,mat,par,sides)=>{(sides||[1,-1]).forEach(s=>{const p=P3(zFn,s,off),V=[],I=[];
+      pl.forEach((q,i)=>{const a=pl[Math.max(0,i-1)],b=pl[Math.min(pl.length-1,i+1)];let dx=b[0]-a[0],dy=b[1]-a[1];const l=Math.hypot(dx,dy)||1;
+        V.push(...p(q[0]-dy/l*w/2,q[1]+dx/l*w/2),...p(q[0]+dy/l*w/2,q[1]-dx/l*w/2));});
+      for(let i=0;i<pl.length-1;i++){const a=i*2;I.push(a,a+2,a+1,a+1,a+2,a+3);}add(new THREE.Mesh(sheetGeo(V,I),mat),null,null,null,par);});};
+  const dense=(pts,step)=>{const o=[];for(let i=0;i<pts.length-1;i++){const a=pts[i],b=pts[i+1],n=Math.max(1,Math.ceil(Math.hypot(b[0]-a[0],b[1]-a[1])/step));
+    for(let k=0;k<n;k++)o.push([a[0]+(b[0]-a[0])*k/n,a[1]+(b[1]-a[1])*k/n]);}o.push(pts[pts.length-1]);return o;};
+  const texts=[];
+  const textSheet=(x0,x1,y0,y1,zFn,off,txt,col,font,slant,par,sides)=>{const cv=document.createElement('canvas');cv.width=1024;cv.height=Math.round(1024*(y1-y0)/(x1-x0));
+    const tex=new THREE.CanvasTexture(cv);tex.encoding=THREE.sRGBEncoding;tex.anisotropy=8;
+    const draw=()=>{const c=cv.getContext('2d');c.clearRect(0,0,cv.width,cv.height);c.fillStyle=col;c.textAlign='center';c.textBaseline='middle';
+      let fs=cv.height*0.92;c.font=font.replace('%',fs);while(c.measureText(txt).width>cv.width*0.98&&fs>8){fs-=2;c.font=font.replace('%',fs);}
+      c.save();c.translate(cv.width/2,cv.height/2+fs*0.04);if(slant)c.transform(1,0,-slant,1,0,0);c.fillText(txt,0,0);c.restore();tex.needsUpdate=true;};
+    draw();texts.push(draw);
+    const mat=new THREE.MeshStandardMaterial({map:tex,transparent:true,roughness:0.35,metalness:0.1,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-2,depthWrite:false});
+    (sides||[1,-1]).forEach(s=>{const p=P3(zFn,s,off),V=[],I=[],UV=[],NX=48,NY=6;
+      for(let i=0;i<=NX;i++)for(let j=0;j<=NY;j++){const x=x0+(x1-x0)*i/NX,y=y0+(y1-y0)*j/NY;V.push(...p(x,y));UV.push(s>0?i/NX:1-i/NX,j/NY);}
+      for(let i=0;i<NX;i++)for(let j=0;j<NY;j++){const a=i*(NY+1)+j,b=a+NY+1;I.push(a,b,a+1,a+1,b,b+1);}
+      const m=new THREE.Mesh(sheetGeo(V,I,UV),mat);m.renderOrder=2;add(m,null,null,null,par);});};
+
+  // cabin side windows: front door (slanted to follow the A-post), rear door, aft cabin
+  const closeD=(o,st)=>dense(o.concat([o[0]]),st).slice(0,-1);
+  const W2=closeD(W[2],0.7);polySheet(W2,podZ,0.12,M.glass,14);ringSheet(W2,offsetPoly(W2,1.3),podZ,0.16,M.dark);
+  /* ---------------- doors: crew doors hinge on the A-post, passenger doors slide back along rails over the aft cabin ---------------- */
+  const parts=[],doorDeco=[];
+  [1,-1].forEach(s=>{
+    // crew door: pivot on the slanted A-post line
+    const h0=new THREE.Vector3(74.5,80,s*podZ(74.5,80)),h1=new THREE.Vector3(92,37,s*podZ(92,37)),ax=h1.clone().sub(h0).normalize();
+    const pv=new THREE.Group();pv.position.copy(h0);pv.quaternion.setFromUnitVectors(new THREE.Vector3(0,1,0),ax);body.add(pv);
+    const rot=new THREE.Group();pv.add(rot);const inner=new THREE.Group();
+    {const m=new THREE.Matrix4().compose(h0,pv.quaternion,new THREE.Vector3(1,1,1)).invert();m.decompose(inner.position,inner.quaternion,inner.scale);}rot.add(inner);
+    const fx=pxs.filter(x=>x>49.6&&x<96);
+    inner.add(loftMesh(fx,podSec,(x,y,z)=>frontDoor(x,y)&&z*s>3&&!inWin(x,y)?(y<44.6?1:0):5,pmats));
+    inner.add(loftMesh(fx,podSec,(x,y,z)=>frontDoor(x,y)&&z*s>3&&!inWin(x,y)?0:1,[M.liner,HIDE]));
+    const w0=closeD(W[0],0.7);polySheet(w0,podZ,0.12,M.glass,14,inner,[s]);ringSheet(w0,offsetPoly(w0,1.3),podZ,0.16,M.dark,inner,[s]);
+    {const h=new THREE.Mesh(new THREE.BoxGeometry(4,1.1,0.9),M.alu);h.position.set(56,60.5,s*(podZ(56,60.5)+0.3));inner.add(h);
+     const ar=new THREE.Mesh(new THREE.BoxGeometry(14,2,2.2),M.trim);ar.position.set(64,52,s*(podZ(64,52)-2));inner.add(ar);}
+    {const st=new THREE.Mesh(new THREE.CylinderGeometry(0.35,0.35,9,6),M.steel);st.position.set(55,66,s*(podZ(55,66)+2));st.rotation.x=s*1.2;inner.add(st);}
+    doorDeco.push([inner,s,'front']);
+    parts.push({name:(s>0?'Right':'Left')+' crew door',kind:'door',pivot:rot,axis:'y',open:-s*1.15});
+    // passenger door: rolls out on its top and bottom rails, then slides aft over the cabin side
+    const sl=new THREE.Group();body.add(sl);
+    const rx=pxs.filter(x=>x>24.8&&x<51.6);
+    sl.add(loftMesh(rx,podSec,(x,y,z)=>rearDoor(x,y)&&z*s>3&&!inWin(x,y)?(y<44.6?1:0):5,pmats));
+    sl.add(loftMesh(rx,podSec,(x,y,z)=>rearDoor(x,y)&&z*s>3&&!inWin(x,y)?0:1,[M.liner,HIDE]));
+    const w1=closeD(W[1],0.7);polySheet(w1,podZ,0.12,M.glass,14,sl,[s]);ringSheet(w1,offsetPoly(w1,1.3),podZ,0.16,M.dark,sl,[s]);
+    {const h=new THREE.Mesh(new THREE.BoxGeometry(4,1.1,0.9),M.alu);h.position.set(30,60.5,s*(podZ(30,60.5)+0.3));sl.add(h);}
+    // rails: top along the roof line, bottom along the floor, aft over the fixed panel
+    [[83.2,0.5],[31.4,0.7]].forEach(([y,o])=>{const r=new THREE.Mesh(new THREE.BoxGeometry(48,0.9,0.9),M.steel);r.position.set(2,y,s*(podZ(2,y)+o));add(r);});
+    doorDeco.push([sl,s,'rear']);
+    parts.push({name:(s>0?'Right':'Left')+' sliding door',kind:'door',pivot:sl,axis:'x',open:1,
+      apply:a=>{const out=Math.min(1,a/0.15),back=Math.max(0,(a-0.15)/0.85);sl.position.set(-26.5*back,0,s*2.6*out);}});
+  });
+  /* ---------------- cabin interior ---------------- */
+  {const B=(w,h,d,m,x,y,z,rz)=>{const b=new THREE.Mesh(new THREE.BoxGeometry(w,h,d),m);b.position.set(x,y,z);if(rz)b.rotation.z=rz;add(b);return b;};
+   B(116,1.4,52,M.floor,38,31.2,0);B(16,1.4,40,M.floor,102,33,0);
+   // instrument panel with its glareshield and two glass displays a side, centre pedestal with radios, overhead console
+   B(5,17,50,M.trim,92,47,0,0.35);B(10,2,52,M.dark,90,56.5,0);
+   [[-14,0],[-5,0],[5,0],[14,0]].forEach(([z])=>{const sc=B(0.6,8.5,8,M.screen,89.3,48.5,z,0.35);});
+   B(26,18,11,M.trim,78,41,0,-0.25);for(let i=0;i<4;i++)B(0.5,2.2,8,M.screen,71.5-i*0.2,36+i*3.6,0,-0.25);
+   B(16,2.4,16,M.trim,70,83.4,0);
+   // crew seats: pilot on the right (as in every Bell), the tactical flight officer on the left
+   const seats=[];
+   const seat=(x,z,fwd,name)=>{const d=fwd?1:-1;B(15,4,18,M.seat,x,40,z);B(3.6,27,18,M.seat,x-d*8.5,55,z,d*0.14);B(3.4,8,12,M.seat,x-d*10.5,72,z,d*0.14);
+     B(10,8,14,M.dark,x,34.6,z);
+     if(name){const o=new THREE.Object3D();o.position.set(x-d*2,43.3,z);o.userData.noPanel=true;o.userData.seatFit={hipH:0.4,rec:0.2,rear:false};add(o);seats.push({name,obj:o,rear:false});}};
+   seat(60,13,true,'driver');seat(60,-13,true,'passenger');
+   // controls: cyclic between the knees, collective by the left hand, pedals (both sides have a set)
+   [13,-13].forEach(z=>{const cy=new THREE.Mesh(new THREE.CylinderGeometry(0.6,0.8,20,8),M.dark);cy.position.set(72,42,z);cy.rotation.z=0.12;add(cy);
+     const gp=new THREE.Mesh(new THREE.CylinderGeometry(1.2,1.2,5,10),M.rubber);gp.position.set(73.2,53.5,z);gp.rotation.z=0.12;add(gp);
+     const co=new THREE.Mesh(new THREE.CylinderGeometry(0.7,0.7,22,8),M.dark);co.position.set(58,40,z-9.5);co.rotation.z=1.15;add(co);
+     B(3,3,4,M.rubber,48.5,44.6,z-9.5);
+     [-3.5,3.5].forEach(dz=>B(2,6,3.4,M.steel,88,36,z+dz,0.5));});
+   // passenger cabin: two rear-facing seats behind the crew, a three-place bench against the aft bulkhead
+   seat(40,12,false);seat(40,-12,false);
+   B(14,5,50,M.seat,-9,41,0);B(3.8,34,50,M.seat,-17.5,60,0,0.1);[-16,0,16].forEach(z=>B(3.4,8,12,M.seat,-18.6,80,z,0.1));
+   {const o=new THREE.Object3D();o.position.set(-11,44.3,-16);o.userData.noPanel=true;o.userData.seatFit={hipH:0.4,rec:0.22,rear:false};add(o);seats.push({name:'rearL',obj:o,rear:false});}
+   B(1.5,52,54,M.trim,-19.8,57,0);
+   // FLIR operator's display on its arm, seat belts, roof liner
+   B(1,10,13,M.screen,22,62,-17,-0.25);B(2,2,14,M.dark,24,58,-11);
+   [[60,13],[60,-13]].forEach(([x,z])=>{B(1,24,3,mk(0x3a3d42,0.9,0),x-11,58,z-5,0.14);B(1,24,3,mk(0x3a3d42,0.9,0),x-11,58,z+5,0.14);});
+   body.userData.seats=seats;}
+  // windshield frame: A-post and centre post edges
+  lineSheet(dense([[72.4,85.6],[74.5,80],[94.2,32]],0.8),1.4,podZ,0.14,M.dark);
+  {const dl=[];for(let x=93.5;x<=128.5;x+=0.5)dl.push([x,dashL(x)]);lineSheet(dl,1.3,podZ,0.14,M.dark);}
+  // livery stripe over the paint split
+  const stripe=(a,b,par,sides)=>{const st=[];for(let x=a;x<=b+1e-6;x+=0.5)st.push([x,44.6]);lineSheet(st,1.8,podZ,0.13,M.stripe,par,sides);};
+  stripe(-76,25.6);stripe(89.2,133.5);
+  // door and panel seams
+  const seam=(pl)=>lineSheet(dense(pl,0.8),0.35,podZ,0.1,M.dark);
+  seam([[73.4,84.2],[50.6,84.2],[50.6,30.5]]);seam([[94.6,31.6],[50.6,30.5]]);
+  seam([[50.6,84.2],[-19.5,84.2],[-19.5,30.5],[50.6,30.5]]);seam([[25.8,84.2],[25.8,30.5]]);
+  {const bd=roundPoly([[-26,62],[-61,62],[-61,38.5],[-26,38.5]],3,4);seam(bd.concat([bd[0]]));}                 // baggage door
+  [[-23,58]].forEach(([x,y])=>{const h=new THREE.Mesh(new THREE.BoxGeometry(4,1.1,0.9),M.alu);
+    [1,-1].forEach(s=>add(h.clone(),x,y,s*(podZ(x,y)+0.3)));});
+  // cowl: louvres, side intake, oil-cooler grille
+  for(let i=0;i<5;i++){const x=-28-i*6.6;polySheet(closeD(roundPoly([[x,94.5],[x-3.2,94.5],[x-3.2,88],[x,88]],1,3),0.5),cowlZ,0.1,M.dark,4);}
+  polySheet(closeD(roundPoly([[0,93],[-17,93],[-17,86.5],[0,86.5]],3,5),0.6),cowlZ,0.1,M.dark,6);
+  for(let i=0;i<3;i++)lineSheet(dense([[-1.5,88.2+i*1.6],[-15.5,88.2+i*1.6]],0.6),0.4,cowlZ,0.16,M.steel);
+  lineSheet(dense([[64,88.8],[30,88.6],[-24,88.6],[-60,88]],1),0.35,cowlZ,0.08,M.dark);
+  // lettering
+  const F="800 %px 'Barlow Condensed','Arial Narrow',Impact,sans-serif";
+  textSheet(-40,26,30.5,42.5,podZ,0.2,'POLICE',L.textLow,F);
+  doorDeco.forEach(([par,s,w])=>{if(w==='front'){stripe(50.8,88.9,par,[s]);textSheet(64,92,32.5,41,podZ,0.2,'AIR 1',L.textLow,F,0,par,[s]);}else stripe(26,50.4,par,[s]);});
+  textSheet(-164,-104,BY(-134)-4.6,BY(-134)+4.6,boomZ,0.15,'POLICE',L.textBoom,F);
+
+  /* ---------------- tail surfaces ---------------- */
+  const finShape=(pts,th,mat)=>{const s=new THREE.Shape();s.moveTo(pts[0][0],pts[0][1]);pts.slice(1).forEach(p=>s.lineTo(p[0],p[1]));
+    const g=new THREE.ExtrudeGeometry(s,{depth:th*0.4,bevelEnabled:true,bevelThickness:th*0.3,bevelSize:th*0.28,bevelSegments:3,curveSegments:8});g.translate(0,0,-th*0.2);
+    return add(new THREE.Mesh(g,mat));};
+  finShape([[-220,84],[-243,136],[-258,136],[-254.5,84]],2.6,L.finLow?M.low:M.top);
+  finShape([[-226,82],[-238,51.5],[-250,51.5],[-249,82]],2.4,L.finLow?M.low:M.top);
+  // tail-rotor gearbox fairing on top of the fin root, tail skid stinger
+  {const gb=new THREE.Mesh(new THREE.SphereGeometry(5,20,14),M.top);gb.scale.set(1.5,1,0.8);add(gb,-240,88,0);
+    const pts=[[-240,52],[-252,49.5],[-262,49.5],[-265,52]].map(([x,y])=>new THREE.Vector3(x,y,0));
+    add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts),24,0.7,8),M.steel));}
+  // horizontal stabiliser with swept end plates
+  {const s=new THREE.Shape(),c=24,t=1.9;s.moveTo(0,0);for(let i=0;i<=20;i++){const u=i/20,yt=5*t*(0.2969*Math.sqrt(u)-0.126*u-0.3516*u*u+0.2843*u*u*u-0.1015*u*u*u*u);s.lineTo(-u*c,yt);}
+    for(let i=20;i>=0;i--){const u=i/20,yt=5*t*(0.2969*Math.sqrt(u)-0.126*u-0.3516*u*u+0.2843*u*u*u-0.1015*u*u*u*u);s.lineTo(-u*c,-yt*0.5);}
+    const g=new THREE.ExtrudeGeometry(s,{depth:84,bevelEnabled:false,curveSegments:4});g.translate(0,0,-42);add(new THREE.Mesh(g,M.top),-168,79.5,0);
+    [1,-1].forEach(sd=>{const ep=finShape([[-161,79],[-166,92],[-184,97],[-188,57],[-176,57]],1.5,L.finLow?M.low:M.top);ep.position.z=sd*42.6;
+      const nl=new THREE.Mesh(new THREE.SphereGeometry(0.9,10,8),sd>0?M.navG:M.navR);add(nl,-163,80,sd*43.6);});}
+  // beacon on the fin, white tail strobe
+  const beacon=add(new THREE.Mesh(new THREE.SphereGeometry(1.4,12,10),M.navR),-251,137.3,0);
+  const tailStrobe=add(new THREE.Mesh(new THREE.SphereGeometry(0.9,10,8),M.white),-253.2,86,0);
+
+  /* ---------------- tail rotor (left side) ---------------- */
+  const trHub=new THREE.Group();trHub.position.set(-238,87,-12);body.add(trHub);
+  {const sh=new THREE.Mesh(new THREE.CylinderGeometry(1.6,2.2,10,14),M.steel);sh.rotation.x=Math.PI/2;sh.position.z=5;trHub.add(sh);
+    const hub=new THREE.Mesh(new THREE.CylinderGeometry(2.6,2.6,2.4,16),M.metal);hub.rotation.x=Math.PI/2;trHub.add(hub);}
+  const tailRotor=new THREE.Group();trHub.add(tailRotor);
+  for(let k=0;k<2;k++){const b=new THREE.Group();b.rotation.z=k*Math.PI;
+    const bl=new THREE.Mesh(new THREE.BoxGeometry(4.2,26,0.8),M.blade);bl.position.y=17.5;bl.rotation.y=0.18;b.add(bl);
+    const tp=new THREE.Mesh(new THREE.BoxGeometry(4.25,3,0.85),M.tip);tp.position.y=29;tp.rotation.y=0.18;b.add(tp);
+    const gr=new THREE.Mesh(new THREE.BoxGeometry(3,4.5,1.6),M.metal);gr.position.y=3.5;b.add(gr);tailRotor.add(b);}
+  tailRotor.traverse(o=>o.castShadow=true);
+
+  /* ---------------- main rotor ---------------- */
+  const mast=new THREE.Group();mast.position.set(2,0,0);body.add(mast);
+  {const c=(r1,r2,h,y,m)=>{const o=new THREE.Mesh(new THREE.CylinderGeometry(r1,r2,h,22),m);o.position.y=y;o.castShadow=true;mast.add(o);return o;};
+    c(5.5,7,4,108.5,M.top);             // mast base fairing
+    c(2.6,2.6,22,118,M.steel);          // mast
+    c(7.2,7.2,1.6,113.5,M.metal);c(6.2,6.2,1.4,115.2,M.alu); // swashplate
+  }
+  const rotor=new THREE.Group();rotor.position.y=128.5;mast.add(rotor);
+  {const hub=new THREE.Mesh(new THREE.CylinderGeometry(6.5,7,3.6,24),M.metal);rotor.add(hub);
+    const cap=new THREE.Mesh(new THREE.SphereGeometry(4.2,18,10,0,Math.PI*2,0,Math.PI/2),M.steel);cap.position.y=1.8;rotor.add(cap);
+    const yoke=new THREE.Mesh(new THREE.BoxGeometry(34,1.6,7),M.steel);rotor.add(yoke);const y2=yoke.clone();y2.rotation.y=Math.PI/2;rotor.add(y2);
+    for(let k=0;k<4;k++){const b=new THREE.Group();b.rotation.y=k*Math.PI/2;
+      const grip=new THREE.Mesh(new THREE.BoxGeometry(10,3,6),M.metal);grip.position.x=19;b.add(grip);
+      const pl=new THREE.Mesh(new THREE.CylinderGeometry(0.45,0.45,13,6),M.alu);pl.position.set(15,-7,3.6);b.add(pl);
+      const bl=new THREE.Group();bl.position.x=22;bl.rotation.z=-0.02;b.add(bl);
+      // blade: tapered planform, thin airfoil, 6 degrees of pitch
+      const s=new THREE.Shape(),R=174;s.moveTo(0,-5);s.lineTo(R-2,-5);s.lineTo(R,-3.2);s.lineTo(R,3.6);s.lineTo(R-3,5);s.lineTo(0,5);
+      const g=new THREE.ExtrudeGeometry(s,{depth:0.6,bevelEnabled:true,bevelThickness:0.35,bevelSize:0.3,bevelSegments:2});g.rotateX(Math.PI/2);
+      const m=new THREE.Mesh(g,M.blade);m.rotation.x=0.1;bl.add(m);
+      const tip=new THREE.Mesh(new THREE.BoxGeometry(9,1.5,10.4),M.tip);tip.position.x=R-6;tip.rotation.x=0.1;bl.add(tip);
+      b.traverse(o=>o.castShadow=true);rotor.add(b);}
+  }
+  const blur=new THREE.Mesh(new THREE.RingGeometry(20,196,64,1),new THREE.MeshBasicMaterial({color:0x8a9099,transparent:true,opacity:0,depthWrite:false,side:THREE.DoubleSide}));
+  blur.rotation.x=-Math.PI/2;blur.position.y=0.4;rotor.add(blur);
+  // exhaust stack
+  {const ex=new THREE.Mesh(new THREE.CylinderGeometry(3.2,3.6,7,16,1,true),M.soot);ex.position.set(-40,108.5,0);ex.rotation.z=0.55;add(ex);
+    const inr=new THREE.Mesh(new THREE.CircleGeometry(3.1,16),M.rubber);inr.position.set(-41.9,111.4,0);inr.rotation.set(-Math.PI/2,0.55,0,'YXZ');add(inr);}
+
+  /* ---------------- skid gear ---------------- */
+  const tube=(pts,r,mat)=>add(new THREE.Mesh(new THREE.TubeGeometry(new THREE.CatmullRomCurve3(pts.map(p=>new THREE.Vector3(...p))),Math.max(20,pts.length*12),r,10),mat));
+  [1,-1].forEach(s=>{
+    tube([[-34,1.9,s*50],[40,1.9,s*50],[82,1.9,s*50],[89,2.4,s*50],[93,4.2,s*50],[94.6,6.6,s*50]],1.7,M.alu);   // skid with the upturned toe
+    [-34.6].forEach(x=>{const cp=new THREE.Mesh(new THREE.SphereGeometry(1.7,10,8),M.alu);add(cp,x,1.9,s*50);});
+    tube([[76,15.6,s*37],[-38,15.6,s*37]],1.1,M.alu);                                                   // boarding step
+    [[76],[-38]].forEach(([x])=>tube([[x,15.6,s*37],[x+(x>0?-3:3),17.5,s*35.5]],0.8,M.alu));
+    // wear shoes on the skid bottoms
+    [[30],[-8]].forEach(([x])=>{const sh=new THREE.Mesh(new THREE.BoxGeometry(14,0.7,2.6),M.steel);add(sh,x,0.4,s*50);});
+  });
+  [64,-21].forEach(x=>{const arc=[[50,1.9],[49.2,7],[46,13],[40,18],[30,21.6],[15,23.2],[0,23.6]];
+    tube(arc.map(([z,y])=>[x,y,z]).concat(arc.slice(0,-1).reverse().map(([z,y])=>[x,y,-z])),1.5,M.alu);
+    [1,-1].forEach(s=>{const sd=new THREE.Mesh(new THREE.BoxGeometry(4.5,4.5,4.5),M.dark);add(sd,x,26.2,s*18);});});
+
+  /* ---------------- nose fittings and police equipment ---------------- */
+  {const pt=new THREE.Mesh(new THREE.CylinderGeometry(0.35,0.5,7,8),M.alu);pt.rotation.z=Math.PI/2;add(pt,139,42.2,0);}
+  // wire-strike cutters, roof and chin
+  finShape([[67,85.5],[71,85.5],[91.5,99.5],[89.5,99.8]],0.9,M.steel);
+  finShape([[96,30],[100,29],[118,14.6],[116.5,14]],0.9,M.steel);
+  // FLIR turret under the nose
+  const flir=new THREE.Group();flir.position.set(109,19.5,9.5);body.add(flir);
+  {const post=new THREE.Mesh(new THREE.CylinderGeometry(2.2,3,10,12),M.dark);post.position.y=6;flir.add(post);
+    const ball=new THREE.Mesh(new THREE.SphereGeometry(6.4,28,20),mk(0xd9dadc,0.4,0.2));flir.add(ball);
+    const win=new THREE.Mesh(new THREE.CircleGeometry(2.6,20),M.glass);win.position.set(6.25,-0.6,1.2);win.rotation.y=Math.PI/2;flir.add(win);
+    const win2=new THREE.Mesh(new THREE.CircleGeometry(1.5,16),M.glass);win2.position.set(6.25,-0.4,-2.6);win2.rotation.y=Math.PI/2;flir.add(win2);
+    flir.traverse(o=>o.castShadow=true);}
+  // searchlight on the left side, on a gimbal below the cabin
+  const sl=new THREE.Group();sl.position.set(78,19,-29);body.add(sl);
+  {const arm=new THREE.Mesh(new THREE.BoxGeometry(3,3,8),M.dark);arm.position.set(0,6,3);sl.add(arm);
+    const yoke=new THREE.Mesh(new THREE.TorusGeometry(5.2,0.6,8,20,Math.PI),M.dark);yoke.rotation.set(0,Math.PI/2,Math.PI);yoke.position.y=1;sl.add(yoke);
+    const head=new THREE.Group();head.rotation.z=-0.32;sl.add(head);
+    const can=new THREE.Mesh(new THREE.CylinderGeometry(4.6,4.2,10,24),mk(0x1a1b1e,0.5,0.4));can.rotation.z=Math.PI/2;head.add(can);
+    const lens=new THREE.Mesh(new THREE.CircleGeometry(4.2,24),M.lens);lens.position.x=5.05;lens.rotation.y=Math.PI/2;head.add(lens);
+    const rim=new THREE.Mesh(new THREE.TorusGeometry(4.4,0.5,8,24),M.metal);rim.position.x=5.05;rim.rotation.y=Math.PI/2;head.add(rim);
+    sl.traverse(o=>o.castShadow=true);sl.userData.head=head;}
+  // red / blue strobes under the belly, PA speaker
+  const strobes=[];[[24,-6,M.red],[24,6,M.blue],[-12,-6,M.blue],[-12,6,M.red]].forEach(([x,z,m])=>{const d=new THREE.Mesh(new THREE.SphereGeometry(1.5,14,8,0,Math.PI*2,Math.PI/2,Math.PI/2),m.clone());
+    add(d,x,KEEL(x)+0.4,z);strobes.push(d);});
+  {const pa=new THREE.Mesh(new THREE.BoxGeometry(7,3.2,5),M.dark);add(pa,6,KEEL(6)-1.2,0);
+    for(let i=0;i<5;i++){const g=new THREE.Mesh(new THREE.BoxGeometry(6.4,0.25,0.3),M.steel);add(g,6,KEEL(6)-1.6+i*0.0,-2.55+i*1.2);}}
+  // antennas: belly blade, boom top whip, roof GPS
+  finShape([[-40,KEEL(-40)+1],[-46,KEEL(-46)+1],[-48,KEEL(-46)-6],[-44.5,KEEL(-46)-6]],0.7,M.dark);
+  {const w=new THREE.Mesh(new THREE.CylinderGeometry(0.25,0.35,10,6),M.dark);w.position.set(-140,BY(-140)+BV(-140)+5,0);w.rotation.z=0.4;add(w);
+    const gps=new THREE.Mesh(new THREE.CylinderGeometry(1.8,2,0.9,14),M.tip);add(gps,46,CT(46)+0.3,0);}
+
+  grp.scale.setScalar(HPX);
+  grp.traverse(o=>{if(o.isMesh){o.castShadow=true;o.receiveShadow=true;}});
+  // the scaled model sits in an unscaled group, so seated people come in at full size
+  const outer=new THREE.Group();outer.add(grp);
+  return{grp:outer,rotor,tailRotor,blur,beacon,tailStrobe,strobes,searchlight:sl,texts,M,parts,seats:body.userData.seats,civil:false,
+    lengthM:(140+265)*HPX};
+}
+const HELI_LIVERIES=[
+  {name:'Navy and white',top:0xf2f3f0,low:0x16264a,stripe:0xc9a23a,textLow:'#f2f3f0',textBoom:'#16264a'},
+  {name:'Black and white',top:0xf1f1ee,low:0x0f1012,stripe:0x9b1d20,textLow:'#f1f1ee',textBoom:'#0f1012'},
+  {name:'Sheriff green',top:0xf0f0ea,low:0x1e4a30,stripe:0xc9a23a,textLow:'#f0f0ea',textBoom:'#1e4a30'},
+  {name:'All navy',top:0x1a2b52,low:0x101a33,stripe:0xc9a23a,textLow:'#f2f3f0',textBoom:'#f2f3f0',boomLow:false,finLow:false}];
+return {buildPoliceHeli,HELI_LIVERIES,HPX};})();
+/* ---------------------------------------------------------------------------
+   Police helicopters (the Bell 407 from the Model Workshop).
+   Four stars: one comes to track you. It flies in from far off, circles high over you and keeps eyes on you when the
+   cars have lost you; it can't see you under the expressway, in a tunnel or inside a building. At night its searchlight
+   is on you. If it's brought down, no other comes for that pursuit.
+   Six stars: two helicopters with their sliding doors open, a gunman sitting in each door, shooting down at you.
+   They can be shot: the glass cracks and breaks like a car's, rounds spark off the skin, and the crew can be hit. Kill
+   the pilot and it loses control: the tail swings round, it spins down and explodes where it comes down.
+--------------------------------------------------------------------------- */
+const HELI={list:[],id:0,used4:false,used6:false,tpl:null,second:0,dbg:{}};
+const HELI_SEATS={pilot:[60,13],tfo:[60,-13]};
+function heliPx(v){return v*HELIMOD.HPX;}
+function heliMake(gun){const o=HELIMOD.buildPoliceHeli(HELIMOD.HELI_LIVERIES[0]);const node=o.grp;scene.add(node);
+  node.rotation.order='YZX';
+  const H={id:++HELI.id,o,node,gun:!!gun,x:0,y:0,z:0,psi:0,vx:0,vy:0,vz:0,bank:0,pitch:0,st:'in',t:0,th:Math.random()*6.28,hp:100,crew:[],panes:new Map(),rpm:1,orbitDir:Math.random()<0.5?1:-1,
+    meshes:[],glassM:o.M.glass,spin:0,fire:0};
+  // the side doors open for the gunmen
+  if(gun)for(const p of o.parts)if(/sliding door/.test(p.name)&&p.apply)p.apply(1);
+  // the crew: pilot (right seat), tactical flight officer (left), and with guns, a gunman sitting in each door
+  const add=(role,k,pos,yaw,fit)=>{const b=copBuild(k,true),g=b.g;if(g.parent)g.parent.remove(g);g.position.set(pos[0],pos[1],pos[2]);g.rotation.set(0,yaw,0);g.userData.npc.seatFit=fit;
+    g.traverse(q=>{if(q.isMesh)q.castShadow=true;});node.add(g);const c={role,g,hp:100,dead:false,yaw,fire:1+Math.random(),gobj:null,side:pos[2]>0?1:-1};H.crew.push(c);return c;};
+  add('pilot',0,[heliPx(58),heliPx(43.3)-0.91,heliPx(13)],0,{hipH:0.4,rec:0.2});
+  add('tfo',1,[heliPx(58),heliPx(43.3)-0.91,heliPx(-13)],0,{hipH:0.4,rec:0.2});
+  if(gun)for(const s of [1,-1]){const c=add('gun',2+(s>0?1:0),[heliPx(36),0.05,s*heliPx(24)],s>0?-Math.PI/2:Math.PI/2,{hipH:0.5,rec:0.05});
+    try{c.gobj=gunMount('ak47');const N=c.g.userData.npc;N.arms.L.wr.add(c.gobj.m);c.gobj.m.position.copy(P_HG);c.gobj.m.quaternion.copy(Q_HG);}catch(e){console.warn('heli gun',e);}}
+  node.updateMatrixWorld(true);
+  node.traverse(q=>{if(q.isMesh&&q!==o.blur)H.meshes.push(q);});
+  try{heliVoice(H);}catch(e){}
+  HELI.list.push(H);return H;}
+// where it starts: far off, high, on the side away from the cars if it can
+function heliSpawn(gun){const me=wMe();if(!me)return null;let H=null;try{H=heliMake(gun);}catch(e){console.warn('heli build',e);return null;}
+  const a=Math.random()*Math.PI*2,r=950+Math.random()*200;H.x=me.x+Math.cos(a)*r;H.z=me.z+Math.sin(a)*r;H.y=heliGround(H.x,H.z)+110;H.psi=Math.atan2(-(me.z-H.z),me.x-H.x);
+  heliPlace(H);return H;}
+function heliGround(x,z){let y=0;try{y=heightAt(x,z);}catch(e){}return Math.max(y,typeof WATER_Y!=='undefined'?WATER_Y:0);}
+// how high it has to be here: over the terrain, and over any building round about
+function heliFloor(x,z,clear){let h=heliGround(x,z);for(const [dx,dz] of [[0,0],[25,0],[-25,0],[0,25],[0,-25],[40,40],[-40,-40],[40,-40],[-40,40]]){const b=insideBuilding(x+dx,z+dz);if(b){try{h=Math.max(h,bHeight(b));}catch(e){}}}return h+clear;}
+function heliPlace(H){H.node.position.set(H.x,H.y,H.z);H.node.rotation.set(H.bank,H.psi,H.pitch,'YZX');H.node.updateMatrixWorld(true);}
+/* ---- can it see him: from above, nothing in the way but a roof over his head (a building he's in, the expressway deck
+   or a tunnel over him) ---- */
+function heliCovered(me){if(!me)return true;const y=me.y||0;
+  try{if(window.inGasStore&&window.inGasStore(me.x,me.z,0))return true;}catch(e){}try{if(CSHOP.ok&&inCloth(me.x,me.z,0))return true;}catch(e){}try{if(SHOP.ok&&inShop(me.x,me.z,0))return true;}catch(e){}
+  if(insideBuilding(me.x,me.z))return true;
+  for(const q of gridAt(RPTS,me.x,me.z)){if(q.y>y+3.2&&Math.hypot(q.x-me.x,q.z-me.z)<q.hw+0.5)return true;}
+  return false;}
+function heliSees(H,x,z){const me=wMe();if(!me||H.st==='crash'||H.st==='dead'||H.st==='leave')return -1;if(!H.crew.some(c=>c.role!=='gun'&&!c.dead))return -1;
+  const d=Math.hypot(x-H.x,z-H.z),dd=Math.hypot(d,H.y-(me.y||0));if(dd>320)return -1;if(heliCovered(me))return -1;return d;}
+/* ---- flying ---- */
+function heliFly(H,dt){const me=wMe();if(!me)return;H.t+=dt;
+  let tx,tz,ty,spd,face;
+  const C=(WANT.state==='pursuit'||H.sees)?me:(WANT.lkp||me);
+  if(H.st==='leave'){const a=Math.atan2(H.z-C.z,H.x-C.x);tx=H.x+Math.cos(a)*400;tz=H.z+Math.sin(a)*400;ty=heliFloor(H.x,H.z,120);spd=45;face=null;
+    if(Math.hypot(H.x-me.x,H.z-me.z)>1300){heliRemove(H);return;}}
+  else{const R=H.gun?52:70,w=H.orbitDir*(H.gun?0.16:0.13);const d=Math.hypot(H.x-C.x,H.z-C.z);
+    if(H.st==='in'&&d<R*1.6)H.st='orbit';
+    if(H.st==='in'){tx=C.x;tz=C.z;spd=48;}else{H.th+=w*dt;tx=C.x+Math.cos(H.th)*R;tz=C.z+Math.sin(H.th)*R;spd=30;}
+    ty=Math.max(heliFloor(H.x,H.z,H.gun?32:48),heliFloor(tx,tz,H.gun?32:48),(me.y||0)+(H.gun?38:58));
+    face=H.gun?null:Math.atan2(-(C.z-H.z),C.x-H.x);}
+  // steer: a velocity toward the point, accelerations held to what a helicopter does
+  const dx=tx-H.x,dz=tz-H.z,dh=Math.hypot(dx,dz),want=Math.min(spd,dh*0.5+(H.st==='orbit'?Math.abs(H.gun?0.16:0.13)*(H.gun?52:70):0));
+  const wvx=dh>0.01?dx/dh*want:0,wvz=dh>0.01?dz/dh*want:0,ax=clamp((wvx-H.vx)*0.9,-7,7),az=clamp((wvz-H.vz)*0.9,-7,7);
+  H.vx+=ax*dt;H.vz+=az*dt;H.vy+=(clamp((ty-H.y)*0.6,-6,9)-H.vy)*Math.min(1,dt*1.5);
+  H.x+=H.vx*dt;H.z+=H.vz*dt;H.y+=H.vy*dt;
+  // heading: nose at him (tracking), along the circle with the doors toward him (guns), or the way it's going
+  const v=Math.hypot(H.vx,H.vz);let hd;
+  if(face!=null&&H.st==='orbit')hd=face;else if(H.gun&&H.st==='orbit'){const toC=Math.atan2(-(C.z-H.z),C.x-H.x);hd=toC+Math.PI/2*H.orbitDir*-1;}else hd=v>2?Math.atan2(-H.vz,H.vx):H.psi;
+  H.psi+=clamp(wrapA(hd-H.psi),-0.9*dt,0.9*dt);
+  // nose down into acceleration and speed, banked into the turn
+  const c=Math.cos(H.psi),s=Math.sin(H.psi),fa=ax*c-az*s,la=-ax*s-az*c,fv=H.vx*c-H.vz*s;
+  H.pitch+=((-0.012*fv-0.03*fa)-H.pitch)*Math.min(1,dt*2);H.bank+=((-0.05*la)-H.bank)*Math.min(1,dt*2);H.pitch=clamp(H.pitch,-0.32,0.2);H.bank=clamp(H.bank,-0.4,0.4);
+  heliPlace(H);}
+// the pilot's dead: the tail swings round, it spins and comes down, and explodes where it hits
+function heliCrashStep(H,dt){H.t+=dt;H.spin=Math.min(4.2,H.spin+dt*1.6);H.psi+=H.spin*dt;H.vy-=9.81*0.55*dt;H.vx*=Math.exp(-dt*0.3);H.vz*=Math.exp(-dt*0.3);
+  H.x+=H.vx*dt;H.z+=H.vz*dt;H.y+=H.vy*dt;H.bank+=(0.35*Math.sin(H.t*2)-H.bank)*dt;H.pitch+=(0.15-H.pitch)*dt*0.6;
+  // smoke trailing from the engine
+  if(FX.ok&&Math.random()<dt*20)fxSprite(FX.tex.smoke,V3().set(H.x,H.y+2.6,H.z),V3().set((Math.random()-0.5),1.5,(Math.random()-0.5)),1.2+Math.random(),3+Math.random()*2,0.6,0x2a2a2a,false,2.4,0.4);
+  let gy=heliGround(H.x,H.z);const b=insideBuilding(H.x,H.z);if(b){try{gy=Math.max(gy,bHeight(b));}catch(e){}}
+  heliPlace(H);if(H.y<=gy+0.4){H.y=gy;heliBoom(H);}}
+function heliBoom(H){H.st='dead';H.dead=true;H.vx=H.vy=H.vz=0;H.y=heliGround(H.x,H.z);const b=insideBuilding(H.x,H.z);if(b){try{H.y=Math.max(H.y,bHeight(b));}catch(e){}}
+  H.bank=0.3;H.pitch=0.12;heliPlace(H);
+  const P=V3().set(H.x,H.y+1.5,H.z);fxBoom(P,2.2);
+  // burnt out: blackened, the rotor stopped, nobody in it
+  try{for(const k of ['top','low','stripe'])H.o.M[k].color.setHex(0x1b1a19);H.o.M.glass.opacity=0;}catch(e){}
+  for(const c of H.crew){c.dead=true;c.g.visible=false;}H.rpm=0;H.wreckT=0;
+  try{if(H.voice){H.voice.g.gain.setTargetAtTime(0,DAC.currentTime,0.1);}}catch(e){}
+  // what's close by
+  const me=wMe();if(me&&ME.it){const d=Math.hypot(me.x-H.x,me.z-H.z);if(d<12)try{playerHurt(d<5?999:Math.round(120*(1-d/12)),me.x-H.x,me.z-H.z);}catch(e){}}
+  for(const p of PEDS){if(p.dead||p.cop&&WCOPS.includes(p))continue;const d=Math.hypot(p.x-H.x,p.z-H.z);if(d<9){try{pedFlee(p,H.x,H.z,1);}catch(e){}}}
+  try{TR.scare(H.x,H.z,120,30,true,H.x,H.z);}catch(e){}
+  try{gunNoise(H.x,H.z,200,null);}catch(e){}}
+// an explosion: the flash, a ball of fire rolling up into black smoke, bits flying, and the bang
+function fxBoom(P,big){big=big||1;
+  if(FX.ok){for(let i=0;i<22*big;i++){const v=V3().set(Math.random()-0.5,Math.random()*0.8+0.2,Math.random()-0.5).multiplyScalar(6*big);
+      fxSprite(FX.tex.smoke,P.clone().add(V3().set((Math.random()-0.5)*2*big,Math.random()*big,(Math.random()-0.5)*2*big)),v,(1.6+Math.random()*1.6)*big,0.6+Math.random()*0.6,0.95,[0xffd27a,0xff9a2e,0xff6a18][i%3],true,3.2,0.6);}
+    for(let i=0;i<26*big;i++)fxSprite(FX.tex.smoke,P.clone().add(V3().set((Math.random()-0.5)*3,Math.random()*2,(Math.random()-0.5)*3)),V3().set((Math.random()-0.5)*2,2+Math.random()*3,(Math.random()-0.5)*2),(2+Math.random()*2)*big,4+Math.random()*4,0.75,0x1d1c1b,false,2.2,0.8);
+    for(let i=0;i<40*big;i++){const r=V3().set(Math.random()-0.5,Math.random()*0.9,Math.random()-0.5).normalize().multiplyScalar(8+Math.random()*16);fxPt(FX.bits,P.clone(),r,1.5+Math.random()*1.5,Math.random()<0.5?0x2a2a2a:0x555555);}
+    for(let i=0;i<40*big;i++){const r=V3().set(Math.random()-0.5,Math.random()*0.8,Math.random()-0.5).normalize().multiplyScalar(6+Math.random()*14);fxPt(FX.pts,P.clone(),r,0.4+Math.random()*0.8,Math.random()<0.5?0xffe6a0:0xffa040,6);}}
+  try{const l=new THREE.PointLight(0xffa040,40*big,60*big,2);l.position.copy(P);scene.add(l);let k=1;const f=()=>{k-=0.04;l.intensity=Math.max(0,40*big*k*k);if(k>0)requestAnimationFrame(f);else scene.remove(l);};requestAnimationFrame(f);}catch(e){}
+  try{if(sndOK()){const t=DAC.currentTime,k=Math.min(1,60/Math.max(10,camera.position.distanceTo(P)));thump(t,90,30,1.4,1.2*k);burst(t,0.5,400,0.6,0.9*k,'lowpass');burst(t+0.05,1.6,180,0.5,0.7*k,'lowpass');burst(t,0.25,2400,0.7,0.35*k);}}catch(e){}
+  try{intNearMiss(camera.position.distanceTo(P)*0.25,true);}catch(e){}}
+function heliRemove(H){const i=HELI.list.indexOf(H);if(i>=0)HELI.list.splice(i,1);if(H.node.parent)H.node.parent.remove(H.node);try{if(H.voice){const V=H.voice;V.g.gain.setTargetAtTime(0,DAC.currentTime,0.05);setTimeout(()=>{try{V.src.stop();V.lfo.stop();}catch(e){}},300);}}catch(e){}}
+/* ---- the crew: sitting, the pilot's hands on the controls, the gunmen aiming down out of the doors ---- */
+function heliCrewStep(H,dt){const me=wMe();const far=camera.position.distanceTo(H.node.position)>220;
+  for(const c of H.crew){if(c.dead)continue;const g=c.g;if(far)continue;
+    try{npcPose(g,ME.t+c.yaw*3,'sit',dt);}catch(e){}
+    if(c.role==='gun'&&me&&H.st==='orbit'){g.updateMatrixWorld(true);const N=g.userData.npc,sh=N.arms.L.sh.getWorldPosition(V3()),tg=V3().set(me.x,(me.y||0)+1,me.z),d=tg.clone().sub(sh).normalize();
+      try{armTo(g,'L',sh.clone().addScaledVector(d,0.42),1,V3().set(0,-1,0));armTo(g,'R',sh.clone().addScaledVector(d,0.62).add(V3().set(0,-0.05,0)),1,V3().set(0,-1,0));}catch(e){}}}}
+// the gunmen: bursts at him while they can see him
+function heliGuns(H,dt){const me=wMe();if(!me||H.st!=='orbit'||!ME.it||ME.dead)return;HELI.dbg.orbit=(HELI.dbg.orbit||0)+1;const sees=heliSees(H,me.x,me.z)>=0;if(!sees)return;HELI.dbg.sees=(HELI.dbg.sees||0)+1;
+  HELI.dbg.gobj=H.crew.filter(c=>c.role==='gun').map(c=>!!c.gobj).join(',');
+  for(const c of H.crew){if(c.role!=='gun'||c.dead||!c.gobj)continue;
+    // he can only shoot out of his own side
+    c.g.updateMatrixWorld(true);const M=(c.gobj.g||c.gobj.m).localToWorld(c.gobj.ud&&c.gobj.ud.muzzle?c.gobj.ud.muzzle.clone():V3());
+    const out=V3().set(0,0,c.side).applyQuaternion(H.node.quaternion);const to=V3().set(me.x-M.x,(me.y||0)+1-M.y,me.z-M.z);if(to.clone().normalize().dot(out)<0.15)continue;
+    HELI.dbg.side=(HELI.dbg.side||0)+1;c.fire-=dt;if(c.fire>0)continue;HELI.dbg.fired=(HELI.dbg.fired||0)+1;
+    if(!c.burst){c.burst=3+Math.floor(Math.random()*4);}
+    c.burst--;c.fire=c.burst>0?0.11:1.4+Math.random()*1.8;
+    const d=to.length(),D=to.normalize();const spread=0.012+d*0.00025+me.spd*0.004;
+    const J=jitter(D,spread);try{shoot(M,J,{by:'cop',W:WPN.ak47,shooter:null,from:c.gobj,skipHeli:H});}catch(e){console.warn('heli shot',e);}}}
+/* ---- shot at ---- */
+function traceHelis(O,D,far,o){let best=null;const glass=[];
+  for(const H of HELI.list){if(o&&o.skipHeli===H)continue;const c=H.node.position,oc=V3().set(c.x-O.x,c.y+1.8-O.y,c.z-O.z),al=oc.dot(D);if(al<-6||al>far+6)continue;
+    if(oc.addScaledVector(D,-al).length()>7.5)continue;H.node.updateMatrixWorld(true);
+    let from=O.clone(),acc=0;
+    for(let k=0;k<6;k++){const h=fastRay(H.meshes,from,D,far-acc,okMat);if(!h)break;const t=acc+h.distance;if(best&&t>=best.t)break;const m=matOf(h);
+      let crew=null;for(const c of H.crew)for(let q=h.object;q;q=q.parent)if(q===c.g){crew=c;break;}
+      if(!crew&&(m===H.glassM||(m&&m.transparent&&m.opacity<0.5&&m.roughness<0.1))){glass.push({t,point:h.point,obj:h.object,H,normal:h.face.normal.clone().transformDirection(h.object.matrixWorld)});from=h.point.clone().addScaledVector(D,0.004);acc=t+0.004;continue;}
+      best={t,kind:'heli',H,crew,obj:h.object,mat:m,point:h.point,normal:h.face.normal.clone().transformDirection(h.object.matrixWorld).normalize()};break;}}
+  if(best&&best.normal.dot(D)>0)best.normal.negate();
+  return {hit:best,glass:glass.filter(g=>!best||g.t<best.t)};}
+// glass: the windshield stars and goes milky like a car's; the side windows craze and fall out
+function heliGlass(g,D,W){const H=g.H,mesh=g.obj;try{TR.scare(H.x,H.z,40,20,true);}catch(e){}
+  const front=g.point&&H.node.worldToLocal(g.point.clone()).x>heliPx(75);
+  if(front){try{intGlass(null,{reg:'F'},mesh,g.point,D,W);}catch(e){}return;}
+  let st=H.panes.get(mesh);if(st==='broken')return;
+  try{sndGlassHit(g.point,false);decalOn(mesh,g.point,D.clone().negate(),0.32,intWebTex(7),Math.random()*Math.PI*2,0.9);}catch(e){}
+  if(!st){H.panes.set(mesh,'crazed');try{decalOn(mesh,g.point,D.clone().negate(),0.9,intCrazeTex(),Math.random()*Math.PI*2,0.85);}catch(e){}
+    setTimeout(()=>{H.panes.set(mesh,'broken');mesh.visible=false;try{if(mesh.userData.decals)mesh.userData.decals.forEach(d=>d.visible=false);}catch(e){}try{fxGlassPuff(g.point,D);fxGlassPuff(g.point,D.clone().negate());}catch(e){}},150+Math.random()*350);}
+  try{fxGlassPuff(g.point,D);}catch(e){}}
+function heliHit(h,D,W,o){const H=h.H,P=h.point,N=h.normal;
+  if(h.crew){const c=h.crew;const head=P.y>c.g.getWorldPosition(V3()).y+1.45;c.hp-=(W.dmg||30)*(head?2.6:1);
+    try{fxImpact(P,N,'dirt',0.3);fxPt(FX.bits,P.clone(),D.clone().multiplyScalar(2),0.5,0x8a1010);}catch(e){}
+    if(c.hp<=0&&!c.dead){c.dead=true;heliCrewDown(H,c);}return;}
+  try{fxImpact(P,N,'metal',W.rifle?1.3:1);intCarHit(P,N,D,W);sndImpact('carmetal',P);if(Math.random()<0.15)sndRicochet(P);holeOn(h.obj,P,N,W.rifle?0.05:0.038,'metal');}catch(e){}
+  H.hp-=(W.rifle?2.2:1.2);if(H.hp<=0&&H.st!=='crash'&&H.st!=='dead'){heliCrash(H);}}
+function heliCrewDown(H,c){// slumped over in the seat (or out of the door)
+  if(c.gobj&&c.gobj.m.parent)c.gobj.m.parent.remove(c.gobj.m);c.gobj=null;c.g.rotation.z=c.role==='gun'?0.9*c.side:0.35;c.g.rotation.x=0.25;
+  if(c.role==='pilot'&&H.st!=='crash'&&H.st!=='dead')heliCrash(H);
+  try{wRadio('air','disp',c.role==='pilot'?'Air One is going down! Air One is going down!':'Air One, officer hit!',3);}catch(e){}}
+function heliCrash(H){H.st='crash';H.t=0;H.spin=0.4;try{wRadio('airdown','disp','Mayday, mayday, Air One has lost tail rotor control!',2);}catch(e){}}
+/* ---- the sound: the blades' thud and the turbine whine, from where it is ---- */
+function heliVoice(H){if(!dac())return;const c=DAC,len=c.sampleRate*2,b=c.createBuffer(1,len,c.sampleRate),d=b.getChannelData(0);for(let i=0;i<len;i++)d[i]=Math.random()*2-1;
+  const src=c.createBufferSource();src.buffer=b;src.loop=true;const lp=c.createBiquadFilter();lp.type='lowpass';lp.frequency.value=420;lp.Q.value=0.9;
+  const am=c.createGain();am.gain.value=0.5;const lfo=c.createOscillator();lfo.type='sawtooth';lfo.frequency.value=21;const lg=c.createGain();lg.gain.value=0.5;lfo.connect(lg);lg.connect(am.gain);
+  const wh=c.createOscillator();wh.type='sine';wh.frequency.value=2650;const wg=c.createGain();wg.gain.value=0.012;
+  const g=c.createGain();g.gain.value=0;const pan=c.createPanner();pan.panningModel='equalpower';pan.distanceModel='inverse';pan.refDistance=30;pan.rolloffFactor=1.0;pan.maxDistance=4000;
+  src.connect(lp);lp.connect(am);am.connect(g);wh.connect(wg);wg.connect(g);g.connect(pan);pan.connect(c.destination);src.start();lfo.start();wh.start();
+  H.voice={src,lfo,wh,g,pan,am};}
+function heliAudio(H){const V=H.voice;if(!V||!DAC)return;const t=DAC.currentTime,on=sndOK()&&MODE==='play'&&H.st!=='dead';
+  V.g.gain.setTargetAtTime(on?0.55*(H.rpm||1):0,t,0.1);V.lfo.frequency.setTargetAtTime(21*(H.st==='crash'?Math.max(0.5,1-H.t*0.08):1),t,0.2);
+  const P=V.pan;if(P.positionX){P.positionX.setTargetAtTime(H.x,t,0.03);P.positionY.setTargetAtTime(H.y+2,t,0.03);P.positionZ.setTargetAtTime(H.z,t,0.03);}else P.setPosition(H.x,H.y+2,H.z);}
+/* ---- the searchlight at night: a beam on him from under the nose ---- */
+function heliSpots(L,dark){if(dark<=0.35)return;const me=wMe();if(!me)return;const cp=camera.position;
+  for(const H of HELI.list){if(H.st==='dead'||H.st==='crash'||H.st==='leave'||!H.crew.some(c=>c.role==='tfo'&&!c.dead))continue;
+    const sl=H.o.searchlight,P=sl.getWorldPosition(V3());P.y-=0.3;
+    const tgt=H.sees?V3().set(me.x,(me.y||0)+0.6,me.z):(WANT.lkp?V3().set(WANT.lkp.x+Math.sin(H.t*0.7)*14,0,WANT.lkp.z+Math.cos(H.t*0.5)*14):null);if(!tgt)continue;
+    const d=tgt.clone().sub(P),l=d.length()||1;d.divideScalar(l);
+    // the lamp head follows the beam
+    try{const head=sl.userData.head;if(head){const loc=H.node.worldToLocal(tgt.clone());}}catch(e){}
+    L.unshift({x:P.x,y:P.y,z:P.z,dx:d.x,dy:d.y,dz:d.z,cos:0.9965,I:2400,R:Math.min(220,l+12),u:null,dc:Math.hypot(P.x-cp.x,P.z-cp.z),heli:H});}
+  if(L.length>4)L.length=4;}
+/* ---- who's sent, every frame ---- */
+function heliStep(dt){const me=wMe();
+  const chase=WANT.stars>0&&(WANT.state==='pursuit'||WANT.state==='search'||WANT.state==='evade');
+  if(!WANT.stars){for(const H of HELI.list)if(H.st==='in'||H.st==='orbit')H.st='leave';HELI.used4=false;HELI.used6=false;HELI.second=0;}
+  else if(chase&&me){
+    // four stars: one, to track him (if it's brought down, that's it for this pursuit)
+    if(WANT.stars>=4&&!HELI.used4){HELI.used4=true;heliSpawn(false);try{wRadio('air','disp','Air One is en route, ETA under a minute.',6);}catch(e){}}
+    // six stars: two with gunmen in the doors (the tracker goes home once they're on him)
+    if(WANT.stars>=6&&!HELI.used6){HELI.used6=true;heliSpawn(true);HELI.second=WANT.t+6;try{wRadio('air2','disp','Air units with marksmen are inbound. Weapons free.',4);}catch(e){}}
+    if(HELI.second&&WANT.t>HELI.second){HELI.second=0;if(WANT.stars>=6)heliSpawn(true);}
+    if(HELI.list.filter(H=>H.gun&&H.st==='orbit').length>=2)for(const H of HELI.list)if(!H.gun&&H.st==='orbit')H.st='leave';}
+  for(const H of HELI.list.slice()){
+    if(H.st==='dead'){H.wreckT+=dt;if(FX.ok&&H.wreckT<40&&Math.random()<dt*6)fxSprite(FX.tex.smoke,V3().set(H.x,H.y+1.5,H.z),V3().set((Math.random()-0.5)*0.6,1.4,(Math.random()-0.5)*0.6),1.4+Math.random(),5,0.55,0x1d1c1b,false,2.6,0.5);
+      if(H.wreckT>90&&me&&Math.hypot(me.x-H.x,me.z-H.z)>120&&!TR.seen(H.x,H.z,6))heliRemove(H);continue;}
+    if(H.st==='crash')heliCrashStep(H,dt);else heliFly(H,dt);
+    if(H.st==='dead')continue;
+    H.sees=me?heliSees(H,me.x,me.z)>=0:false;
+    // the rotors and the lights
+    const o=H.o,rpm=H.st==='crash'?Math.max(0.35,1-H.t*0.05):1;H.rpm=rpm;o.rotor.rotation.y+=rpm*dt*6.6*Math.PI*2*0.42;o.tailRotor.rotation.z-=(H.st==='crash'?0.1:rpm)*dt*13*Math.PI*2*0.5;
+    o.blur.material.opacity=0.09*rpm*(1-0.75*wDark());const t=ME.t;o.beacon.material.emissiveIntensity=(t*1.4%1)<0.12?4:0.4;o.tailStrobe.material.emissiveIntensity=(t*1.1%1)>0.5&&(t*1.1%1)<0.56?6:0.3;
+    o.strobes.forEach((s,i)=>{const ph=(t*3.2+(i%2)*0.5)%1;s.material.emissiveIntensity=ph<0.18?6:0.15;});
+    try{heliCrewStep(H,dt);}catch(e){}
+    if(H.gun)try{heliGuns(H,dt);}catch(e){console.warn('heli guns',e);}
+    try{heliAudio(H);}catch(e){}}}
+function heliReset(){for(const H of HELI.list.slice())heliRemove(H);HELI.used4=false;HELI.used6=false;}
+window.__heli=()=>({HELI,heliSpawn,heliSees,heliCovered,heliCrash,heliRemove,traceHelis,heliStep});
 function wPresence(){const me=wMe();if(!me)return;const P=WANT.pres||(WANT.pres={rollT:0,want:0,nextT:0});
   P.rollT-=2;const pol=(typeof CFG!=='undefined'&&CFG.play&&CFG.play.police!=null)?CFG.play.police:6;
   if(P.rollT<=0){P.rollT=120+Math.random()*150;const busy=TR.pd.busy(me.x,me.z),k=(0.55+0.9*busy)*(1-0.45*wDark())*(pol/6),r=Math.random();
@@ -27677,6 +28227,7 @@ function spotStep(dt){PSPOT.length=0;const dark=wDark(),me=wMe();for(const u of 
     for(const p of WCOPS){if(p.dead||p.cs.st!=='look')continue;const dc=Math.hypot(p.x-cp.x,p.z-cp.z);if(dc>140)continue;
       const ya=p.psi,pit=-0.2;PSPOT.push({x:p.x+Math.cos(ya)*0.35,y:p.y+1.3,z:p.z-Math.sin(ya)*0.35,dx:Math.cos(ya)*Math.cos(pit),dy:Math.sin(pit),dz:-Math.sin(ya)*Math.cos(pit),cos:0.975,I:22,R:26,u:p.unit,dc,torch:true});}
     PSPOT.sort((p,q)=>p.dc-q.dc);if(PSPOT.length>4)PSPOT.length=4;}
+  try{heliSpots(PSPOT,dark);}catch(e){}
   // where each beam ends (a wall, the ground), and whether you're in it
   for(const L of PSPOT){const hd=Math.hypot(L.dx,L.dz),gr=L.dy<-0.01?(L.y-groundAt(L.x,L.z,L.y).y)/(-L.dy/hd):L.R;
     L.len=Math.min(emReach(L.x,L.y,L.z,L.dx,L.dz,L.R),gr*1.02,L.R);
@@ -28363,14 +28914,14 @@ function wantedStep(dt){if(!ME.it||!liveMode())return;WANT.t+=dt;
     WANT.dispT-=dt;if(WANT.dispT<=0){WANT.dispT=1.5;if(WANT.stars>0&&WANT.state!=='reported')wDispatch(W_MIN[WANT.stars]);try{wQueueStep();}catch(e){console.warn('dispatch',e);}}
     WANT.presT=(WANT.presT||0)-dt;if(WANT.presT<=0){WANT.presT=2;try{wPresence();}catch(e){console.warn('presence',e);}try{wSpotsStep();}catch(e){console.warn('spots',e);}}
     WANT.spdCk=(WANT.spdCk||0)-dt;if(WANT.spdCk<=0){WANT.spdCk=0.5;try{wSpeedStep();}catch(e){console.warn('speed',e);}}
-    try{tsStep(dt);}catch(e){console.warn('tstop',e);}try{spikeStep(dt);}catch(e){console.warn('spikes',e);}try{rbStep(dt);}catch(e){console.warn('roadblock',e);}
+    try{tsStep(dt);}catch(e){console.warn('tstop',e);}try{heliStep(dt);}catch(e){console.warn('heli',e);}try{spikeStep(dt);}catch(e){console.warn('spikes',e);}try{rbStep(dt);}catch(e){console.warn('roadblock',e);}
     {const me=wMe();if(me){WANT.runT=me.foot&&!ME.rag&&me.spd>2.6?Math.min(1.5,(WANT.runT||0)+dt):Math.max(0,(WANT.runT||0)-dt*2.5);wGunpoint(dt,me);}}
     routeQueue();pdUnits(dt);wFelony(dt);wSurrender(dt);wTasedStep(dt);try{arrStep(dt);}catch(e){console.warn('arrest',e);}
     if(WANT.aimT>0&&!WP.aimPed)WANT.aimT=Math.max(0,WANT.aimT-dt);else if(WANT.aimT<0)WANT.aimT=Math.min(0,WANT.aimT+dt);
   }catch(e){console.warn('wanted',e);}
   try{wLights(dt);}catch(e){console.warn('police lights',e);}
   try{wHud();}catch(e){console.warn('wanted hud',e);}}
-function wReset(){radioStop();sirensOff();WCOPS.slice().forEach(p=>{try{copRemove(p);}catch(e){}});WCOPS.length=0;
+function wReset(){try{heliReset();}catch(e){}radioStop();sirensOff();WCOPS.slice().forEach(p=>{try{copRemove(p);}catch(e){}});WCOPS.length=0;
   Object.assign(WANT,{stars:0,state:'none',t:0,evid:{desc:false,veh:null,face:null,cloth:null,cctv:false},lkp:null,hot:null,seenT:0,lostT:0,clearT:0,chaseT:0,hostileT:0,copKills:0,kills:0,inc:null,calls:[],rq:[],sq:[],pres:null,stop:null,
     surr:{hold:0,on:false,t:0,inCar:false},busted:false,bustedScreen:false,tased:null,saw:false,appr:null,gpT:0,runT:0,scene:null,trkCar:null,aimT:0,lastShout:0,lastRadio:{},fsT:0,evadeT:0,hotK:1,canSurr:false});
   STAM.v=1;STAM.ex=false;if(window.BAY_EMERG)window.BAY_EMERG.length=0;
@@ -28536,8 +29087,9 @@ TRPAR.run=function(B,h){const T=TRPAR,t0=performance.now();
 // newest first; the top entry is what the "updated" card lists
 const CHANGELOG=[
   {title:'What\'s new',notes:[
-    'Spike strips: from three stars, when you have been on one road a while with a unit right behind you, units ahead can lay a spike strip across your side of the road. It does not happen often, and it has yellow bands so you can spot it and swerve. Hit it and your tyres go flat',
-    'Roadblocks: from five stars, cruisers are parked across the road short of the next junction ahead of you, and the officers get out behind them as you come up'
+    'Police helicopter: at four stars one helicopter comes to track you. It circles above you and keeps eyes on you even when the cars lose you, unless you get under the expressway, into a tunnel or inside a building. At night its searchlight follows you. If you bring it down, no other comes for that pursuit',
+    'At six stars two helicopters come with their sliding doors open and a gunman sitting in each door, firing down at you',
+    'Helicopters can be shot: the windshield stars and goes milky, the side windows craze and fall out, rounds spark off the body and the crew can be hit. Kill the pilot (or put enough rounds into it) and it spins out of control and explodes where it comes down'
   ]}
 ];
 function updCard(head,sub,list,buttons){const old=document.getElementById('updCard');if(old)old.remove();
