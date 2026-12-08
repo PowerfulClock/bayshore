@@ -12252,7 +12252,7 @@ function polCreateUnit(bay,init){const S=BPD.st;if(!S||!bay)return null;const mo
   a.unit=u;a.mode='parked';bay.unit=u;BPD.units.push(u);return u;}
 function polRemoveUnit(u){if(u.bay)u.bay.unit=null;const i=BPD.units.indexOf(u);if(i>=0)BPD.units.splice(i,1);if(u.a.alive)trRemove(u.a);}
 function polRoster(init){if(!BPD.st)return;const want=clamp(BPD.want|0,0,BPD.st.bays.length);
-  const mine=BPD.units.filter(u=>!u.retire);let have=mine.length;
+  const mine=BPD.units.filter(u=>!u.retire&&!u.amb);let have=mine.length;
   while(have<want){const bay=polFreeBay(!init);if(!bay)break;if(!polCreateUnit(bay,init))break;have++;}
   // fewer wanted: the extra units retire the next time they are parked at the station and nobody is looking
   if(have>want){mine.filter(u=>u.st==='parked').slice(0,have-want).forEach(u=>u.retire=true);let extra=have-want-mine.filter(u=>u.retire).length;mine.forEach(u=>{if(extra>0&&!u.retire){u.retire=true;extra--;}});}}
@@ -12275,7 +12275,7 @@ function polDepart(u,Twant){const a=u.a,S=u.home,bay=u.bay,ri=S.ri;if(ri<0||!bay
   else{   // nose in: back out until the tail is in the road, swing the nose round toward T, then drive off
     const psiT=Math.atan2(-tz,tx);
     polReverse(a,4.5,psiT,a2=>polRoadStart(a2,ri,polRoadIdx(ri,a2.x,a2.z)+T*3,T,polLaneOff(ri,T,false)));}
-  u.st='patrol';u.shiftEnd=BPD.t+300+Math.random()*360;S.lastDep=BPD.t;polPatrolDest(u);}
+  u.st='patrol';u.amb=true;u.shiftEnd=BPD.t+200+Math.random()*240;S.lastDep=BPD.t;polPatrolDest(u);}
 function polReturn(u){if(u.bay&&u.bay.unit===u){u.bay.unit=null;u.bay=null;}const S=u.home,bay=polFreeBay(false);if(!bay||S.ri<0){u.shiftEnd=BPD.t+300;return;}
   u.st='return';bay.unit=u;u.bay=bay;const a=u.a,bi=polRoadIdx(S.ri,bay.x,bay.z);let T=S.nearT;
   if(!polLeads(S.ri,bi,-T)&&polLeads(S.ri,bi,T))T=-T;   // arrive from a junction, not from the dead end
@@ -12287,8 +12287,10 @@ function polReturn(u){if(u.bay&&u.bay.unit===u){u.bay.unit=null;u.bay=null;}cons
 // back at the station after a pursuit with a damaged car or a partner down: a fixed car and a full crew in its bay
 function bpdRepair(u){const bay=u.bay;polRemoveUnit(u);if(bay){const n=polCreateUnit(bay,false);if(n){n.departAt=BPD.t+20+Math.random()*40;}}}
 // a patrol: a junction in town, a fair way off (but not across the whole map)
-function polPatrolDest(u){const a=u.a;
-  const L=MAP.nodes.filter(n=>n.out&&n.out.length&&n.town&&Math.hypot(n.x-a.x,n.z-a.z)>150&&Math.hypot(n.x-BPD.st.x,n.z-BPD.st.z)<1600);
+function polPatrolDest(u){const a=u.a;if(u.leaving){polLeave(u);return;}
+  const C=u.amb&&TP?TP:BPD.st,R=u.amb?750:1600;
+  let L=MAP.nodes.filter(n=>n.out&&n.out.length&&n.town&&Math.hypot(n.x-a.x,n.z-a.z)>150&&Math.hypot(n.x-C.x,n.z-C.z)<R);
+  if(!L.length)L=MAP.nodes.filter(n=>n.out&&n.out.length&&Math.hypot(n.x-a.x,n.z-a.z)>150&&Math.hypot(n.x-C.x,n.z-C.z)<R);
   if(L.length)polRouteTo(a,L[Math.floor(Math.random()*L.length)]);}
 // five times a second: shifts, breaks, and getting going again after a knock
 function polBrain(u,dt){const a=u.a;if(!a.alive){polRemoveUnit(u);return;}
@@ -12297,17 +12299,53 @@ function polBrain(u,dt){const a=u.a;if(!a.alive){polRemoveUnit(u);return;}
   if(a.acc){u.accT=(u.accT||0)+dt;if(u.accT>35&&!trSeen(a.x,a.z,3)){a.acc=false;a.hazard=false;u.accT=0;if(u.st==='parked'){polPark(a);}else{polRejoin(a);polPatrolDest(u);}}return;}
   switch(u.st){
     case 'parked':if(!u.retire&&u.bay&&!u.a.netHide){const [lo,hi]=polDutyBand(),on=polOnDuty(),S=u.home;
-        const go=(BPD.t>u.departAt&&on<hi)||(on<lo&&BPD.t-u.parkT>60);
-        if(BPD.t>u.departAt&&on>=hi)u.departAt=BPD.t+45+Math.random()*60;
-        if(go&&BPD.t-(S.lastDep||-99)>8)polDepart(u);}
+        // the station's cars: one pulls out now and then, only while you're near enough to see it (and few are about)
+        const near=TP&&Math.hypot(TP.x-S.x,TP.z-S.z)<420,go=near&&BPD.t>u.departAt&&polAmb().length<2&&on<hi+1;
+        if(BPD.t>u.departAt&&!go)u.departAt=BPD.t+60+Math.random()*150;
+        if(go&&BPD.t-(S.lastDep||-99)>45)polDepart(u);}
       else if(u.retire&&!trSeen(a.x,a.z,3))polRemoveUnit(u);
       break;
-    case 'patrol':if(polOnDuty()>polDutyBand()[1]){polReturn(u);break;}   // too many out (after a chase): this one goes back
-      if(BPD.t>u.shiftEnd){const [lo]=polDutyBand();
+    case 'patrol':if(!u.amb&&polOnDuty()>polDutyBand()[1]){polReturn(u);break;}
+      if(u.amb&&BPD.t>u.shiftEnd&&!u.leaving){const S=u.home;if(S&&Math.hypot(a.x-S.x,a.z-S.z)<450&&polFreeBay(false))polReturn(u);else polLeave(u);break;}   // too many out (after a chase): this one goes back
+      if(!u.amb&&BPD.t>u.shiftEnd){const [lo]=polDutyBand();
         if(polOnDuty()-1<lo)u.shiftEnd=BPD.t+60+Math.random()*90;   // someone has to stay out: wait for a relief
         else{polReturn(u);break;}}
       if(a.mode!=='road'&&a.mode!=='man'&&a.mode!=='rev'){polRejoin(a);polPatrolDest(u);}break;
     case 'return':if(a.mode==='road'&&!a.goal){polReturn(u);}break;}}
+/* ---- Bayshore PD out on the street, GTA style: a police car only exists in a ring round the player. Patrols are rare,
+   come into being on a road out of sight (never close), roam round the area for a while, then drive off and are gone
+   once nobody can see them. Calls are answered by a patrol that happens to be close, or by cars that start out of sight
+   far enough away that the drive takes about as long as a real response. The station on Coconut Street is the station:
+   its cars are parked out front, and one comes or goes now and then when you're near it. ---- */
+function polAmb(){return BPD.units.filter(u=>u.amb&&u.a.alive&&!u.a.pd&&!u.leaving&&!u.out);}
+// a road point rmin..rmax from (tx,tz), at least pmin from the player, out of sight, room round it
+function polSpot(tx,tz,rmin,rmax,pmin){const p=TP;if(!p)return null;
+  for(let tries=0;tries<60;tries++){const ang=Math.random()*Math.PI*2,r=rmin+Math.random()*(rmax-rmin);
+    const cx=tx+Math.cos(ang)*r,cz=tz+Math.sin(ang)*r,list=RN.cells.get(cellKey(Math.floor(cx/100),Math.floor(cz/100)));if(!list)continue;
+    const c=list[Math.floor(Math.random()*list.length)],road=MAP.roads[c[0]],pt=road.pts[c[1]];if(road.noCiv)continue;
+    const dp=Math.hypot(pt[0]-p.x,pt[1]-p.z);if(dp<pmin)continue;
+    if(MAP.nodes.some(n=>Math.hypot(n.x-pt[0],n.z-pt[1])<(n.R||12)+14))continue;
+    if(TRAFFIC.cars.some(o=>o.alive&&Math.hypot(o.x-pt[0],o.z-pt[1])<30))continue;
+    if(trSeen(pt[0],pt[1],6)&&dp<1000)continue;
+    if(typeof netCloserOther==='function'&&netCloserOther(pt[0],pt[1]))continue;
+    const T=road.oneway?1:(Math.random()<0.5?1:-1),LL=trLanes(road,T);if(!LL.length)continue;
+    if(!road.closed&&(T>0?c[1]>road.pts.length-6:c[1]<5))continue;
+    return {ri:c[0],idx:c[1],T,off:LL[LL.length-1],x:pt[0],z:pt[1]};}
+  return null;}
+function polSpawn(tx,tz,rmin,rmax,pmin){if(!BPD.st)return null;const q=polSpot(tx,tz,rmin,rmax,pmin);if(!q)return null;
+  const models=BPD_MODELS.filter(k=>TPL[k]);if(!models.length)return null;const key=models[Math.floor(Math.random()*models.length)],id='B'+(BPD.nextId++);
+  const a=trCreate(key,{ri:q.ri,idx:q.idx,T:q.T,off:q.off,instant:true,unitText:id});if(!a)return null;
+  a.persist=true;a.pers.dv=1+Math.random()*2;a.pers.sigP=0.97;a.pers.rollP=0;a.pers.T=1.5;a.pers.lateP=0.05;
+  const cops=BPD.cops||[0,1,2,3,4],n=BPD.nextId;
+  const u={id,a,st:'patrol',bay:null,home:BPD.st,mode:'patrol',departAt:0,shiftEnd:BPD.t+200+Math.random()*240,restUntil:0,parkT:-1e9,brainT:Math.random()*0.2,
+    retire:false,legs:0,crew:[cops[(n*2)%cops.length],cops[(n*2+1)%cops.length]],amb:true,born:BPD.t};
+  a.unit=u;BPD.units.push(u);polCrew(u,true);polPatrolDest(u);return u;}
+// the shift's over, or the call is: away from the player, and gone once out of sight
+function polLeave(u){u.leaving=true;const a=u.a,p=TP;if(!a.alive||!p)return;
+  const L=MAP.nodes.filter(n=>n.out&&n.out.length&&Math.hypot(n.x-p.x,n.z-p.z)>900&&Math.hypot(n.x-p.x,n.z-p.z)<1600);
+  if(L.length){L.sort((m,n)=>Math.hypot(m.x-a.x,m.z-a.z)-Math.hypot(n.x-a.x,n.z-a.z));polRouteTo(a,L[Math.floor(Math.random()*Math.min(4,L.length))]);}}
+function polCull(){const p=TP;if(!p)return;for(const u of BPD.units.slice()){if(!u.amb||u.a.pd||u.out)continue;const a=u.a;if(!a.alive){polRemoveUnit(u);continue;}
+    const d=Math.hypot(a.x-p.x,a.z-p.z);if(d>(u.leaving?360:850)&&!trSeen(a.x,a.z,4))polRemoveUnit(u);}}
 function bpdSetup(S,want,cops){BPD.units=[];BPD.t=0;BPD.nextId=12;BPD.want=want;BPD.cops=cops;
   if(!S){BPD.st=null;BPD.ready=false;return;}
   BPD_MODELS.forEach(k=>{if(TPL[k]===undefined){try{trBuildPoliceTemplate(k);}catch(e){console.warn(e);}}});
@@ -12325,7 +12363,8 @@ function bpdFrame(dt){if(!BPD.ready)return;BPD.t+=dt;
     else{const m=Math.min(d,0.7*dt);if(d>1e-4){a.x+=dx/d*m;a.z+=dz/d*m;}a.psi+=clamp(da,-0.35*dt,0.35*dt);}
     a.u=a.v=0;a.vk=0;}
   for(const u of BPD.units.slice()){if(u.a.pd||u.out){if(!u.a.alive&&!u.out)polRemoveUnit(u);continue;}u.brainT-=dt;if(u.brainT<=0){u.brainT=0.2;polBrain(u,0.2);}}
-  BPD.rosterT=(BPD.rosterT||0)-dt;if(BPD.rosterT<=0){BPD.rosterT=3;polRoster(false);}}
+  BPD.rosterT=(BPD.rosterT||0)-dt;if(BPD.rosterT<=0){BPD.rosterT=3;polRoster(false);}
+  BPD.cullT=(BPD.cullT||0)-dt;if(BPD.cullT<=0){BPD.cullT=1;polCull();}}
 
 // turn a car round where it is (a U-turn from its lane into the other one), its path from here rebuilt; false when
 // it can't (a one-way, a motorway, in a junction, too near the end of the road)
@@ -12369,13 +12408,14 @@ window.BAYTR={
     depart(u){if(u.st==='parked'&&u.bay&&u.a.alive){polDepart(u);return true;}return false;},
     crew(u,on){polCrew(u,on);},
     onDuty(){return polOnDuty();},
+    spawn:(tx,tz,rmin,rmax,pmin)=>polSpawn(tx,tz,rmin,rmax,pmin),amb:()=>polAmb(),leave:u=>polLeave(u),busy:(x,z)=>{try{return clamp(TRCITY(x,z),0,1);}catch(e){return 0.5;}},
     // a kinematic track (far away, out of sight) along these points: [x,z,y]
     path(a,pts){polPathReset(a);a.gen={ri:0,idx:0,T:1,off:0,done:true};trPush(a,a.x,a.z,-1,0,0,0,a.y);for(const p of pts)trPush(a,p[0],p[1],-1,0,0,0,p[2]);a.mode='pd';a.parked=false;if(a.state==='P'||a.state==='R'){a.state='D';a.gear=0;}},
     phys(a){if(a.sim!=='phys')trToPhys(a);},
     kin(a){if(a.sim==='phys')trToKin(a);},
     // back to the ordinary patrol, or back to the station (to be fixed up there)
     release(a,ret,repair){const u=a.unit;if(a.pdBuff){Object.assign(a,a.pdBuff);a.pdBuff=null;a.pdx=0;a.topV=null;}a.pd=null;a.emerg=false;a.hazard=false;a.dead=false;a.coast=false;if(!u||!a.alive)return;a.acc=false;polPathReset(a);polRejoin(a);u.st='patrol';
-      if(ret||polOnDuty()>polDutyBand()[1]){u.repair=!!repair;polReturn(u);}else{u.shiftEnd=Math.max(u.shiftEnd||0,BPD.t+90);polPatrolDest(u);}},
+      if(u.amb){u.repair=false;u.st='patrol';polLeave(u);}else if(ret||polOnDuty()>polDutyBand()[1]){u.repair=!!repair;polReturn(u);}else{u.shiftEnd=Math.max(u.shiftEnd||0,BPD.t+90);polPatrolDest(u);}},
     // both officers gone: the car is taken away (out of sight) and a new one with a new crew is in a bay at the station
     replace(u){if(u.a.alive)trRemove(u.a);polRemoveUnit(u);BPD.rosterT=0;},
     sirens(L){POL.units=L;},
@@ -26952,7 +26992,7 @@ function wState(dt){const me=wMe();if(!me||WANT.stars===0)return;
     if(WANT.clearT>30+15*WANT.stars)wClear('escaped');}}
 function wClear(why){if(WANT.stars===0&&WANT.state==='none')return;const had=WANT.stars;WANT.clr=(WANT.clr||0)+1;WANT.sws=null;WANT.sw=null;
   Object.assign(WANT,{stars:0,state:'none',evid:{desc:false,veh:null,face:null,cloth:null,cctv:false},lkp:null,hot:null,seenT:0,lostT:0,clearT:0,chaseT:0,hostileT:0,copKills:0,kills:0,inc:null,stop:null,evadeT:0,hotK:1,appr:null,gpT:0,scene:null,trkCar:null});
-  WANT.calls.forEach(c=>{c.done=true;if(c.p){c.p.call=null;if(c.p.mode==='call')c.p.mode='walk';}});WANT.calls.length=0;WANT.rq.length=0;
+  WANT.calls.forEach(c=>{c.done=true;if(c.p){c.p.call=null;if(c.p.mode==='call')c.p.mode='walk';}});WANT.calls.length=0;WANT.rq.length=0;if(WANT.sq)WANT.sq.length=0;
   // every unit goes back to work (or to the station to be fixed up)
   for(const u of TR.pd.units())wRelease(u);
   WCOPS.slice().forEach(p=>{if(!p.dead){p.cs.st='board';}});
@@ -26970,15 +27010,39 @@ function pdTake(u){const a=u.a;if(a.pd||!wFree(u))return false;
   if(u.st==='parked'){if(!TR.pd.depart(u))return false;a.pd={wait:true,role:'respond',t:0};}
   else a.pd={role:'respond',t:0};
   Object.assign(a.pd,{goal:null,R:null,stuckT:0,revT:0,pitT:WANT.t+4+Math.random()*6,coastT:0,lights:true,siren:false,phase:null});a.emerg=true;a.acc=false;a.hazard=false;return true;}
+/* ---- who answers: a patrol that happens to be close goes straight away; the rest start out of sight, far enough off
+   that the drive takes about as long as a real response (and more come in waves). Nobody appears close by. ---- */
+const W_ETA=[null,[60,90],[40,70],[30,50],[20,40],[20,40],[15,35]];
+function wQueue(k){const Q=WANT.sq||(WANT.sq=[]);if(k<=0)return;
+  const live=TR.pd.units().some(u=>u.a.pd&&!u.out&&u.a.pd.role!=='dead');
+  let last=Q.length?Q[Q.length-1].eta:WANT.t;const E=W_ETA[clamp(WANT.stars,1,6)];
+  for(let i=0;i<k;i++){let eta;if(!live&&!Q.length&&i===0)eta=WANT.t+E[0]+Math.random()*(E[1]-E[0]);else eta=Math.max(last,WANT.t+E[0]*0.5)+10+Math.random()*14;
+    Q.push({eta});last=eta;}}
+function wQueueStep(){const Q=WANT.sq;if(!Q||!Q.length)return;const me=wMe();if(!me)return;if(!WANT.stars){Q.length=0;return;}
+  const tgt=WANT.state==='reported'&&WANT.inc?WANT.inc:me,v=WANT.stars>=3?21:13;
+  for(let i=0;i<Q.length;i++){const e=Q[i];if(e.next&&WANT.t<e.next)continue;
+    // how far out it starts: the drive (about 1.3 times the straight line) fills the time left
+    const left=e.eta-WANT.t,D=left*v/1.3;if(D>720)continue;
+    const r0=Math.max(380,Math.min(700,D));const u=TR.pd.spawn(tgt.x,tgt.z,r0,r0+120,380);
+    if(!u){e.next=WANT.t+2;continue;}
+    pdTake(u);Q.splice(i,1);i--;}}
 function wDispatch(n,urgent){const me=wMe();if(!me)return;const tgt=WANT.state==='reported'&&WANT.inc?WANT.inc:me;
-  let have=TR.pd.units().filter(u=>u.a.pd&&!u.out&&u.a.pd.role!=='dead').length;if(have>=n)return;
-  // the cars already out on patrol go first; a car leaves the station only while fewer than the cap are out, so
-  // driving past the station with a star or two doesn't empty it
-  const cap=W_CAP[WANT.stars]||3;let on=TR.pd.onDuty();
+  let have=TR.pd.units().filter(u=>u.a.pd&&!u.out&&u.a.pd.role!=='dead').length+((WANT.sq&&WANT.sq.length)||0);if(have>=n)return;
   // online: another game's patrol cars close by come first (handed over to this game)
   if(NET.on)try{for(const a of nwPatrolsNear(tgt.x,tgt.z,600)){if(have>=n)break;const u=nwAdopt(a);if(u&&pdTake(u))have++;}}catch(e){console.warn('adopt',e);}
-  const free=TR.pd.units().filter(wFree).map(u=>[Math.hypot(u.a.x-tgt.x,u.a.z-tgt.z)+(u.st==='parked'?1e4:0),u]).sort((a,b)=>a[0]-b[0]);
-  for(const [,u] of free){if(have>=n)break;const pk=u.st==='parked';if(pk&&on>=cap)break;if(pdTake(u)){have++;if(pk)on++;}}}
+  // a patrol already out and close by takes it straight away (never the cars parked at the station)
+  const free=TR.pd.units().filter(u=>wFree(u)&&u.st!=='parked'&&u.st!=='return'&&Math.hypot(u.a.x-tgt.x,u.a.z-tgt.z)<900).map(u=>[Math.hypot(u.a.x-tgt.x,u.a.z-tgt.z),u]).sort((a,b)=>a[0]-b[0]);
+  for(const [,u] of free){if(have>=n)break;if(u.leaving)u.leaving=false;if(pdTake(u))have++;}
+  wQueue(n-have);}
+// patrols about with no stars: rare, a little more often downtown and by day, now and then two
+function wPresence(){const me=wMe();if(!me)return;const P=WANT.pres||(WANT.pres={rollT:0,want:0,nextT:0});
+  P.rollT-=2;const pol=(typeof CFG!=='undefined'&&CFG.play&&CFG.play.police!=null)?CFG.play.police:6;
+  if(P.rollT<=0){P.rollT=120+Math.random()*150;const busy=TR.pd.busy(me.x,me.z),k=(0.55+0.9*busy)*(1-0.45*wDark())*(pol/6),r=Math.random();
+    P.want=pol<=0?0:r<0.05*k?2:r<0.33*k?1:0;}
+  if(WANT.stars>0||!P.want)return;
+  if(NET.on)try{if(nwPatrolsNear(me.x,me.z,800).length)return;}catch(e){}
+  const have=TR.pd.amb().filter(u=>Math.hypot(u.a.x-me.x,u.a.z-me.z)<1000).length;
+  if(have<P.want&&WANT.t>P.nextT){P.nextT=WANT.t+(TR.pd.spawn(me.x,me.z,300,700,300)?40+Math.random()*60:3);}}
 
 /* ---------------------------------------------------------------- the routes (the street graph, A*) */
 function pdPts(r){const G=gpsGraph(),M=TR.map(),out=[];
@@ -28139,7 +28203,8 @@ function wantedStep(dt){if(!ME.it||!liveMode())return;WANT.t+=dt;
     WANT.eyeT-=dt;if(WANT.eyeT<=0){WANT.eyeT=0.25;wEyes();wLOSflush();}
     wState(dt);
     WANT.brainT-=dt;if(WANT.brainT<=0){WANT.brainT=0.25;for(const u of TR.pd.units())pdBrain(u);pdRanks();}
-    WANT.dispT-=dt;if(WANT.dispT<=0){WANT.dispT=1.5;if(WANT.stars>0&&WANT.state!=='reported')wDispatch(W_MIN[WANT.stars]);}
+    WANT.dispT-=dt;if(WANT.dispT<=0){WANT.dispT=1.5;if(WANT.stars>0&&WANT.state!=='reported')wDispatch(W_MIN[WANT.stars]);try{wQueueStep();}catch(e){console.warn('dispatch',e);}}
+    WANT.presT=(WANT.presT||0)-dt;if(WANT.presT<=0){WANT.presT=2;try{wPresence();}catch(e){console.warn('presence',e);}}
     {const me=wMe();if(me){WANT.runT=me.foot&&!ME.rag&&me.spd>2.6?Math.min(1.5,(WANT.runT||0)+dt):Math.max(0,(WANT.runT||0)-dt*2.5);wGunpoint(dt,me);}}
     routeQueue();pdUnits(dt);wFelony(dt);wSurrender(dt);wTasedStep(dt);try{arrStep(dt);}catch(e){console.warn('arrest',e);}
     if(WANT.aimT>0&&!WP.aimPed)WANT.aimT=Math.max(0,WANT.aimT-dt);else if(WANT.aimT<0)WANT.aimT=Math.min(0,WANT.aimT+dt);
@@ -28147,7 +28212,7 @@ function wantedStep(dt){if(!ME.it||!liveMode())return;WANT.t+=dt;
   try{wLights(dt);}catch(e){console.warn('police lights',e);}
   try{wHud();}catch(e){console.warn('wanted hud',e);}}
 function wReset(){radioStop();sirensOff();WCOPS.slice().forEach(p=>{try{copRemove(p);}catch(e){}});WCOPS.length=0;
-  Object.assign(WANT,{stars:0,state:'none',t:0,evid:{desc:false,veh:null,face:null,cloth:null,cctv:false},lkp:null,hot:null,seenT:0,lostT:0,clearT:0,chaseT:0,hostileT:0,copKills:0,kills:0,inc:null,calls:[],rq:[],stop:null,
+  Object.assign(WANT,{stars:0,state:'none',t:0,evid:{desc:false,veh:null,face:null,cloth:null,cctv:false},lkp:null,hot:null,seenT:0,lostT:0,clearT:0,chaseT:0,hostileT:0,copKills:0,kills:0,inc:null,calls:[],rq:[],sq:[],pres:null,stop:null,
     surr:{hold:0,on:false,t:0,inCar:false},busted:false,bustedScreen:false,tased:null,saw:false,appr:null,gpT:0,runT:0,scene:null,trkCar:null,aimT:0,lastShout:0,lastRadio:{},fsT:0,evadeT:0,hotK:1,canSurr:false});
   STAM.v=1;STAM.ex=false;if(window.BAY_EMERG)window.BAY_EMERG.length=0;
   const w=g$('gwasted');if(w){w.classList.remove('busted');const b=w.querySelector('b');if(b)b.textContent='Wasted';}
@@ -28312,7 +28377,9 @@ TRPAR.run=function(B,h){const T=TRPAR,t0=performance.now();
 // newest first; the top entry is what the "updated" card lists
 const CHANGELOG=[
   {title:'What\'s new',notes:[
-    'New cars on the road, parked about town and in the phone: 1964 Chevrolet Impala, 1963 Buick Riviera, 1993 Lexus GS 300, 1995 Buick Skylark Custom 2.3 and 1978 Chevrolet Caprice Classic Estate. The V8s sound like the Crown Vic'
+    'Police now work like GTA: there are no longer police cars always driving around the whole map. Now and then a patrol car is about (more often downtown and by day, less at night), and it shows up out of sight, never right next to you',
+    'Realistic response times: a patrol that happens to be nearby answers the call straight away, otherwise units come from far off and take about a minute or more at one star, less at higher stars, with backup arriving in waves',
+    'When a chase or call is over the units drive off and are gone once out of sight. The station on Coconut Street keeps its parked cruisers, and one comes or goes now and then when you are close by'
   ]}
 ];
 function updCard(head,sub,list,buttons){const old=document.getElementById('updCard');if(old)old.remove();
