@@ -27018,7 +27018,7 @@ function wRelease(u){const a=u.a;if(!a.pd||u.out)return;if(u.foot&&WCOPS.some(p=
 function uSeats(u){return u.seats||(u.seats={driver:{alive:true,hp:100},passenger:{alive:true,hp:100}});}
 function uCrew(u){const S=uSeats(u);return (S.driver.alive?1:0)+(S.passenger.alive?1:0);}
 function wFree(u){const a=u.a;return a.alive&&!u.out&&!a.pd&&!u.retire&&uCrew(u)>0&&!(a.acc&&!a.pd)&&!(a.netHide&&u.st==='parked');}   // (online: a car another game already has out stays in)
-function pdTake(u){const a=u.a;if(a.pd||!wFree(u))return false;
+function pdTake(u){const a=u.a;if(a.pd||!wFree(u)||u.hold)return false;
   if(u.st==='watch'){a.parked=false;a.awake=true;a.state='D';a.in.brk=0;a.in.hand=0;u.st='patrol';u.watch=false;try{TR.pd.phys(a);}catch(e){}}
   if(u.ts&&TSTOP.on&&TSTOP.on.u===u)tsEnd(true);
   if(u.st==='parked'){if(!TR.pd.depart(u))return false;a.pd={wait:true,role:'respond',t:0};}
@@ -27045,7 +27045,7 @@ function wDispatch(n,urgent){const me=wMe();if(!me)return;const tgt=WANT.state==
   // online: another game's patrol cars close by come first (handed over to this game)
   if(NET.on)try{for(const a of nwPatrolsNear(tgt.x,tgt.z,600)){if(have>=n)break;const u=nwAdopt(a);if(u&&pdTake(u))have++;}}catch(e){console.warn('adopt',e);}
   // a patrol already out and close by takes it straight away (never the cars parked at the station)
-  const free=TR.pd.units().filter(u=>wFree(u)&&u.st!=='parked'&&u.st!=='return'&&Math.hypot(u.a.x-tgt.x,u.a.z-tgt.z)<900).map(u=>[Math.hypot(u.a.x-tgt.x,u.a.z-tgt.z),u]).sort((a,b)=>a[0]-b[0]);
+  const free=TR.pd.units().filter(u=>wFree(u)&&!u.hold&&u.st!=='parked'&&u.st!=='return'&&Math.hypot(u.a.x-tgt.x,u.a.z-tgt.z)<900).map(u=>[Math.hypot(u.a.x-tgt.x,u.a.z-tgt.z),u]).sort((a,b)=>a[0]-b[0]);
   for(const [,u] of free){if(have>=n)break;if(u.leaving)u.leaving=false;if(pdTake(u))have++;}
   wQueue(n-have);}
 // patrols about with no stars: rare, a little more often downtown and by day, now and then two
@@ -27122,6 +27122,74 @@ function tsStep(dt){try{tsStart();}catch(e){console.warn('tstop',e);}const S=TST
     if(!p||p.dead||!WCOPS.includes(p)){u.foot=false;try{wDoors(u,false);}catch(e){}tsEnd(false);}
     else if(S.t>70)tsEnd(true);}}
 window.__pol2=()=>({WSPOT,TSTOP,wSpotsInit,wSpotsStep,tsStep,wSpeedStep});
+/* ---- getting ahead of him: spike strips (three stars up, rarely) and roadblocks (five stars up) ----
+   Both only when the police can tell where he's going: in a car, on one road, a unit behind him, and a long enough
+   stretch ahead. Set up out of sight, well ahead. */
+// along his road the way he's going: where it is d metres ahead (null if the road ends first, unless toEnd)
+function wAhead(me,dmin,dmax,toEnd){const q=roadAt(me.x,me.z,me.y);if(!q||q.r.highway)return null;const R=q.r,P=R.pts;let i=q.i;
+  const j=Math.min(P.length-1,i+1),i0=Math.max(0,i-1);let tx=P[j][0]-P[i0][0],tz=P[j][1]-P[i0][1];const T=(tx*me.vx+tz*me.vz)>=0?1:-1;
+  if(R.oneway&&T<0)return null;let d=0,k=i;const want=dmin+Math.random()*(dmax-dmin);
+  while(true){const n=k+T;if(n<0||n>=P.length){if(toEnd&&d>=dmin)return {R,ri:q.ri,k:Math.max(0,Math.min(P.length-1,k-T*3)),T,end:true,d};return null;}
+    d+=Math.hypot(P[n][0]-P[k][0],P[n][1]-P[k][1]);k=n;if(d>=want&&!toEnd)return {R,ri:q.ri,k,T,d};if(toEnd&&d>dmax)return null;}}
+function wRoadDir(R,k,T){const P=R.pts,a=P[Math.max(0,k-2)],b=P[Math.min(P.length-1,k+2)];let tx=(b[0]-a[0])*T,tz=(b[1]-a[1])*T;const l=Math.hypot(tx,tz)||1;return [tx/l,tz/l];}
+// the strip: a long black bar studded with spikes, across his side of the road
+const SPIKE={list:[],t:0,n:0,next:0};
+function spikeMesh(L){const g=new THREE.Group(),bm=new THREE.MeshStandardMaterial({color:0x17181a,roughness:0.7,metalness:0.2}),sm=new THREE.MeshStandardMaterial({color:0x9aa0a6,roughness:0.35,metalness:0.8});
+  const base=new THREE.Mesh(new THREE.BoxGeometry(L,0.05,0.38),bm);base.position.y=0.03;g.add(base);
+  // reflective yellow bands along it, so it can be seen (and dodged) in time
+  {const ym=new THREE.MeshStandardMaterial({color:0xf2c21b,roughness:0.4,emissive:0x5a4400,emissiveIntensity:0.25});for(let x=-L/2+0.5;x<L/2-0.2;x+=1.0){const y=new THREE.Mesh(new THREE.BoxGeometry(0.42,0.055,0.33),ym);y.position.set(x,0.031,0);g.add(y);}}
+  // the hinged sections, as on a real one
+  for(let x=-L/2+0.25;x<L/2;x+=0.5){const h=new THREE.Mesh(new THREE.BoxGeometry(0.06,0.07,0.34),bm);h.position.set(x,0.04,0);g.add(h);}
+  const n=Math.floor(L/0.12),cg=new THREE.ConeGeometry(0.014,0.07,5),im=new THREE.InstancedMesh(cg,sm,n*2),M4=new THREE.Matrix4();
+  for(let i=0;i<n;i++)for(const z of [-0.08,0.08]){M4.makeTranslation(-L/2+0.06+i*0.12,0.085,z+((i%2)?0.03:-0.03));im.setMatrixAt(i*2+(z>0?1:0),M4);}
+  g.add(im);g.traverse(o=>{if(o.isMesh)o.castShadow=true;});return g;}
+function spikeTry(){const me=wMe();if(!me||!me.car||!DRIVE||WANT.state!=='pursuit'||WANT.stars<3||WANT.t<SPIKE.next||SPIKE.n>=2||SPIKE.list.length)return;
+  SPIKE.next=WANT.t+5;if(me.spd<10)return;
+  // he's held this road a while, and a unit is right behind him
+  const q=roadAt(me.x,me.z,me.y);if(!q)return;if(WANT.spkRi!==q.ri){WANT.spkRi=q.ri;WANT.spkT=WANT.t;return;}if(WANT.t-WANT.spkT<8)return;
+  const behind=TR.pd.units().some(u=>{const a=u.a;if(!a.alive||!a.pd||!u.see||u.seeD>150)return false;return (a.x-me.x)*me.vx+(a.z-me.z)*me.vz<0;});if(!behind&&!window.__spkForce)return;
+  if(!window.__spkForce&&Math.random()>0.35){SPIKE.next=WANT.t+20;return;}
+  const A=wAhead(me,190,260,false);if(!A)return;const P=A.R.pts[A.k],y=P[2]||0;if(TR.pd.seen(P[0],P[1],8)&&Math.hypot(P[0]-me.x,P[1]-me.z)<185)return;
+  // there's road for another 40 m past it (not right at a junction)
+  {let d=0,k=A.k;for(;;){const n=k+A.T;if(n<0||n>=A.R.pts.length)return;d+=Math.hypot(A.R.pts[n][0]-A.R.pts[k][0],A.R.pts[n][1]-A.R.pts[k][1]);k=n;if(d>40)break;}}
+  const [tx,tz]=wRoadDir(A.R,A.k,A.T),hw=A.R.width/2,kv=[-tz,tx];   // kv: toward his kerb (traffic keeps right)
+  const L=A.R.oneway?A.R.width-0.6:hw-0.3,c0=A.R.oneway?0:hw/2,cx=P[0]+kv[0]*c0,cz=P[1]+kv[1]*c0;
+  const m=spikeMesh(L);m.position.set(cx,carY(cx,cz,y)-0.06,cz);m.rotation.y=Math.atan2(-kv[1],kv[0]);scene.add(m);
+  // the unit that laid it, pulled in on the kerb a little past it, facing him
+  let u=null;try{const ux=P[0]+kv[0]*(hw-1.3)+tx*14,uz=P[1]+kv[1]*(hw-1.3)+tz*14;u=TR.pd.watch(ux,uz,Math.atan2(tz,-tx),carY(ux,uz,y));if(u)u.hold=true;}catch(e){}
+  SPIKE.list.push({m,x:cx,z:cz,tx,tz,kv,L,t:0,u,hit:false,passed:false});SPIKE.n++;SPIKE.next=WANT.t+150+Math.random()*90;
+  try{wRadio('spike','disp','Units ahead are deploying spike strips on '+wRoad(P[0],P[1])+'.',12);}catch(e){}}
+function spikeStep(dt){try{spikeTry();}catch(e){console.warn('spike',e);}const me=wMe();
+  for(const S of SPIKE.list.slice()){S.t+=dt;
+    // tyres across it: the wheel's path since last frame crossed the bar, inside its length
+    const cars=[];if(DRIVE&&DRIVE.m&&DRIVE.m.wheels)cars.push(DRIVE);
+    for(const v of cars){v._spk=v._spk||[];v.m.wheels.forEach((w,i)=>{const p=w.getWorldPosition(V3()),pr=v._spk[i];v._spk[i]={x:p.x,z:p.z};if(!pr)return;
+        const a0=(pr.x-S.x)*S.tx+(pr.z-S.z)*S.tz,a1=(p.x-S.x)*S.tx+(p.z-S.z)*S.tz;if(Math.sign(a0)===Math.sign(a1)&&Math.min(Math.abs(a0),Math.abs(a1))>0.2)return;
+        const l=(p.x-S.x)*S.kv[0]+(p.z-S.z)*S.kv[1];if(Math.abs(l)>S.L/2+0.1)return;
+        if(!(v.flat&&v.flat[i])){try{tyreFlat({v},i);}catch(e){}S.hit=true;}});}
+    if(me&&!S.passed&&((me.x-S.x)*S.tx+(me.z-S.z)*S.tz)>25)S.passed=true;
+    // done with: after he's gone past (or it's been a while), picked up once nobody's looking; the unit joins the chase
+    if(S.u&&!S.uGo&&(S.passed||S.t>40)){S.uGo=true;S.u.hold=false;try{if(WANT.stars>0)pdTake(S.u);else TR.pd.resume(S.u);}catch(e){}}
+    if((S.passed&&S.t>8||S.t>60)&&!TR.pd.seen(S.x,S.z,4)){if(S.m.parent)S.m.parent.remove(S.m);SPIKE.list.splice(SPIKE.list.indexOf(S),1);}}
+  if(!WANT.stars){SPIKE.n=0;}}
+/* ---- roadblocks: two or three cruisers across the road short of the next junction, officers out behind them ---- */
+const RBLK={list:[],next:0};
+function rbTry(){const me=wMe();if(!me||!me.car||WANT.state!=='pursuit'||WANT.stars<5||WANT.t<RBLK.next||RBLK.list.length)return;RBLK.next=WANT.t+4;if(me.spd<8)return;
+  const A=wAhead(me,160,300,true);if(!A||!A.end)return;const P=A.R.pts[A.k],y=P[2]||0;if(Math.hypot(P[0]-me.x,P[1]-me.z)<140)return;if(TR.pd.seen(P[0],P[1],10)&&Math.hypot(P[0]-me.x,P[1]-me.z)<200)return;
+  const [tx,tz]=wRoadDir(A.R,A.k,A.T),hw=A.R.width/2,kv=[-tz,tx],n=A.R.width>11?3:2,units=[];
+  for(let i=0;i<n;i++){const l=-hw+hw*2*(i+0.5)/n,sg=i%2?1:-1,x=P[0]+kv[0]*l+tx*(i%2?2.2:0),z=P[1]+kv[1]*l+tz*(i%2?2.2:0),psi=Math.atan2(-kv[1],kv[0])+sg*0.45;
+    let u=null;try{u=TR.pd.watch(x,z,psi,carY(x,z,y));}catch(e){}if(!u)continue;
+    if(pdTake(u)){const Pd=u.a.pd;Pd.role='stop';Pd.slot={x,z,psi,here:true,ang:0,scene:false,rb:true};Pd.held=true;Pd.lights=true;Pd.siren=false;try{TR.pd.phys(u.a);}catch(e){}u.a.in.brk=1;u.a.in.hand=1;}
+    units.push(u);}
+  if(!units.length)return;RBLK.list.push({x:P[0],z:P[1],tx,tz,units,t:0});RBLK.next=WANT.t+90+Math.random()*60;
+  try{wRadio('rblk','disp','Roadblock is set up on '+wRoad(P[0],P[1])+'. All units, push him toward it.',12);}catch(e){}}
+function rbStep(dt){try{rbTry();}catch(e){console.warn('roadblock',e);}const me=wMe();
+  for(const B of RBLK.list.slice()){B.t+=dt;const past=me&&((me.x-B.x)*B.tx+(me.z-B.z)*B.tz)>40,far=me&&Math.hypot(me.x-B.x,me.z-B.z)>420;
+    // held there: across the road, braked, and the officers out behind them as he comes up
+    if(!past&&!far)for(const u of B.units){const a=u.a,Pd=a.pd;if(!a.alive||!Pd||u.out)continue;if(Pd.slot&&Pd.slot.rb&&!u.foot){Pd.role='stop';Pd.held=true;Pd.lights=true;Pd.siren=false;a.in.thr=0;a.in.brk=1;a.in.hand=1;}
+      if(Pd.slot&&Pd.slot.rb&&!u.foot&&me&&Math.hypot(me.x-a.x,me.z-a.z)<130&&Math.hypot(a.u||0,a.v||0)<0.8)try{wCrewOut(u);}catch(e){}}
+    if(past||far||!WANT.stars||B.t>150){for(const u of B.units){const Pd=u.a.pd;if(Pd&&Pd.slot&&Pd.slot.rb){Pd.slot=null;Pd.held=false;Pd.role='pursue';}}RBLK.list.splice(RBLK.list.indexOf(B),1);}}}
+window.__pol3=()=>({SPIKE,RBLK,spikeTry,rbTry,wAhead,wMe});
 function wPresence(){const me=wMe();if(!me)return;const P=WANT.pres||(WANT.pres={rollT:0,want:0,nextT:0});
   P.rollT-=2;const pol=(typeof CFG!=='undefined'&&CFG.play&&CFG.play.police!=null)?CFG.play.police:6;
   if(P.rollT<=0){P.rollT=120+Math.random()*150;const busy=TR.pd.busy(me.x,me.z),k=(0.55+0.9*busy)*(1-0.45*wDark())*(pol/6),r=Math.random();
@@ -28295,7 +28363,7 @@ function wantedStep(dt){if(!ME.it||!liveMode())return;WANT.t+=dt;
     WANT.dispT-=dt;if(WANT.dispT<=0){WANT.dispT=1.5;if(WANT.stars>0&&WANT.state!=='reported')wDispatch(W_MIN[WANT.stars]);try{wQueueStep();}catch(e){console.warn('dispatch',e);}}
     WANT.presT=(WANT.presT||0)-dt;if(WANT.presT<=0){WANT.presT=2;try{wPresence();}catch(e){console.warn('presence',e);}try{wSpotsStep();}catch(e){console.warn('spots',e);}}
     WANT.spdCk=(WANT.spdCk||0)-dt;if(WANT.spdCk<=0){WANT.spdCk=0.5;try{wSpeedStep();}catch(e){console.warn('speed',e);}}
-    try{tsStep(dt);}catch(e){console.warn('tstop',e);}
+    try{tsStep(dt);}catch(e){console.warn('tstop',e);}try{spikeStep(dt);}catch(e){console.warn('spikes',e);}try{rbStep(dt);}catch(e){console.warn('roadblock',e);}
     {const me=wMe();if(me){WANT.runT=me.foot&&!ME.rag&&me.spd>2.6?Math.min(1.5,(WANT.runT||0)+dt):Math.max(0,(WANT.runT||0)-dt*2.5);wGunpoint(dt,me);}}
     routeQueue();pdUnits(dt);wFelony(dt);wSurrender(dt);wTasedStep(dt);try{arrStep(dt);}catch(e){console.warn('arrest',e);}
     if(WANT.aimT>0&&!WP.aimPed)WANT.aimT=Math.max(0,WANT.aimT-dt);else if(WANT.aimT<0)WANT.aimT=Math.min(0,WANT.aimT+dt);
@@ -28468,9 +28536,8 @@ TRPAR.run=function(B,h){const T=TRPAR,t0=performance.now();
 // newest first; the top entry is what the "updated" card lists
 const CHANGELOG=[
   {title:'What\'s new',notes:[
-    'Police sometimes sit parked and watching: a speed trap by a fast road, a cruiser at the gas station, one in a lot downtown. Whether one is there is decided before you can see the spot',
-    'Speeding well over the limit past a police car now gets you a star and a chase',
-    'Patrols now and then pull over a driver: both cars pull in at the kerb with the lights on, the officer walks up to the window, talks for a bit, walks back and they both drive on'
+    'Spike strips: from three stars, when you have been on one road a while with a unit right behind you, units ahead can lay a spike strip across your side of the road. It does not happen often, and it has yellow bands so you can spot it and swerve. Hit it and your tyres go flat',
+    'Roadblocks: from five stars, cruisers are parked across the road short of the next junction ahead of you, and the officers get out behind them as you come up'
   ]}
 ];
 function updCard(head,sub,list,buttons){const old=document.getElementById('updCard');if(old)old.remove();
