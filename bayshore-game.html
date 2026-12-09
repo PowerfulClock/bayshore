@@ -27590,29 +27590,49 @@ function heliCovered(me){if(!me)return true;const y=me.y||0;
   return false;}
 function heliSees(H,x,z){const me=wMe();if(!me||H.st==='crash'||H.st==='dead'||H.st==='leave')return -1;if(!H.crew.some(c=>c.role!=='gun'&&!c.dead))return -1;
   const d=Math.hypot(x-H.x,z-H.z),dd=Math.hypot(d,H.y-(me.y||0));if(dd>320)return -1;if(heliCovered(me))return -1;return d;}
-/* ---- flying ---- */
+/* ---- flying, as Air 1 flies in Back Roads: the rotor's thrust acts along the mast, so to go anywhere it tilts (nose
+   down to speed up, banked to turn); the attitude takes time to change; the collective sets the climb; drag caps the
+   speed; at speed the nose weathervanes into the airflow. The pilot only decides where he wants to be. ---- */
+const HELI_VMAX=38,HELI_TILT=0.44,HELI_KD=4.57/(37*37);
+function heliCmd(H){const me=wMe();const C=(WANT.state==='pursuit'||H.sees)?me:(WANT.lkp||me);
+  const v=(C===me&&me)?[me.vx||0,me.vz||0]:[0,0];
+  if(H.st==='leave'){const a=Math.atan2(H.z-C.z,H.x-C.x);return {mode:'pos',x:H.x+Math.cos(a)*600,z:H.z+Math.sin(a)*600,y:heliFloor(H.x,H.z,110)};}
+  const R=H.gun?55:95,A=H.gun?38:70,d=Math.hypot(H.x-C.x,H.z-C.z);
+  const Y=Math.max(heliFloor(H.x,H.z,H.gun?30:45),heliFloor(C.x,C.z,H.gun?30:45),(me.y||0)+A);
+  if(H.st==='in'){if(d<R*1.7)H.st='orbit';else return {mode:'pos',x:C.x,z:C.z,y:Math.max(Y,heliFloor(H.x,H.z,60))};}
+  return {mode:'orbit',x:C.x,z:C.z,vx:v[0],vz:v[1],R,V:H.gun?15:20,y:Y};}
+function heliPhys(H,h,C){const g=9.81;H.pr=H.pr||0;H.rr=H.rr||0;H.yr=H.yr||0;H.T=H.T==null?g:H.T;H.gust=H.gust||[0,0];
+  let vdx=0,vdz=0,vyd=0,yd=null;const cy=Math.cos(H.psi),sy=Math.sin(H.psi);
+  if(C.mode==='pos'){const ex=C.x-H.x,ez=C.z-H.z,e=Math.hypot(ex,ez),vc=Math.min(HELI_VMAX,Math.sqrt(2*2.2*e));if(e>0.01){vdx=ex/e*vc;vdz=ez/e*vc;}
+    vyd=clamp(0.5*(C.y-H.y),-6,7);yd=e>25?Math.atan2(-ez,ex):null;}
+  else{const ox=H.x-C.x,oz=H.z-C.z,od=Math.hypot(ox,oz)||1,ux=ox/od,uz=oz/od,tsp=Math.hypot(C.vx,C.vz);
+    // circling: him off the left side (the observer's door and the searchlight), the radius held by flying in or out
+    const tx=uz*H.orbitDir,tz=-ux*H.orbitDir,rad=clamp(0.45*(C.R-od),-14,14);let fx=C.vx+tx*C.V+ux*rad,fz=C.vz+tz*C.V+uz*rad;
+    // trailing him when he runs: back and to one side at his speed, as far as it can keep up
+    const s=clamp((tsp-9)/9,0,1);if(s>0){const dx=C.vx/tsp,dz=C.vz/tsp,lx=-dz,lz=dx;const px=C.x+C.vx*1.4-dx*45+lx*24,pz=C.z+C.vz*1.4-dz*45+lz*24;
+      fx=fx*(1-s)+(C.vx+0.35*(px-H.x))*s;fz=fz*(1-s)+(C.vz+0.35*(pz-H.z))*s;}
+    vdx=fx;vdz=fz;vyd=clamp(0.5*(C.y-H.y),-6,7);}
+  {const vm=Math.hypot(vdx,vdz);if(vm>HELI_VMAX){vdx*=HELI_VMAX/vm;vdz*=HELI_VMAX/vm;}}
+  const sp=Math.hypot(H.vx,H.vz);
+  if(yd==null)yd=sp>6?Math.atan2(-H.vz,H.vx):H.psi;   // weathervaning: at speed the nose points into the airflow
+  // cyclic: the acceleration it needs (and what drag takes) sets how far it tilts, and which way
+  let ax=0.9*(vdx-H.vx)+HELI_KD*sp*H.vx,az=0.9*(vdz-H.vz)+HELI_KD*sp*H.vz;const am=Math.hypot(ax,az),amax=g*Math.tan(HELI_TILT);if(am>amax){ax*=amax/am;az*=amax/am;}
+  const af=ax*cy-az*sy,ar=ax*sy+az*cy,pd=-Math.atan(af/g),rd=Math.atan(ar/g);
+  H.gust[0]+=((Math.random()-0.5)*0.05-H.gust[0])*Math.min(1,h*0.8);H.gust[1]+=((Math.random()-0.5)*0.05-H.gust[1])*Math.min(1,h*0.8);
+  const wn=2.6,ze=0.85;H.pr+=(wn*wn*(pd+H.gust[0]-H.pitch)-2*ze*wn*H.pr)*h;H.rr+=(wn*wn*(rd+H.gust[1]-H.bank)-2*ze*wn*H.rr)*h;
+  H.pr=clamp(H.pr,-0.55,0.55);H.rr=clamp(H.rr,-0.65,0.65);H.pitch+=H.pr*h;H.bank+=H.rr*h;
+  // tail rotor: yaw rate toward the heading, limited
+  const ye=wrapA(yd-H.psi),yrd=clamp(1.4*ye,-0.6,0.6);H.yr+=(yrd-H.yr)*Math.min(1,h/0.45);H.psi=wrapA(H.psi+H.yr*h);
+  // collective: total thrust for the climb it wants, through the tilt
+  const cp=Math.cos(H.pitch),cr=Math.cos(H.bank),ayd=1.4*(vyd-H.vy),Td=clamp((g+ayd)/Math.max(0.5,cp*cr),0,g*1.8);H.T+=(Td-H.T)*Math.min(1,h/0.3);
+  // forces: thrust along the mast, gravity, drag
+  const sp_=Math.sin(H.pitch),sr=Math.sin(H.bank),upx=-sp_*cr*cy+sr*sy,upy=cp*cr,upz=sp_*cr*sy+sr*cy;
+  H.vx+=(H.T*upx-HELI_KD*sp*H.vx)*h;H.vz+=(H.T*upz-HELI_KD*sp*H.vz)*h;H.vy+=(H.T*upy-g-0.03*Math.abs(H.vy)*H.vy-0.15*H.vy)*h;
+  H.x+=H.vx*h;H.y+=H.vy*h;H.z+=H.vz*h;
+  const fl=heliFloor(H.x,H.z,6);if(H.y<fl){H.y=fl;if(H.vy<0)H.vy=0;}}
 function heliFly(H,dt){const me=wMe();if(!me)return;H.t+=dt;
-  let tx,tz,ty,spd,face;
-  const C=(WANT.state==='pursuit'||H.sees)?me:(WANT.lkp||me);
-  if(H.st==='leave'){const a=Math.atan2(H.z-C.z,H.x-C.x);tx=H.x+Math.cos(a)*400;tz=H.z+Math.sin(a)*400;ty=heliFloor(H.x,H.z,120);spd=45;face=null;
-    if(Math.hypot(H.x-me.x,H.z-me.z)>1300){heliRemove(H);return;}}
-  else{const R=H.gun?52:70,w=H.orbitDir*(H.gun?0.16:0.13);const d=Math.hypot(H.x-C.x,H.z-C.z);
-    if(H.st==='in'&&d<R*1.6)H.st='orbit';
-    if(H.st==='in'){tx=C.x;tz=C.z;spd=48;}else{H.th+=w*dt;tx=C.x+Math.cos(H.th)*R;tz=C.z+Math.sin(H.th)*R;spd=30;}
-    ty=Math.max(heliFloor(H.x,H.z,H.gun?32:48),heliFloor(tx,tz,H.gun?32:48),(me.y||0)+(H.gun?38:58));
-    face=H.gun?null:Math.atan2(-(C.z-H.z),C.x-H.x);}
-  // steer: a velocity toward the point, accelerations held to what a helicopter does
-  const dx=tx-H.x,dz=tz-H.z,dh=Math.hypot(dx,dz),want=Math.min(spd,dh*0.5+(H.st==='orbit'?Math.abs(H.gun?0.16:0.13)*(H.gun?52:70):0));
-  const wvx=dh>0.01?dx/dh*want:0,wvz=dh>0.01?dz/dh*want:0,ax=clamp((wvx-H.vx)*0.9,-7,7),az=clamp((wvz-H.vz)*0.9,-7,7);
-  H.vx+=ax*dt;H.vz+=az*dt;H.vy+=(clamp((ty-H.y)*0.6,-6,9)-H.vy)*Math.min(1,dt*1.5);
-  H.x+=H.vx*dt;H.z+=H.vz*dt;H.y+=H.vy*dt;
-  // heading: nose at him (tracking), along the circle with the doors toward him (guns), or the way it's going
-  const v=Math.hypot(H.vx,H.vz);let hd;
-  if(face!=null&&H.st==='orbit')hd=face;else if(H.gun&&H.st==='orbit'){const toC=Math.atan2(-(C.z-H.z),C.x-H.x);hd=toC+Math.PI/2*H.orbitDir*-1;}else hd=v>2?Math.atan2(-H.vz,H.vx):H.psi;
-  H.psi+=clamp(wrapA(hd-H.psi),-0.9*dt,0.9*dt);
-  // nose down into acceleration and speed, banked into the turn
-  const c=Math.cos(H.psi),s=Math.sin(H.psi),fa=ax*c-az*s,la=-ax*s-az*c,fv=H.vx*c-H.vz*s;
-  H.pitch+=((-0.012*fv-0.03*fa)-H.pitch)*Math.min(1,dt*2);H.bank+=((-0.05*la)-H.bank)*Math.min(1,dt*2);H.pitch=clamp(H.pitch,-0.32,0.2);H.bank=clamp(H.bank,-0.4,0.4);
+  if(H.st==='leave'&&Math.hypot(H.x-me.x,H.z-me.z)>1300){heliRemove(H);return;}
+  const C=heliCmd(H);H.acc=(H.acc||0)+dt;let n=0;while(H.acc>=1/60&&n<8){heliPhys(H,1/60,C);H.acc-=1/60;n++;}if(n>=8)H.acc=0;
   heliPlace(H);}
 // the pilot's dead: the tail swings round, it spins and comes down, and explodes where it hits
 function heliCrashStep(H,dt){H.t+=dt;H.spin=Math.min(4.2,H.spin+dt*1.6);H.psi+=H.spin*dt;H.vy-=9.81*0.55*dt;H.vx*=Math.exp(-dt*0.3);H.vz*=Math.exp(-dt*0.3);
@@ -27740,6 +27760,10 @@ function heliStep(dt){const me=wMe();
     try{heliAudio(H);}catch(e){}}}
 function heliReset(){for(const H of HELI.list.slice())heliRemove(H);HELI.used4=false;HELI.used6=false;}
 window.__heli=()=>({HELI,heliSpawn,heliSees,heliCovered,heliCrash,heliRemove,traceHelis,heliStep});
+// on the minimap and the map: a helicopter icon, its rotor turning
+function heliBlip(x,q,r){const t=WANT.t||0;x.save();x.translate(q[0],q[1]);x.fillStyle='rgba(20,24,32,.9)';x.strokeStyle='rgba(255,255,255,.9)';x.lineWidth=2;x.beginPath();x.arc(0,0,r,0,TAU);x.fill();x.stroke();
+  x.rotate(t*9);x.strokeStyle=((t*3)%1<0.5)?'#ff3048':'#3a6bff';x.lineWidth=2.4;x.lineCap='round';x.beginPath();x.moveTo(-r*0.75,0);x.lineTo(r*0.75,0);x.moveTo(0,-r*0.75);x.lineTo(0,r*0.75);x.stroke();
+  x.fillStyle='#fff';x.beginPath();x.arc(0,0,r*0.22,0,TAU);x.fill();x.restore();}
 function wPresence(){const me=wMe();if(!me)return;const P=WANT.pres||(WANT.pres={rollT:0,want:0,nextT:0});
   P.rollT-=2;const pol=(typeof CFG!=='undefined'&&CFG.play&&CFG.play.police!=null)?CFG.play.police:6;
   if(P.rollT<=0){P.rollT=120+Math.random()*150;const busy=TR.pd.busy(me.x,me.z),k=(0.55+0.9*busy)*(1-0.45*wDark())*(pol/6),r=Math.random();
@@ -28856,7 +28880,8 @@ function wHud(){const U=wUI();if(!U)return;const n=WANT.stars,st=WANT.state;
     el.querySelector('.fg').style.strokeDashoffset=(100.5*(1-clamp(c.t/c.dur,0,1))).toFixed(1);}
   for(const [c,el] of U.ck)if(!seen.has(c)){el.remove();U.ck.delete(c);}}
 // the minimap: the hot area, police cars on the job, the frame flashing red and blue
-function wantedMini(x,toScreen,W,H){if(!WANT.stars&&!TR.pd.units().some(u=>u.a.pd))return;const fl=(WANT.t*2.2)%1<0.5;
+function wantedMini(x,toScreen,W,H){for(const Hh of HELI.list){if(Hh.st==='dead')continue;try{heliBlip(x,miniEdge(toScreen(Hh.x,Hh.z),12),9);}catch(e){}}
+  if(!WANT.stars&&!TR.pd.units().some(u=>u.a.pd))return;const fl=(WANT.t*2.2)%1<0.5;
   if(WANT.stars>0&&WANT.stars<6&&(WANT.state==='evade'||WANT.state==='reported'))for(const Hh of [WANT.hot,WANT.state==='evade'?WANT.hot2:null]){if(!Hh)continue;const c=toScreen(Hh.x,Hh.z),e=toScreen(Hh.x+Hh.r*WANT.hotK,Hh.z),r=Math.hypot(e[0]-c[0],e[1]-c[1]);
     x.save();x.fillStyle='rgba(255,40,70,0.16)';x.strokeStyle='rgba(255,70,95,0.7)';x.lineWidth=3;x.setLineDash([10,7]);x.beginPath();x.arc(c[0],c[1],r,0,TAU);x.fill();x.stroke();x.restore();}
   for(const u of TR.pd.units()){const a=u.a;if(!a.alive||!a.pd||u.out)continue;const q=miniEdge(toScreen(a.x,a.z),10);x.save();x.translate(q[0],q[1]);
@@ -28864,7 +28889,8 @@ function wantedMini(x,toScreen,W,H){if(!WANT.stars&&!TR.pd.units().some(u=>u.a.p
   for(const p of WCOPS){if(p.dead)continue;const q=toScreen(p.x,p.z);if(!miniInside(q))continue;x.fillStyle=fl?'#ff3048':'#3a6bff';x.beginPath();x.arc(q[0],q[1],4.5,0,TAU);x.fill();}
   if(WANT.stars>0&&(WANT.state==='pursuit'||WANT.state==='search')){x.save();x.strokeStyle=fl?'rgba(255,48,72,.85)':'rgba(58,107,255,.85)';x.lineWidth=8;const rr=34;x.beginPath();x.moveTo(rr,0);x.arcTo(W,0,W,H,rr);x.arcTo(W,H,0,H,rr);x.arcTo(0,H,0,0,rr);x.arcTo(0,0,W,0,rr);x.closePath();x.stroke();x.restore();}}
 // the full map: the hot area (the whole map at six stars), the police on the job
-function wantedMap(x,P,s,w,h){if(!WANT.stars)return;const H=WANT.hot;
+function wantedMap(x,P,s,w,h){for(const Hh of HELI.list){if(Hh.st==='dead')continue;try{heliBlip(x,P(Hh.x,Hh.z),7);}catch(e){}}
+  if(!WANT.stars)return;const H=WANT.hot;
   if(WANT.stars>=6){x.save();x.fillStyle='rgba(255,40,70,0.12)';x.fillRect(0,0,w,h);x.restore();}
   else if(H&&(WANT.state==='evade'||WANT.state==='reported'))for(const Q of [H,WANT.state==='evade'?WANT.hot2:null]){if(!Q)continue;const c=P(Q.x,Q.z),r=Q.r*WANT.hotK*s;x.save();x.fillStyle='rgba(255,40,70,0.16)';x.strokeStyle='rgba(255,70,95,0.8)';x.lineWidth=2.5;x.setLineDash([9,6]);x.beginPath();x.arc(c[0],c[1],r,0,TAU);x.fill();x.stroke();x.restore();}
   for(const u of TR.pd.units()){const a=u.a;if(!a.alive||!a.pd||u.out)continue;const q=P(a.x,a.z);x.fillStyle=(u.id.charCodeAt(2)%2)?'#ff3048':'#3a6bff';x.strokeStyle='#fff';x.lineWidth=1.5;x.beginPath();x.arc(q[0],q[1],5,0,TAU);x.fill();x.stroke();}}
@@ -29087,9 +29113,8 @@ TRPAR.run=function(B,h){const T=TRPAR,t0=performance.now();
 // newest first; the top entry is what the "updated" card lists
 const CHANGELOG=[
   {title:'What\'s new',notes:[
-    'Police helicopter: at four stars one helicopter comes to track you. It circles above you and keeps eyes on you even when the cars lose you, unless you get under the expressway, into a tunnel or inside a building. At night its searchlight follows you. If you bring it down, no other comes for that pursuit',
-    'At six stars two helicopters come with their sliding doors open and a gunman sitting in each door, firing down at you',
-    'Helicopters can be shot: the windshield stars and goes milky, the side windows craze and fall out, rounds spark off the body and the crew can be hit. Kill the pilot (or put enough rounds into it) and it spins out of control and explodes where it comes down'
+    'Police helicopters show on the minimap and the map',
+    'Helicopters now fly like Air 1 in Back Roads: they tilt nose down to speed up and bank into turns, take time to change attitude, the nose swings into the airflow at speed, and they circle you or trail you from behind and to one side when you run. No more flying sideways or backwards'
   ]}
 ];
 function updCard(head,sub,list,buttons){const old=document.getElementById('updCard');if(old)old.remove();
