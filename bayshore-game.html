@@ -20596,18 +20596,19 @@ function playStep(dt){const it=ME.it;if(!it)return;const P=it.pl,g=it.g;if(NET.r
   place();}
 function place(){const it=ME.it,P=it.pl;it.node.position.set(P.x,P.y,P.z);it.node.rotation.set(0,P.psi,0);}
 /* over the shoulder: a little to the right of the head, looking where the camera faces; pulled in in front of walls */
-function playCam(dt,c){c=c||camera;const P=ME.it.pl,cy=Math.cos(ME.yaw),sy=Math.sin(ME.yaw),cp=Math.cos(ME.pitch),sp=Math.sin(ME.pitch);
+function playCam(dt,c){c=c||camera;const P=ME.it.pl,cy=Math.cos(ME.yaw),sy=Math.sin(ME.yaw),pe=Math.max(ME.pitch,-0.55),elev=Math.max(0,-0.55-ME.pitch),cp=Math.cos(pe),sp=Math.sin(pe);
   const ak=ezs(WP.aimK||0),side=lerp(0.38,0.62,ak);
   const rx=Math.sin(ME.yaw)*side,rz=Math.cos(ME.yaw)*side;
   const ck=ezs(COVER.k||0),hx=P.x+rx,hy=P.y+lerp(1.55,1.62,ak)-ck*0.42,hz=P.z+rz;let dist=lerp(ME.dist,WP.eq==='long'?1.35:1.55,ak);
   // a wall or building between the head and the camera: the camera comes in front of it
   for(let k=1;k<=10;k++){const t=k/10*dist,cx=hx-cy*t*cp,cz=hz+sy*t*cp;const sc=shopCam(P.x,P.z,cx,hy+t*sp,cz);if(insideBuilding(cx,cz)||(sc&&sc.block)){dist=Math.max(0.6,t-0.5);break;}}
   {const ex=hx-cy*dist*cp,ez=hz+sy*dist*cp,sc=shopCam(P.x,P.z,ex,hy+dist*sp,ez);if(sc&&sc.t!=null&&sc.t<1)dist=Math.max(0.5,dist*sc.t);}
-  const want=new THREE.Vector3(hx-cy*dist*cp,hy+dist*sp,hz+sy*dist*cp);
+  // looking well up: the camera drops low and comes in close behind the shoulder, so you stay in the picture
+  const ex=Math.min(1,elev/1.05),kd=1-0.4*ex,want=new THREE.Vector3(hx-cy*dist*cp*kd,hy+dist*sp-0.5*ex,hz+sy*dist*cp*kd);
   if(!ME.cam)ME.cam=want.clone();ME.cam.lerp(want,1-Math.pow(0.0004,dt));
   c.position.copy(ME.cam);const gy=groundAt(c.position.x,c.position.z,c.position.y).y;if(c.position.y<gy+0.3)c.position.y=gy+0.3;
   {const sc=shopCam(P.x,P.z,c.position.x,c.position.y,c.position.z);if(sc&&sc.yMax&&c.position.y>sc.yMax)c.position.y=sc.yMax;}
-  c.lookAt(P.x+cy*2+rx,P.y+lerp(1.45,1.6,ak)-ck*0.38,P.z-sy*2+rz);
+  c.lookAt(P.x+cy*2+rx,P.y+lerp(1.45,1.6,ak)-ck*0.38-0.5*ex+(dist*cp*kd+2)*Math.tan(Math.min(1.2,elev)),P.z-sy*2+rz);
   const fov=(+CFG.gfx.fov||56)*lerp(1,WP.eq==='long'?0.72:0.8,ak);if(Math.abs(c.fov-fov)>0.01){c.fov=fov;c.updateProjectionMatrix();}}
 
 /* ---------------------------------------------------------------------------
@@ -20674,7 +20675,7 @@ function bindInput(){const cv=renderer.domElement;cv.tabIndex=0;
     if(document.pointerLockElement===cv){dx=e.movementX;dy=e.movementY;}else if(drag){dx=e.clientX-drag.x;dy=e.clientY-drag.y;drag={x:e.clientX,y:e.clientY};}else return;
     if(WP.dby){dbyLook(dx,dy);return;}
     if(carCamOn()){L.camDrag(true);L.camLook(dx,dy);clearTimeout(ME.dragT);ME.dragT=setTimeout(()=>L.camDrag(false),700);return;}
-    ME.yaw-=dx*0.0026;ME.pitch=clamp(ME.pitch+dy*0.0022,-0.55,1.25);});
+    ME.yaw-=dx*0.0026;ME.pitch=clamp(ME.pitch+dy*0.0022,-1.6,1.25);});
   document.addEventListener('pointerlockchange',()=>{g$('gclick').hidden=!!document.pointerLockElement||MODE!=='play';
     if(!document.pointerLockElement&&MODE==='play'&&ME.lockWas&&!UI.open)pauseOn();ME.lockWas=!!document.pointerLockElement;});
   cv.addEventListener('wheel',e=>{if(MODE==='photo'){e.preventDefault();photoZoom(e.deltaY);return;}if(MODE!=='play')return;e.preventDefault();if(carCamOn()){L.camZoom(e.deltaY);return;}ME.dist=clamp(ME.dist*(e.deltaY>0?1.1:1/1.1),1.6,9);},{passive:false});
@@ -23287,7 +23288,7 @@ function wpStep(dt){if(!ME.it)return;const it=ME.it;
   WP.clock=(WP.clock||0)+dt;WP.fireT+=dt;WP.recoil*=Math.exp(-dt*whOf(wpCur()).visRate);wpRecoilStep(dt);WP.bloom=Math.max(0,WP.bloom-dt*(WP.eq==='long'?0.042:0.055));WP.heat=Math.max(0,(WP.heat||0)-dt*2.6);
   // the sights are never dead still: breathing, more out of breath or hurt, and they settle a moment after they come up
   if(WP.eq&&WP.aimK>0.5&&!WP.dby&&!ME.car&&!ME.dead&&MODE==='play'){const k=0.0011*(1+(1-(typeof STAM!=='undefined'?STAM.v:1))*3.2+(PLAYER.hp<55?1.3:0)+(WP.aimK<0.97?2:0)),t=WP.clock;
-    ME.yaw+=(Math.sin(t*1.7)*0.9+Math.sin(t*3.9+1.3)*0.5)*k*dt*2.4;ME.pitch=clamp(ME.pitch+(Math.cos(t*1.3+0.6)*0.9+Math.sin(t*4.4)*0.4)*k*dt*2.4,-0.55,1.25);}
+    ME.yaw+=(Math.sin(t*1.7)*0.9+Math.sin(t*3.9+1.3)*0.5)*k*dt*2.4;ME.pitch=clamp(ME.pitch+(Math.cos(t*1.3+0.6)*0.9+Math.sin(t*4.4)*0.4)*k*dt*2.4,-1.6,1.25);}
   // aiming (on foot): right mouse
   const canAim=WP.eq&&!WP.seq&&!ME.car&&!ME.rag&&!ME.dead&&!UI.open&&!PHONE.open;
   {const up=canAim&&MOUSE.r;WP.aimK+=((up?1:0)-WP.aimK)*Math.min(1,dt*(up?whOf(wpCur()).aimIn:10));}
@@ -23504,9 +23505,9 @@ function wpCamKick(W,kc){const H=whOf(W.id),heat=WP.heat||0;
   REC.pend=Math.min(0.3,REC.pend+kc*H.climb*H.settle);REC.lastT=WP.clock||0;REC.roll=(Math.random()-0.5)*2*H.roll;}
 function wpRecoilStep(dt){const H=whOf(wpCur());
   if(ME.car&&!WP.dby||ME.dead){REC.vp=REC.vy=REC.pend=0;return;}
-  if(Math.abs(REC.vp)+Math.abs(REC.vy)>1e-6){const d=1-Math.exp(-dt/REC_TAU);ME.pitch=clamp(ME.pitch-REC.vp*REC_TAU*d,-0.55,1.25);ME.yaw+=REC.vy*REC_TAU*d;REC.vp*=1-d;REC.vy*=1-d;}
+  if(Math.abs(REC.vp)+Math.abs(REC.vy)>1e-6){const d=1-Math.exp(-dt/REC_TAU);ME.pitch=clamp(ME.pitch-REC.vp*REC_TAU*d,-1.6,1.25);ME.yaw+=REC.vy*REC_TAU*d;REC.vp*=1-d;REC.vy*=1-d;}
   // settling back: once the trigger's been still a moment, most of the climb comes back down (you can fight it with the mouse)
-  if(REC.pend>1e-5&&(WP.clock||0)-REC.lastT>H.settleT){const r=REC.pend*(1-Math.exp(-dt*7.5));ME.pitch=clamp(ME.pitch+r,-0.55,1.25);REC.pend-=r;}}
+  if(REC.pend>1e-5&&(WP.clock||0)-REC.lastT>H.settleT){const r=REC.pend*(1-Math.exp(-dt*7.5));ME.pitch=clamp(ME.pitch+r,-1.6,1.25);REC.pend-=r;}}
 // the aimed hold, its recoil, its sway and its bob (the gun only: where the bullet goes is the crosshair)
 const _qx=new THREE.Quaternion(),_ax=new THREE.Vector3(1,0,0);
 function wpHoldFeel(slot,dir,G,Q,up,right){const H=whOf(SAVE[slot]),r=WP.recoil;
@@ -23971,7 +23972,7 @@ function personShot(h,D,W,o){const T=h.who,zone=h.zone,P=h.point;let dmg=W.dmg*(
 // the ragdoll takes the bullet: the point nearest the hit is pushed along it
 function ragPush(R,h,D,W){if(!R||!R.p)return;let bi=0,bd=1e9;R.p.forEach((q,i)=>{const d=q.distanceTo(h.point);if(d<bd){bd=d;bi=i;}});const k=(W.rifle?2.0:1.4)/120;R.prev[bi].addScaledVector(D,-k);if(R.mode!=='fall'){R.mode='fall';R.t=0;R.still=0;}}
 function playerShot(dmg,D,zone,o){if(ME.dead||window.__GOD)return;if(!ME.car&&ME.it)try{const ps=ME.it.pl.psi;animFlinch(ME.it.g,(D.x*Math.cos(ps)-D.z*Math.sin(ps))*1.3,(D.x*Math.sin(ps)+D.z*Math.cos(ps))*1.3);}catch(e){}const byCop=!!(o&&o.by==='cop');if(byCop){const W=o.W||{};if(W.shotgun){const t=performance.now();if(t-(PLAYER.sgT||0)<60){dmg=0;}else{PLAYER.sgT=t;dmg=20;}}else dmg=W.rifle?15:10;PLAYER.hp-=dmg;}else PLAYER.hp-=dmg*0.7;PLAYER.hurtT=0.35;PLAYER.regenT=8;hpShow();hurtFlash(0.8);
-  if(!ME.car){ME.pitch=clamp(ME.pitch-(0.03+Math.random()*0.045),-0.55,1.25);ME.yaw+=(Math.random()<0.5?-1:1)*(0.03+Math.random()*0.05);}WP.bloom=Math.min(0.09,WP.bloom+0.04);
+  if(!ME.car){ME.pitch=clamp(ME.pitch-(0.03+Math.random()*0.045),-1.6,1.25);ME.yaw+=(Math.random()<0.5?-1:1)*(0.03+Math.random()*0.05);}WP.bloom=Math.min(0.09,WP.bloom+0.04);
   if(PLAYER.hp<=0||zone==='head'&&!byCop&&Math.random()<0.5){PLAYER.hp=0;hpShow();playerDie(D);}}
 
 /* ---------------------------------------------------------------------------
@@ -27721,8 +27722,8 @@ function heliVoice(H){if(!dac())return;const c=DAC,len=c.sampleRate*2,b=c.create
   const g=c.createGain();g.gain.value=0;const pan=c.createPanner();pan.panningModel='equalpower';pan.distanceModel='inverse';pan.refDistance=30;pan.rolloffFactor=1.0;pan.maxDistance=4000;
   src.connect(lp);lp.connect(am);am.connect(g);wh.connect(wg);wg.connect(g);g.connect(pan);pan.connect(c.destination);src.start();lfo.start();wh.start();
   H.voice={src,lfo,wh,g,pan,am};}
-function heliAudio(H){const V=H.voice;if(!V||!DAC)return;const t=DAC.currentTime,on=sndOK()&&MODE==='play'&&H.st!=='dead';
-  V.g.gain.setTargetAtTime(on?0.55*(H.rpm||1):0,t,0.1);V.lfo.frequency.setTargetAtTime(21*(H.st==='crash'?Math.max(0.5,1-H.t*0.08):1),t,0.2);
+function heliAudio(H){if(!H.voice&&H.st!=='dead'){try{if(dac())heliVoice(H);}catch(e){}}const V=H.voice;if(!V||!DAC)return;const t=DAC.currentTime,on=sndOK()&&MODE==='play'&&H.st!=='dead';
+  V.g.gain.setTargetAtTime(on?0.85*(H.rpm||1):0,t,0.1);V.lfo.frequency.setTargetAtTime(21*(H.st==='crash'?Math.max(0.5,1-H.t*0.08):1),t,0.2);
   const P=V.pan;if(P.positionX){P.positionX.setTargetAtTime(H.x,t,0.03);P.positionY.setTargetAtTime(H.y+2,t,0.03);P.positionZ.setTargetAtTime(H.z,t,0.03);}else P.setPosition(H.x,H.y+2,H.z);}
 /* ---- the searchlight at night: a beam on him from under the nose ---- */
 function heliSpots(L,dark){if(dark<=0.35)return;const me=wMe();if(!me)return;const cp=camera.position;
@@ -29113,8 +29114,8 @@ TRPAR.run=function(B,h){const T=TRPAR,t0=performance.now();
 // newest first; the top entry is what the "updated" card lists
 const CHANGELOG=[
   {title:'What\'s new',notes:[
-    'Police helicopters show on the minimap and the map',
-    'Helicopters now fly like Air 1 in Back Roads: they tilt nose down to speed up and bank into turns, take time to change attitude, the nose swings into the airflow at speed, and they circle you or trail you from behind and to one side when you run. No more flying sideways or backwards'
+    'You can now look and aim much higher, up at helicopters and rooftops, and your arms raise and lower the gun with the crosshair',
+    'Helicopters are louder and their rotor sound now starts even if they arrived before the game audio was running'
   ]}
 ];
 function updCard(head,sub,list,buttons){const old=document.getElementById('updCard');if(old)old.remove();
@@ -29827,7 +29828,7 @@ function step(dt){try{bgBuildStep(dt);}catch(e){console.warn('bg build',e);}if(M
   window.ANIM_T=(window.ANIM_T||0)+dt;   // the clock every body's pose blending runs on
   if((live||(MODE==='photo'&&PHOTO.run))&&ME.it){ME.t+=dt;
     if(PADS.on&&MODE==='play'){if(ME.seq&&carCamOn()){if(PADS.rx||PADS.ry){L.camDrag(true);L.camLook(PADS.rx*dt*700,PADS.ry*dt*450);clearTimeout(ME.dragT);ME.dragT=setTimeout(()=>L.camDrag(false),700);}}
-      else{ME.yaw-=PADS.rx*dt*2.6;ME.pitch=clamp(ME.pitch+PADS.ry*dt*1.8,-0.55,1.25);}}
+      else{ME.yaw-=PADS.rx*dt*2.6;ME.pitch=clamp(ME.pitch+PADS.ry*dt*1.8,-1.6,1.25);}}
     let t0=performance.now();
     stepVehicle(dt);for(const v of CARS)if(v.alive)syncVehicle(v,dt);abandonStep(dt);doorWorldStep(dt);parkStep(dt);alarmStep(dt);atmAlarmStep(dt);victimStep(dt);ragStep(dt);pedStep(dt);t0=pfT('your car',t0);wantedStep(dt);t0=pfT('police',t0);TR.calm(dt);t0=pfT('your car',t0);shardsStep(dt);debrisStep(dt);t0=pfT('glass and debris',t0);
     if(ME.car){if(ME.seq)carSeqStep(dt);else seatedStep(dt);}
