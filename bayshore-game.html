@@ -8984,7 +8984,7 @@ function qmCluster(l,c){const col='#e8a20c';
 /* ---- Back Roads police cruisers: same builder, livery, light bar, push bumper and spotlight as the game ---- */
 const clamp=(v,a,b)=>v<a?a:v>b?b:v,lerp=(a,b,t)=>a+(b-a)*t;
 PRESETS.impala_9c1=Object.assign({},PRESETS.impala_ss06,{name:PRESETS.impala_ls06.name,body:PRESETS.impala_ls06.body,sndPack:'crownvicdual'});
-const TR_POLICE=['crownvic_p71','impala_9c1'];          // State Police
+const TR_POLICE=['crownvic_p71','explorer_piu13'];          // State Police
 const TR_CITY=['taurussho','charger19pursuitv8'];          // Harlan Police Department
 const CITY_NAVY='#13264d',CITY_RED='#b3121b',CITY_WHITE='#eef0ee';
 const SP_NAVY='#16233b',SP_GOLD='#d8ab3c';
@@ -9305,7 +9305,7 @@ function trLivery(A,T){const LT=[['s',performance.now()]],lt=n=>LT.push([n,perfo
     if(best)add(trConform(meshes,16,4,(u,v)=>[bb.min.x-2,best.y-best.hgt/2+v*best.hgt,-best.wdt/2+u*best.wdt],[1,0,0],0.008),trDecalMat(rTex,true));}
   lt('trunkdecal');
   // the P71 carries its own police kit (light bar, push bumper, antennas); only its pillar spotlight is replaced
-  const own=T.key==='crownvic_p71';
+  const own=T.key==='crownvic_p71'&&!A.rbx;
   const C=(m,r,h)=>{const q=m.geometry&&m.geometry.parameters;return q&&q.radiusTop!=null&&Math.abs(q.radiusTop-r)<0.01&&Math.abs(q.height-h)<0.01;};
   const drop=[];A.shell.traverse(m=>{if(m.isMesh&&m.parent!==liv&&C(m,0.9,2.2))drop.push(m);});drop.forEach(m=>m.parent.remove(m));
   const body=meshes.filter(m=>drop.indexOf(m)<0);
@@ -9768,23 +9768,135 @@ Object.assign(PRESETS,{
  caprice78wag:Object.assign({},P1,{modes:['normal'],mode:'normal',name:"1978 Chevrolet Caprice Classic Estate 305",mfr:"Chevrolet",hp:145,hpRpm:3800,tq:245,tqRpm:2400,redline:4600,
   ind:"na",disp:5.0,engSound:"v8x",sndPack:'crownvic',gears:[2.52,1.52,1.00],fd:2.73,drive:"rwd",trans:"auto",
   layout:"front",tire:"touring",weight:4180,dist:53,tireD:28.3,cda:10.8,wb:116,cg:22,launchRpm:1600})});
+Object.assign(PRESETS,{
+ f150_05:Object.assign({},P1,{name:"2005 Ford F-150 XLT SuperCab 5.4L",mfr:"Ford",hp:300,hpRpm:5000,tq:365,tqRpm:3750,redline:5750,
+  ind:"na",disp:5.4,engSound:"v8x",sndPack:'crownvic',gears:[2.84,1.55,1.00,0.70],fd:3.55,drive:"rwd",trans:"auto",
+  layout:"front",tire:"allseason",weight:4979,dist:57,tireD:31.6,cda:15.5,wb:145.0,cg:27,
+  launchRpm:2000,stall:2.4,modes:['normal'],mode:'normal'}),
+ impala_ls13:Object.assign({},P1,{name:"2013 Chevrolet Impala LS 3.6",mfr:"Chevrolet",hp:300,hpRpm:6500,tq:262,tqRpm:5300,redline:7000,
+  ind:"na",disp:3.6,engSound:"v6",gears:[4.48,2.87,1.84,1.41,1.00,0.74],fd:2.77,drive:"fwd",trans:"auto",
+  layout:"front",tire:"allseason",weight:3618,dist:62,tireD:26.6,cda:7.5,wb:110.5,cg:21,
+  launchRpm:2200,modes:['normal'],mode:'normal'}),
+ camry_le07:Object.assign({},P1,{name:"2007 Toyota Camry LE 2.4",mfr:"Toyota",hp:158,hpRpm:6000,tq:161,tqRpm:4000,redline:6200,
+  ind:"na",disp:2.4,engSound:"i4",gears:[3.94,2.20,1.41,1.02,0.70],fd:3.20,drive:"fwd",trans:"auto",
+  layout:"front",tire:"allseason",weight:3263,dist:62,tireD:26.2,cda:7.0,wb:109.3,cg:21,
+  launchRpm:2200,modes:['normal'],mode:'normal'}),
+ explorer_eb13:Object.assign({},P1,{name:"2013 Ford Explorer 2.0 EcoBoost",mfr:"Ford",hp:240,hpRpm:5500,tq:270,tqRpm:3000,redline:6500,
+  ind:"single",disp:2.0,engSound:"i4",gears:[4.48,2.92,1.87,1.42,1.00,0.75],fd:3.39,drive:"fwd",trans:"auto",
+  layout:"front",tire:"allseason",weight:4374,dist:57,tireD:29.6,cda:11.8,wb:112.6,cg:26,
+  launchRpm:2200,modes:['normal'],mode:'normal'}),
+ caravan_se07:Object.assign({},P1,{name:"2007 Dodge Grand Caravan SE 3.3",mfr:"Dodge",hp:175,hpRpm:5000,tq:205,tqRpm:4000,redline:6000,
+  ind:"na",disp:3.3,engSound:"v6",gears:[2.84,1.57,1.00,0.69],fd:3.62,drive:"fwd",trans:"auto",
+  layout:"front",tire:"allseason",weight:4210,dist:58,tireD:27.2,cda:10.5,wb:119.3,cg:24,
+  launchRpm:2000,modes:['normal'],mode:'normal'}),
+ ltd_cv84:Object.assign({},P1,{name:"1984 Ford LTD Crown Victoria 5.0",mfr:"Ford",hp:140,hpRpm:3200,tq:250,tqRpm:1600,redline:4600,
+  ind:"na",disp:5.0,engSound:"v8x",gears:[2.40,1.47,1.00,0.67],fd:2.73,drive:"rwd",trans:"auto",
+  layout:"front",tire:"allseason",weight:3810,dist:55,tireD:26.7,cda:9.6,wb:114.3,cg:21,
+  launchRpm:1600,stall:2.4,modes:['normal'],mode:'normal'}),
+});
+PRESETS.explorer_piu13=Object.assign({},PRESETS.explorer_eb13,{name:"2013 Ford Police Interceptor Utility 3.7",hp:304,hpRpm:6500,tq:279,tqRpm:4000,redline:6750,ind:"na",disp:3.7,engSound:"v6",drive:"awd",fd:3.65,weight:4980});
+
+/* ===========================================================================
+   The Roblox cars (imported in the Model Workshop): real meshes in place of the built-up bodies.
+   Each car is three files under cars/: the mesh (.bin), its description (.json) and one texture atlas (.png).
+   The meshes were cut up offline: the body, each door, the hood and the trunk on their own hinge, the four wheels
+   (each in its own frame so it can turn and steer), and one mesh per kind of surface (paint, trim, see-through
+   trim, glass, headlamps, tail lamps), so a car is ~30 draw calls whatever the source had.
+   A Roblox car is built into the same shape as one of the game's own cars (same group, shell, wheels, panels,
+   seats and steering wheel), so the traffic, police, damage and driving code use it the same way.
+   =========================================================================== */
+const RBX_MAP={camry_le07:'camry07',crownvic_lx:'cvr',crownvic_p71:'cvr',impala_ls13:'impala13',explorer_eb13:'explorer13',explorer_piu13:'explorer13',
+  f150_05:'f150',ltd_cv84:'ltd84',caravan_se07:'caravan07'};
+const RBX={};
+function rbxFor(k){const r=RBX_MAP[k];return r&&RBX[r]&&RBX[r].ok?r:null;}
+async function rbxLoadAll(){
+  if(typeof window==='undefined'||typeof window.Image!=='function'||typeof fetch!=='function')return;
+  const keys=[...new Set(Object.values(RBX_MAP))],v=window.QM_VER?'?v='+window.QM_VER:'';
+  await Promise.all(keys.map(async k=>{try{
+    const [meta,buf,img]=await Promise.all([
+      fetch('cars/'+k+'.json'+v).then(r=>{if(!r.ok)throw new Error(k+'.json');return r.json();}),
+      fetch('cars/'+k+'.bin'+v).then(r=>{if(!r.ok)throw new Error(k+'.bin');return r.arrayBuffer();}),
+      fetch('cars/'+k+'.png'+v).then(r=>{if(!r.ok)throw new Error(k+'.png');return r.arrayBuffer();}).then(ab=>new Promise((res,rej)=>{
+        // the launcher serves files without an image type: give the bytes one so the browser decodes them
+        const url=URL.createObjectURL(new Blob([ab],{type:'image/png'})),im=new Image();im.onload=()=>{URL.revokeObjectURL(url);res(im);};im.onerror=()=>rej(new Error(k+'.png'));im.src=url;}))]);
+    RBX[k]={meta,buf,img,ok:true};}catch(e){console.warn('[rbx] car not loaded',k,e);}}));
+  console.log('[bayshore] roblox cars: '+Object.keys(RBX).filter(k=>RBX[k].ok).join(', '));}
+if(typeof window!=='undefined'&&typeof window.Image==='function'&&!window.RBX_READY)window.RBX_READY=rbxLoadAll();
+// the mesh data, decoded once per car into shell units (the game's car frame: 1 unit = U metres)
+function rbxDecode(R){if(R.geo)return R.geo;const b=R.buf;let off=0;const al=()=>{off=(off+3)&~3;};
+  R.geo=R.meta.chunks.map(c=>{off=c.off;const nv=c.nv,ni=c.ni;
+    const q=new Uint16Array(b,off,nv*3);off+=nv*6;al();const nn=new Int8Array(b,off,nv*3);off+=nv*3;al();
+    const uq=new Uint16Array(b,off,nv*2);off+=nv*4;al();const cq=new Uint8Array(b,off,nv*4);off+=nv*4;al();const pq=new Uint8Array(b,off,nv*3);off+=nv*3;al();
+    const ix=c.big?new Uint32Array(b,off,ni):new Uint16Array(b,off,ni);
+    const P=new Float32Array(nv*3),N=new Float32Array(nv*3),UV=new Float32Array(nv*2),CO=new Float32Array(nv*4),PC=new Float32Array(nv*3);
+    for(let i=0;i<nv;i++){for(let k=0;k<3;k++){P[i*3+k]=(c.lo[k]+q[i*3+k]/65535*c.rg[k])/U;N[i*3+k]=nn[i*3+k]/127;PC[i*3+k]=Math.pow(pq[i*3+k]/255,2.2);}
+      UV[i*2]=uq[i*2]/65535;UV[i*2+1]=uq[i*2+1]/65535;for(let k=0;k<4;k++)CO[i*4+k]=cq[i*4+k]/255;}
+    return {c,P,N,UV,CO,PC,ix:c.big?new Uint32Array(ix):new Uint16Array(ix)};});
+  return R.geo;}
+function rbxGeo(G,alpha){const g=new TH.BufferGeometry();
+  g.setAttribute('position',new TH.BufferAttribute(G.P.slice(),3));g.setAttribute('normal',new TH.BufferAttribute(G.N.slice(),3));
+  g.setAttribute('uv',new TH.BufferAttribute(G.UV.slice(),2));
+  if(alpha)g.setAttribute('color',new TH.BufferAttribute(G.CO.slice(),4));
+  else{const c=new Float32Array(G.CO.length/4*3);for(let i=0,j=0;i<c.length;i+=3,j+=4){c[i]=G.CO[j];c[i+1]=G.CO[j+1];c[i+2]=G.CO[j+2];}g.setAttribute('color',new TH.BufferAttribute(c,3));}
+  g.setAttribute('pc',new TH.BufferAttribute(G.PC,3));
+  g.setIndex(new TH.BufferAttribute(G.ix.slice(),1));g.computeBoundingSphere();return g;}
+function rbxTex(R){if(R.tex)return R.tex;const t=new TH.Texture(R.img);t.encoding=TH.sRGBEncoding;t.anisotropy=8;t.needsUpdate=true;return R.tex=t;}
+// a car's body: returns what buildCar returns for the game's own cars (grp in metres, shell in units)
+function rbxBuildA(rk,colorHex){TH=window.THREE;const R=RBX[rk],M=R.meta,GEO=rbxDecode(R),tex=rbxTex(R);
+  const paint=new TH.MeshStandardMaterial({color:new TH.Color(colorHex).convertSRGBToLinear(),roughness:0.25,metalness:0.58});
+  const mk=o=>new TH.MeshStandardMaterial(Object.assign({map:tex,vertexColors:true},o));
+  const MAT={
+    paint:[paint,paint],
+    opq:[mk({roughness:0.78,metalness:0.05,alphaTest:0.5}),mk({roughness:0.32,metalness:0.6,alphaTest:0.5})],
+    trans:[mk({transparent:true,depthWrite:false,roughness:0.15,metalness:0.1,side:TH.DoubleSide})],
+    glass:[new TH.MeshStandardMaterial({color:0x0c1218,roughness:0.06,metalness:0.3,transparent:true,opacity:0.42,depthWrite:false,side:TH.DoubleSide})],
+    head:[mk({roughness:0.12,metalness:0.1,emissive:0xfff2dc,emissiveMap:tex,emissiveIntensity:0})],
+    brake:[mk({roughness:0.15,metalness:0.05,emissive:0xff1206,emissiveMap:tex,emissiveIntensity:0})]};
+  MAT.trans[1]=MAT.trans[0];MAT.glass[1]=MAT.glass[0];MAT.head[1]=MAT.head[0];MAT.brake[1]=MAT.brake[0];
+  const grp=new TH.Group();grp.scale.setScalar(U);const shell=new TH.Group();grp.add(shell);
+  const V=a=>new TH.Vector3(a[0]/U,a[1]/U,a[2]/U);
+  // panels on their hinges
+  const parts=M.panels.map(p=>{const pv=new TH.Group(),h=V(p.hinge);pv.position.copy(h);shell.add(pv);
+    const nm=p.kind==='door'?(p.s<0?'Left':'Right')+(p.front?' front door':' rear door'):p.kind==='hood'?'Hood':p.kind==='hatch'?'Liftgate':'Trunk';
+    return {k:p.k,name:nm,kind:p.kind,s:p.s,front:p.front,x0:p.x0/U,x1:p.x1/U,hinge:h,axis:p.axis,open:p.open,pivot:pv,meshes:[]};});
+  const byK={};parts.forEach(p=>byK[p.k]=p);
+  // wheels: 0 front right, 1 front left, 2 rear right, 3 rear left (the game's order)
+  const wheels=M.wheels.map(w=>{const g=new TH.Group();g.position.set(w.x/U,w.y/U,w.z/U);grp.add(g);return g;});
+  GEO.forEach(G=>{const c=G.c,mat=MAT[c.cat][c.sh?1:0];const m=new TH.Mesh(rbxGeo(G,c.cat==='trans'),mat);
+    if(c.cat==='glass'||c.cat==='trans'){m.renderOrder=2;m.castShadow=false;}
+    if(c.g[0]==='w'&&c.g.length===2){wheels[+c.g[1]].add(m);return;}
+    const p=byK[c.g];if(p){m.position.copy(p.hinge).negate();p.pivot.add(m);p.meshes.push(m);return;}
+    shell.add(m);});
+  // where people sit: hip points (seat fit in metres), and the steering wheel raked back toward the driver
+  const seats=M.seats.map(s=>{const o=new TH.Group();o.position.copy(V([s[1],s[2],s[3]]));o.userData.noPanel=true;shell.add(o);
+    const rear=/^rear/.test(s[0]),fit=Object.assign({hipH:0.3,rec:0.22},s[4]||{},{rear});o.userData.seatFit=fit;return {name:s[0],obj:o,rear,z:s[3]/U};});
+  const wo=new TH.Group();wo.position.copy(V(M.wheel));const a=27*Math.PI/180;wo.quaternion.setFromUnitVectors(new TH.Vector3(0,0,1),new TH.Vector3(-Math.cos(a),Math.sin(a),0));shell.add(wo);
+  // the body's half width and belt line along it (for getting in and out: the hand on the door handle)
+  const PL=M.plan,at=(arr,x)=>{const f=(x*U-PL.x0)/PL.dx,i=Math.max(0,Math.min(arr.length-1,Math.round(f)));return arr[i];};
+  const beltMed=(()=>{const b=PL.belt.filter(y=>y>0).sort((p,q)=>p-q);return b.length?b[b.length>>1]:0.95;})();
+  const bp={rbx:true,M:{},C:{handles:[]},planW:x=>(at(PL.w,x)||0.85)/U,yTop:x=>{const y=at(PL.belt,x);return (y>0.5?y:beltMed)/U;},
+    CAB:{seats:seats.map(s=>({obj:s.obj,rear:s.rear,z:s.z})),wheelObj:wo,wheelR:M.wheelR/U}};
+  const wr=M.wheels[0].r/U,wx=(M.wheels[0].x-M.wheels[2].x)/2/U;
+  return {grp,shell,wheels,S:{wx,wr,track:Math.abs(M.wheels[0].z-M.wheels[1].z)/U},head:MAT.head[0],brake:MAT.brake[0],paintM:paint,bp,parts,seats,wheelObj:wo,wheelR:M.wheelR,rbx:rk};}
+function rbxCivilian(key,colorHex,opts){const rk=rbxFor(opts.base||key),p=PRESETS[opts.base||key],A=rbxBuildA(rk,colorHex);
+  const root=new TH.Group();root.add(A.grp);root.updateMatrixWorld(true);
+  let minY=Infinity;A.wheels.forEach(w=>{const b=new TH.Box3().setFromObject(w);minY=Math.min(minY,b.min.y);});
+  if(isFinite(minY))root.position.y=-minY;
+  A.grp.traverse(o=>{if(o.isMesh&&!o.isInstancedMesh){o.castShadow=o.renderOrder!==2;o.receiveShadow=true;}});
+  return {wheels:A.wheels,S:A.S,shell:A.shell,grp:root,parts:A.parts,seats:A.seats.map(s=>({name:s.name,obj:s.obj,rear:s.rear})),wheelObj:A.wheelObj,wheelR:A.wheelR,
+    name:p.name,head:A.head,brake:A.brake,civil:true,bp:A.bp,rbx:rk};}
+
 const CIVIL=[
-  ['impala64_283','#1f3f6b','1964 Chevrolet Impala'],
-  ['riviera63','#5b1d22','1963 Buick Riviera'],
-  ['gs300_93','#1b2a24','1993 Lexus GS 300'],
-  ['skylark95','#7d8086','1995 Buick Skylark Custom 2.3'],
-  ['caprice78wag','#6f5a3e','1978 Chevrolet Caprice Classic Estate'],
-  ['golf8_15','#2b4a7a','2021 VW Golf 1.5 eTSI (Mk8)'],
-  ['impala_ls06','#7a1f24','2006 Chevrolet Impala LS'],
+  ['camry_le07','#8d939a','2007 Toyota Camry LE'],
+  ['impala_ls13','#7a1f24','2013 Chevrolet Impala LS'],
   ['crownvic_lx','#c9c6be','2005 Ford Crown Victoria LX'],
-  ['crownvic_taxi','#f2b705','2005 Ford Crown Victoria LX Taxi',{taxi:true,base:'crownvic_lx'}],
-  ['tlx_24','#1d2023','2017 Acura TLX 2.4'],
-  ['q60_1720trwd','#8d939a','2017 Infiniti Q60 2.0t'],
-  ['durangoGT','#3b4146','2023 Dodge Durango GT'],
-  ['challSXT11','#b01e23','2011 Dodge Challenger SE'],
-  ['mustang09v6','#1c3d73','2009 Ford Mustang V6']];
+  ['explorer_eb13','#1d2023','2013 Ford Explorer'],
+  ['f150_05','#2b4a7a','2005 Ford F-150 XLT SuperCab'],
+  ['ltd_cv84','#6f5a3e','1984 Ford LTD Crown Victoria'],
+  ['caravan_se07','#a9acb0','2007 Dodge Grand Caravan SE']];
 function buildCivilian(key,colorHex,opts){opts=opts||{};
   TH=window.THREE;
+  if(rbxFor(opts.base||key))return rbxCivilian(key,colorHex,opts);
   const p=PRESETS[opts.base||key];
   BP_INTERIOR=true;BP_CIVIL=true;let A;
   try{A=buildCar(p.body||'sedan',colorHex,p.name);}finally{BP_INTERIOR=false;BP_CIVIL=false;}
@@ -10076,7 +10188,8 @@ function buildCruiser(key,unitText,dep){
   const dept=dep||(TR_POLICE.includes(key)?'state':'city'),p=PRESETS[key];
   BP_INTERIOR=true;
   let A;
-  if(dept==='city'){
+  if(rbxFor(key)){try{A=rbxBuildA(rbxFor(key),dept==='bayshore'?'#f3f5f1':dept==='city'?CITY_WHITE:SP_NAVY);}finally{BP_INTERIOR=false;}}
+  else if(dept==='city'){
     try{A=buildCar(p.body||'sedan',CITY_WHITE,p.name.replace(/\(police\)|pursuit|police/gi,'').replace(/\s+/g,' ').trim());}finally{BP_INTERIOR=false;}trStrip(A);
     const W=buildCar(p.body||'sedan',CITY_WHITE,/police|pursuit/i.test(p.name)?p.name:p.name+' Police Interceptor');trStrip(W);
     A.wheels.forEach((w,i)=>{const nw=W.wheels[i];if(!nw)return;nw.position.copy(w.position);const k=A.grp.children.indexOf(w);A.grp.remove(w);A.grp.add(nw);
@@ -10098,9 +10211,9 @@ function buildCruiser(key,unitText,dep){
   trUnitMats();
   if(unitText)TRAFFIC.unitMats.unshift(trUnitMat(unitText));
   trLivery(A,T);tk('livery');
-  const parts=cutPanels(A,T);tk('panels');
+  const parts=A.rbx?A.parts:cutPanels(A,T);tk('panels');
   if(unitText)TRAFFIC.unitMats.shift();
-  if(key==='crownvic_p71')TPL.crownvic_p71={barMats:T.barMats};
+  if(key==='crownvic_p71'&&!A.rbx)TPL.crownvic_p71={barMats:T.barMats};
   // the car's root, like a traffic car's root in the game (scale 1, metres); the model group sits inside it
   const root=new TH.Group();root.add(A.grp);
   // push-bar warning lights. Find the push bar's top crossbar in the finished model (the game's bar: 0.08 x 0.07 x 0.86 m;
@@ -11429,7 +11542,7 @@ function trProxy(root,isPaint,wheels){
   const P=[],N=[],C=[],Ip=[],Ir=[];let base=0;const v=new TH.Vector3(),nm=new TH.Matrix3(),col=new TH.Color();
   root.updateMatrixWorld(true);
   root.traverse(m=>{if(!m.isMesh||m.userData.noProxy)return;let vis=true;for(let o=m;o;o=o.parent){if(!o.visible)vis=false;if(wheels&&wheels.indexOf(o)>=0)vis=false;}if(!vis)return;
-    const g=m.geometry,pos=g.attributes.position,nor=g.attributes.normal;if(!pos)return;
+    const g=m.geometry,pos=g.attributes.position,nor=g.attributes.normal,pcA=g.attributes.pc;if(!pos)return;
     nm.getNormalMatrix(m.matrixWorld);const n=pos.count,cols=new Float32Array(n*3);
     for(let i=0;i<n;i++){v.fromBufferAttribute(pos,i).applyMatrix4(m.matrixWorld);P.push(v.x,v.y,v.z);
       if(nor){v.fromBufferAttribute(nor,i).applyMatrix3(nm).normalize();N.push(v.x,v.y,v.z);}else N.push(0,1,0);}
@@ -11438,7 +11551,7 @@ function trProxy(root,isPaint,wheels){
     groups.forEach(gr=>{const mt=mats[gr.materialIndex]||mats[0];if(!mt||mt.visible===false)return;const paint=isPaint(mt);
       if(mt.transparent&&mt.opacity<0.75)col.setHex(0x1b232c);else if(mt.color)col.copy(mt.color);else col.setHex(0x444444);
       if(mt.emissive&&mt.emissiveIntensity>0.6)col.lerp(mt.emissive,0.4);
-      for(let k=gr.start;k<gr.start+gr.count;k++){const i=g.index?g.index.getX(k):k;(paint?Ip:Ir).push(base+i);cols[i*3]=col.r;cols[i*3+1]=col.g;cols[i*3+2]=col.b;}});
+      const tx=pcA&&!paint&&!(mt.transparent&&mt.opacity<0.75);for(let k=gr.start;k<gr.start+gr.count;k++){const i=g.index?g.index.getX(k):k;(paint?Ip:Ir).push(base+i);if(tx){cols[i*3]=col.r*pcA.getX(i);cols[i*3+1]=col.g*pcA.getY(i);cols[i*3+2]=col.b*pcA.getZ(i);}else{cols[i*3]=col.r;cols[i*3+1]=col.g;cols[i*3+2]=col.b;}}});
     for(let i=0;i<n*3;i++)C.push(cols[i]);base+=n;});
   // vertex clustering: snap to a 4.5 cm grid and drop the triangles that collapse; ~10x fewer triangles, same silhouette
   const q=0.07,cell=new Map(),remap=new Int32Array(base);const P2=[],N2=[],C2=[],cnt=[];
@@ -12164,7 +12277,7 @@ function trafficVisuals(dt){TRAFFIC.cars.forEach(a=>{if(a.alive)trSync(a,dt);});
    The station manoeuvres, reversing, goals and routing are Back Roads' own (polDepart, polReturn, polReverse, ...).
 =========================================================================== */
 const BPD={units:[],t:0,st:null,ready:false,want:10,nextId:12,cops:null};
-const BPD_MODELS=['crownvic_p71','impala_9c1'];
+const BPD_MODELS=['crownvic_p71','explorer_piu13'];
 const wrapPi=a=>{while(a>Math.PI)a-=2*Math.PI;while(a<-Math.PI)a+=2*Math.PI;return a;};
 function nearestRoadPoint(x,z){let best=null,bd=1e18;for(const r of MAP.roads){if(r.highway)continue;const P=r.pts;
     for(let i=0;i<P.length;i+=1){const d=(P[i][0]-x)**2+(P[i][1]-z)**2;if(d<bd){bd=d;best=[0,P[i][0],P[i][1],r,i];}}}
@@ -19797,7 +19910,7 @@ function perfWorld() {
 
 async function boot() {
   const steps = [
-    ['Painting textures', async () => { try { await BAKE.load(); } catch (e) { console.warn('bake', e); } makeTextures(); makeMats(); initRenderer(); scene.add(ROOT); await loadMaps(); }],
+    ['Painting textures', async () => { try { await BAKE.load(); } catch (e) { console.warn('bake', e); } try { await window.RBX_READY; } catch (e) { console.warn('cars', e); } makeTextures(); makeMats(); initRenderer(); scene.add(ROOT); await loadMaps(); }],
     ['Shaping the land', buildTerrain],
     ['Filling the bay', buildWater],
     ['Laying roads', () => { planJunctions(); buildRoadSurfaces(); buildLots(); }],
@@ -21513,19 +21626,19 @@ function lampsPrep(carNode,root,known){carNode.updateMatrixWorld(true);const inv
   root.traverse(o=>{if(!o.isMesh||o.userData.decal||o.userData.lamp||!o.visible||!o.geometry||!o.geometry.attributes.position)return;
     const mats=Array.isArray(o.material)?o.material:[o.material];if(!mats.some(m=>m&&m.visible!==false&&lampKind(m,known)))return;todo.push(o);});
   const a=V3(),b=V3(),c=V3(),w=V3();
-  todo.forEach(o=>{const g=o.geometry,pos=g.attributes.position,idx=g.index,nor=g.attributes.normal,uv=g.attributes.uv,mats=Array.isArray(o.material)?o.material:[o.material];
+  todo.forEach(o=>{const g=o.geometry,pos=g.attributes.position,idx=g.index,nor=g.attributes.normal,uv=g.attributes.uv,cl=g.attributes.color,mats=Array.isArray(o.material)?o.material:[o.material];
     const rel=new THREE.Matrix4().multiplyMatrices(inv,o.matrixWorld);
     const groups=Array.isArray(o.material)&&g.groups.length?g.groups:[{start:0,count:idx?idx.count:pos.count,materialIndex:0}];
     const out=new Map();   // key src|quad -> {P,N,U}
     groups.forEach(gr=>{const src=mats[gr.materialIndex],kind=lampKind(src,known);if(!kind||src.visible===false)return;
       for(let k=gr.start;k+2<gr.start+gr.count;k+=3){const ids=[0,1,2].map(j=>idx?idx.getX(k+j):k+j);
         a.fromBufferAttribute(pos,ids[0]);b.fromBufferAttribute(pos,ids[1]);c.fromBufferAttribute(pos,ids[2]);w.copy(a).add(b).add(c).divideScalar(3).applyMatrix4(rel);
-        const q=(w.x>0?'F':'B')+(w.z<0?'L':'R'),key=src.uuid+'|'+q;let B=out.get(key);if(!B)out.set(key,B={src,q,kind,P:[],N:[],U:[]});
-        ids.forEach(i=>{B.P.push(pos.getX(i),pos.getY(i),pos.getZ(i));if(nor)B.N.push(nor.getX(i),nor.getY(i),nor.getZ(i));if(uv)B.U.push(uv.getX(i),uv.getY(i));});
+        const q=(w.x>0?'F':'B')+(w.z<0?'L':'R'),key=src.uuid+'|'+q;let B=out.get(key);if(!B)out.set(key,B={src,q,kind,P:[],N:[],U:[],C:[]});
+        ids.forEach(i=>{B.P.push(pos.getX(i),pos.getY(i),pos.getZ(i));if(nor)B.N.push(nor.getX(i),nor.getY(i),nor.getZ(i));if(uv)B.U.push(uv.getX(i),uv.getY(i));if(cl)for(let c=0;c<cl.itemSize;c++)B.C.push(cl.array[i*cl.itemSize+c]);B.cs=cl?cl.itemSize:0;});
         const QQ=Q[q];QQ.c.add(w);QQ.n++;QQ.kinds.add(kind);if(QQ.samp.length<60)QQ.samp.push({o,P:[a.clone(),b.clone(),c.clone()],kind});}});
     out.forEach(B=>{let per=bySrc.get(B.src);if(!per)bySrc.set(B.src,per={});let m=per[B.q];
       if(!m){m=B.src.clone();m.userData.base={c:m.color.clone(),e:m.emissive.clone(),k:B.kind};per[B.q]=m;Q[B.q].mats.push(m);}
-      const sg=new THREE.BufferGeometry();sg.setAttribute('position',new THREE.Float32BufferAttribute(B.P,3));if(B.N.length)sg.setAttribute('normal',new THREE.Float32BufferAttribute(B.N,3));if(B.U.length)sg.setAttribute('uv',new THREE.Float32BufferAttribute(B.U,2));
+      const sg=new THREE.BufferGeometry();sg.setAttribute('position',new THREE.Float32BufferAttribute(B.P,3));if(B.N.length)sg.setAttribute('normal',new THREE.Float32BufferAttribute(B.N,3));if(B.U.length)sg.setAttribute('uv',new THREE.Float32BufferAttribute(B.U,2));if(B.C.length)sg.setAttribute('color',new THREE.Float32BufferAttribute(B.C,B.cs));
       sg.computeBoundingSphere();const lm=new THREE.Mesh(sg,m);lm.position.copy(o.position);lm.quaternion.copy(o.quaternion);lm.scale.copy(o.scale);lm.userData.lamp=true;lm.renderOrder=o.renderOrder;lm.castShadow=false;o.parent.add(lm);});
     if(Array.isArray(o.material))o.material=o.material.map(m=>lampKind(m,known)?HIDE_M:m);else o.visible=false;});
   Object.values(Q).forEach(q=>{if(q.n)q.c.divideScalar(q.n);});
@@ -29114,8 +29227,13 @@ TRPAR.run=function(B,h){const T=TRPAR,t0=performance.now();
 // newest first; the top entry is what the "updated" card lists
 const CHANGELOG=[
   {title:'What\'s new',notes:[
-    'You can now look and aim much higher, up at helicopters and rooftops, and your arms raise and lower the gun with the crosshair',
-    'Helicopters are louder and their rotor sound now starts even if they arrived before the game audio was running'
+    'Every car in the city is now one of your imported Roblox models: 2007 Toyota Camry LE, 2013 Chevrolet Impala LS, 2005 Ford Crown Victoria LX, 2013 Ford Explorer, 2005 Ford F-150, 1984 Ford LTD Crown Victoria and 2007 Dodge Grand Caravan',
+    'Police drive the Roblox Crown Victoria P71 and a 2013 Ford Police Interceptor Utility built from the Roblox Explorer, with the same liveries, light bars and push bars as before',
+    'Each Roblox car keeps the real texture detail of the model: badges, grilles, lamps, dash and seats',
+    'Doors, hood and trunk or liftgate open on their own hinges, the wheels turn and steer, and headlamps and brake lamps light up and break like before',
+    'Each car drives on the chassis of the real car: its own weight, wheelbase, tyres, engine and gearbox',
+    'Paint colours now match the colour you pick much more closely',
+    'The older built-up cars are gone from traffic, parking and the phone'
   ]}
 ];
 function updCard(head,sub,list,buttons){const old=document.getElementById('updCard');if(old)old.remove();

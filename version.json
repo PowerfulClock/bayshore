@@ -1,36 +1,120 @@
 {
-  "version": "2026.12.08.2329",
-  "file": "bayshore-game.html",
-  "sha256": "d5c44af97f6423d6e32deceb1f330b9150758ddf9c431e6c9692f07089269a8c",
-  "assets": [
-    {
-      "path": "sounds/crownvic.wav",
-      "sha256": "5f7a357c9b075dd221ca8d7144505826d1a1ae3b1fe1313ca6fd95d0b5f6b8de"
-    },
-    {
-      "path": "sounds/crownvicdual.wav",
-      "sha256": "fc0abbd3531c4b8ab2d08d1e12572feb3f4a11123deae9aac5ac17aab7d413c6"
-    },
-    {
-      "path": "sounds/index.json",
-      "sha256": "ed75a52f6cf1a8cbd0d40f7298e93eeaef9779d8d8fe7b8d07595352062467a6"
-    },
-    {
-      "path": "sounds/pentastar.wav",
-      "sha256": "01ea11dc1a91be6322e0d9b2ef4b8cac6c43a06d4f7f8bbfcdcce530b176251a"
-    }
-  ],
-  "launcher": {
-    "version": "1.4.0",
-    "files": [
-      {
-        "path": "launcher/app.js",
-        "sha256": "6b54fecec19c1874dd09c3bf42d5d7e481bb1b61e0f9d2a4634732e467499267"
-      },
-      {
-        "path": "launcher/preload.js",
-        "sha256": "a50c75db5a0a9bbdd095ac24c5cfd254fd306611b6473e40f6045109af72ff58"
-      }
-    ]
+ "version": "2026.12.18.1928",
+ "file": "bayshore-game.html",
+ "sha256": "7d3fe74d82960fef1c8b3fefa6ca8ef8badf3b3d056ae6e927a2be011d1286ee",
+ "assets": [
+  {
+   "path": "sounds/crownvic.wav",
+   "sha256": "5f7a357c9b075dd221ca8d7144505826d1a1ae3b1fe1313ca6fd95d0b5f6b8de"
+  },
+  {
+   "path": "sounds/crownvicdual.wav",
+   "sha256": "fc0abbd3531c4b8ab2d08d1e12572feb3f4a11123deae9aac5ac17aab7d413c6"
+  },
+  {
+   "path": "sounds/index.json",
+   "sha256": "ed75a52f6cf1a8cbd0d40f7298e93eeaef9779d8d8fe7b8d07595352062467a6"
+  },
+  {
+   "path": "sounds/pentastar.wav",
+   "sha256": "01ea11dc1a91be6322e0d9b2ef4b8cac6c43a06d4f7f8bbfcdcce530b176251a"
+  },
+  {
+   "path": "cars/camry07.bin",
+   "sha256": "fa8dcae8425d0e8cfebb38c0c75e89440fdf896079c1a16a8af76b6ee574367f"
+  },
+  {
+   "path": "cars/camry07.json",
+   "sha256": "fe51ddea752ad6313b27be9f0659307e39dc0fcb70ff9a5195118d6df210f749"
+  },
+  {
+   "path": "cars/camry07.png",
+   "sha256": "690247413d518fbb1e6196a4763dea39fbc66315f6ef7d5bd2a5bd50800b1c33"
+  },
+  {
+   "path": "cars/caravan07.bin",
+   "sha256": "9361b20368c4a8a36a454073db05f6a5893760340deadfc93044271df59fdad1"
+  },
+  {
+   "path": "cars/caravan07.json",
+   "sha256": "5d2b1bb979b7de3045914ff26bbabbaf0b27844ff791a574617f478c2dd41b85"
+  },
+  {
+   "path": "cars/caravan07.png",
+   "sha256": "4b6a226fb49545b818f3dc2b61e726071766fb7292ba4bc5485c81755d2895b5"
+  },
+  {
+   "path": "cars/cvr.bin",
+   "sha256": "41c4bbd29ff71139b160e672797bfdb3b0a98be660ffecc7946b229964fb6feb"
+  },
+  {
+   "path": "cars/cvr.json",
+   "sha256": "031d964a180a5eb7df0ec66f715b35a9d9d60de5364be324f05342e823561118"
+  },
+  {
+   "path": "cars/cvr.png",
+   "sha256": "7999b91854d26a5cfdd1e965230839927611fb4d1234dbd1f7ff7287357024cc"
+  },
+  {
+   "path": "cars/explorer13.bin",
+   "sha256": "aac969902a79ea45bfd2a7f09c71dc241533573babe31fd330914571ce884df3"
+  },
+  {
+   "path": "cars/explorer13.json",
+   "sha256": "09bcaf2d9e25055772a4123db3d0abd3b00ef0d30c5ef2903ea020d1cddfcb43"
+  },
+  {
+   "path": "cars/explorer13.png",
+   "sha256": "7964beb6a65736f03129e151632cae248e272e2e7e5c3f3cbb7364d85ef39b73"
+  },
+  {
+   "path": "cars/f150.bin",
+   "sha256": "543541c832daf23c64e38d4ba87ef77b223bfe9a18d818fda218792c4cee1af3"
+  },
+  {
+   "path": "cars/f150.json",
+   "sha256": "d9eba4b1c81ecc8ca9dec2b81ca5bad4de24a301868fadaa172f045d0ec14e25"
+  },
+  {
+   "path": "cars/f150.png",
+   "sha256": "94b047ec1f0e42291155b3f8318a61ad779564d76e83fb74f5cf0ac6c8c113af"
+  },
+  {
+   "path": "cars/impala13.bin",
+   "sha256": "433ab9515401e9a666a2d7ae19e5f72cdbdaa9fce05d52f6d0e472f06c997877"
+  },
+  {
+   "path": "cars/impala13.json",
+   "sha256": "dd0e19038bdceefa93dd6dcbba2beaa752aca1df95aed14277464ffb6487e292"
+  },
+  {
+   "path": "cars/impala13.png",
+   "sha256": "e9bc26b680acaf8438349511dc86bc02146ad675913fce68e013ecc61b11d766"
+  },
+  {
+   "path": "cars/ltd84.bin",
+   "sha256": "226cb22721a76cc5dbc3bd1b930409607447af6e7b96cd13f15f6f9f21eaa0be"
+  },
+  {
+   "path": "cars/ltd84.json",
+   "sha256": "9bd911ed92702d96a9e1b69a1e35c25fbfb7742cffde1db1d61167cc640fa67c"
+  },
+  {
+   "path": "cars/ltd84.png",
+   "sha256": "6a215f572568004f874b39ac69d2db894db05b5c59075cdc0a6d6026a0133ae4"
   }
+ ],
+ "launcher": {
+  "version": "1.4.0",
+  "files": [
+   {
+    "path": "launcher/app.js",
+    "sha256": "6b54fecec19c1874dd09c3bf42d5d7e481bb1b61e0f9d2a4634732e467499267"
+   },
+   {
+    "path": "launcher/preload.js",
+    "sha256": "a50c75db5a0a9bbdd095ac24c5cfd254fd306611b6473e40f6045109af72ff58"
+   }
+  ]
+ }
 }
