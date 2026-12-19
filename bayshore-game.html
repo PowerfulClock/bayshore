@@ -9840,6 +9840,36 @@ function rbxGeo(G,alpha){const g=new TH.BufferGeometry();
   else{const c=new Float32Array(G.CO.length/4*3);for(let i=0,j=0;i<c.length;i+=3,j+=4){c[i]=G.CO[j];c[i+1]=G.CO[j+1];c[i+2]=G.CO[j+2];}g.setAttribute('color',new TH.BufferAttribute(c,3));}
   g.setAttribute('pc',new TH.BufferAttribute(G.PC,3));
   g.setIndex(new TH.BufferAttribute(G.ix.slice(),1));g.computeBoundingSphere();return g;}
+// a see-through mesh cut in up to three: the lenses right over the head lamps, over the tail lamps, and the rest
+function rbxCovers(R,G){if(!R.lampCells){const S=R.lampCells={head:new Set(),tail:new Set()};
+    R.geo.forEach(H=>{const k=H.c.cat==='head'?'head':H.c.cat==='brake'?'tail':null;if(!k)return;const q=0.08/U;
+      for(let i=0;i<H.P.length;i+=3){const a=Math.floor(H.P[i]/q),b=Math.floor(H.P[i+1]/q),c=Math.floor(H.P[i+2]/q);for(let x=-1;x<2;x++)for(let y=-1;y<2;y++)for(let z=-1;z<2;z++)S[k].add((a+x)+','+(b+y)+','+(c+z));}});}
+  const S=R.lampCells,q=0.08/U,P=G.P,I=G.ix,out={'':[],head:[],tail:[]};
+  for(let t=0;t<I.length;t+=3){const c=[0,1,2].map(k=>Math.floor((P[I[t]*3+k]+P[I[t+1]*3+k]+P[I[t+2]*3+k])/3/q)).join(',');
+    out[S.head.has(c)?'head':S.tail.has(c)&&G.c.cat!=='glass'?'tail':''].push(I[t],I[t+1],I[t+2]);}
+  return Object.entries(out).filter(e=>e[1].length).map(([k,ix])=>{const g=rbxGeo(G,G.c.cat==='trans');g.setIndex(ix);return [k,g];});}
+// the livery is laid over the finished body: cut it along the door and trunk edges and hang each piece on the panel it
+// lies on, so it opens (and tears off) with it. A ray at the body behind each triangle says which panel that is;
+// triangles across an edge are split down to a few millimetres, and what hangs over an open seam is dropped.
+function rbxLiveryCut(A){A.grp.updateMatrixWorld(true);const dec=[],groups=[[null,[]]];A.parts.forEach(p=>groups.push([p,[]]));
+  A.shell.traverse(m=>{if(!m.isMesh)return;const mt=m.material;if(mt&&!Array.isArray(mt)&&mt.transparent&&mt.polygonOffset&&mt.map&&!mt.vertexColors){dec.push(m);return;}
+    if(Array.isArray(mt)||!mt.vertexColors&&mt!==A.paintM)return;let p=null;for(let q=m;q&&!p;q=q.parent)p=A.parts.find(x=>x.pivot===q)||null;groups.find(g=>g[0]===p)[1].push(m);});
+  const cs=groups.filter(g=>g[1].length).map(g=>[g[0],axisCaster(g[1])]),O=new TH.Vector3(),D=new TH.Vector3();
+  const on=(p,n)=>{O.copy(p).addScaledVector(n,0.03);D.copy(n).negate();let b=1e9,r;for(const [k,c] of cs){const h=c.hit(O,D);if(h!==null&&h<b-1e-5){b=h;r=k;}}return b<0.08?r:undefined;};
+  dec.forEach(m=>{const g=m.geometry.index?m.geometry.toNonIndexed():m.geometry,P=g.attributes.position,N=g.attributes.normal,T=g.attributes.uv,out=new Map();
+    const vert=i=>({p:new TH.Vector3().fromBufferAttribute(P,i).applyMatrix4(m.matrixWorld),n:new TH.Vector3().fromBufferAttribute(N,i).transformDirection(m.matrixWorld),u:T.getX(i),v:T.getY(i)});
+    const mid=(a,b)=>({p:a.p.clone().lerp(b.p,0.5),n:a.n.clone().lerp(b.n,0.5).normalize(),u:(a.u+b.u)/2,v:(a.v+b.v)/2});
+    const put=(a,b,c,ax,d)=>{const ks=[a,b,c].map(q=>on(q.p,ax)),k=on(a.p.clone().add(b.p).add(c.p).divideScalar(3),ax);
+      if(d<3&&ks.some(q=>q!==k)){const x=mid(a,b),y=mid(b,c),z=mid(c,a);put(a,x,z,ax,d+1);put(x,b,y,ax,d+1);put(z,y,c,ax,d+1);put(x,y,z,ax,d+1);return;}
+      if(k===undefined)return;let B=out.get(k);if(!B)out.set(k,B=[]);B.push(a,b,c);};
+    for(let i=0;i<P.count;i+=3){const a=vert(i),b=vert(i+1),c=vert(i+2),f=b.p.clone().sub(a.p).cross(c.p.clone().sub(a.p)),x=Math.abs(f.x),y=Math.abs(f.y),z=Math.abs(f.z);if(!(x+y+z>0))continue;
+      const ax=z>=x&&z>=y?new TH.Vector3(0,0,Math.sign(f.z)):x>=y?new TH.Vector3(Math.sign(f.x),0,0):new TH.Vector3(0,Math.sign(f.y),0);put(a,b,c,ax,0);}
+    if(![...out.keys()].some(k=>k))return;   // nothing of it on a panel: leave it as it is
+    out.forEach((L0,part)=>{const par=part?part.pivot:m.parent,inv=new TH.Matrix4().copy(par.matrixWorld).invert(),p=[],n=[],u=[],w=new TH.Vector3();
+      L0.forEach(q=>{w.copy(q.p).applyMatrix4(inv);p.push(w.x,w.y,w.z);w.copy(q.n).transformDirection(inv);n.push(w.x,w.y,w.z);u.push(q.u,q.v);});
+      const ng=new TH.BufferGeometry();ng.setAttribute('position',new TH.Float32BufferAttribute(p,3));ng.setAttribute('normal',new TH.Float32BufferAttribute(n,3));ng.setAttribute('uv',new TH.Float32BufferAttribute(u,2));ng.computeBoundingSphere();
+      const nm=new TH.Mesh(ng,m.material);nm.userData=Object.assign({},m.userData);nm.renderOrder=m.renderOrder;par.add(nm);if(part)part.meshes.push(nm);});
+    m.parent.remove(m);});}
 function rbxTex(R){if(R.tex)return R.tex;const t=new TH.Texture(R.img);t.encoding=TH.sRGBEncoding;t.anisotropy=8;t.needsUpdate=true;return R.tex=t;}
 // a car's body: returns what buildCar returns for the game's own cars (grp in metres, shell in units)
 function rbxBuildA(rk,colorHex){TH=window.THREE;const R=RBX[rk],M=R.meta,GEO=rbxDecode(R),tex=rbxTex(R);
@@ -9847,12 +9877,16 @@ function rbxBuildA(rk,colorHex){TH=window.THREE;const R=RBX[rk],M=R.meta,GEO=rbx
   const mk=o=>new TH.MeshStandardMaterial(Object.assign({map:tex,vertexColors:true},o));
   const MAT={
     paint:[paint,paint],
-    opq:[mk({roughness:0.78,metalness:0.05,alphaTest:0.5}),mk({roughness:0.32,metalness:0.6,alphaTest:0.5})],
+    opq:[mk({roughness:0.78,metalness:0.05,alphaTest:0.5,side:TH.DoubleSide,shadowSide:TH.BackSide}),mk({roughness:0.32,metalness:0.6,alphaTest:0.5,side:TH.DoubleSide,shadowSide:TH.BackSide})],
     trans:[mk({transparent:true,depthWrite:false,roughness:0.15,metalness:0.1,side:TH.DoubleSide})],
-    glass:[new TH.MeshStandardMaterial({color:0x0c1218,roughness:0.06,metalness:0.3,transparent:true,opacity:0.42,depthWrite:false,side:TH.DoubleSide})],
+    glass:[new TH.MeshStandardMaterial({color:0x0c1218,roughness:0.06,metalness:0.3,transparent:true,opacity:0.42,depthWrite:false,side:TH.DoubleSide,userData:{rakedGlass:true}})],
     head:[mk({roughness:0.12,metalness:0.1,emissive:0xfff2dc,emissiveMap:tex,emissiveIntensity:0})],
     brake:[mk({roughness:0.15,metalness:0.05,emissive:0xff1206,emissiveMap:tex,emissiveIntensity:0})]};
   MAT.trans[1]=MAT.trans[0];MAT.glass[1]=MAT.glass[0];MAT.head[1]=MAT.head[0];MAT.brake[1]=MAT.brake[0];
+  // the inside of a door, hood or trunk skin: the same sheet seen from behind, in dark trim (the meshes are one-sided)
+  const liner=new TH.MeshStandardMaterial({color:0x17181a,roughness:0.85,metalness:0.05,side:TH.BackSide,polygonOffset:true,polygonOffsetFactor:1,polygonOffsetUnits:2});
+  // the clear lens over a lamp, so it can break with the lamp behind it
+  const cover={head:MAT.trans[0].clone(),tail:MAT.trans[0].clone()};cover.head.userData={lampCover:'head'};cover.tail.userData={lampCover:'tail'};cover.glass=MAT.glass[0].clone();cover.glass.userData={lampCover:'head'};
   const grp=new TH.Group();grp.scale.setScalar(U);const shell=new TH.Group();grp.add(shell);
   const V=a=>new TH.Vector3(a[0]/U,a[1]/U,a[2]/U);
   // panels on their hinges
@@ -9862,10 +9896,11 @@ function rbxBuildA(rk,colorHex){TH=window.THREE;const R=RBX[rk],M=R.meta,GEO=rbx
   const byK={};parts.forEach(p=>byK[p.k]=p);
   // wheels: 0 front right, 1 front left, 2 rear right, 3 rear left (the game's order)
   const wheels=M.wheels.map(w=>{const g=new TH.Group();g.position.set(w.x/U,w.y/U,w.z/U);grp.add(g);return g;});
-  GEO.forEach(G=>{const c=G.c,mat=MAT[c.cat][c.sh?1:0];const m=new TH.Mesh(rbxGeo(G,c.cat==='trans'),mat);
+  GEO.forEach(G=>{const c=G.c,mat=MAT[c.cat][c.sh?1:0];if((c.cat==='trans'||c.cat==='glass')&&c.g[0]!=='w'){rbxCovers(R,G).forEach(([kind,g])=>{const m=new TH.Mesh(g,kind?(c.cat==='glass'?cover.glass:cover[kind]):mat);m.renderOrder=2;m.castShadow=false;const p=byK[c.g];if(p){m.position.copy(p.hinge).negate();p.pivot.add(m);p.meshes.push(m);}else shell.add(m);});return;}
+    const m=new TH.Mesh(rbxGeo(G,c.cat==='trans'),mat);
     if(c.cat==='glass'||c.cat==='trans'){m.renderOrder=2;m.castShadow=false;}
     if(c.g[0]==='w'&&c.g.length===2){wheels[+c.g[1]].add(m);return;}
-    const p=byK[c.g];if(p){m.position.copy(p.hinge).negate();p.pivot.add(m);p.meshes.push(m);return;}
+    const p=byK[c.g];if(p){m.position.copy(p.hinge).negate();p.pivot.add(m);p.meshes.push(m);if(c.cat==='paint'){const q=new TH.Mesh(m.geometry,liner);q.position.copy(m.position);q.userData.noProxy=true;p.pivot.add(q);p.meshes.push(q);}return;}
     shell.add(m);});
   // where people sit: hip points (seat fit in metres), and the steering wheel raked back toward the driver
   const seats=M.seats.map(s=>{const o=new TH.Group();o.position.copy(V([s[1],s[2],s[3]]));o.userData.noPanel=true;shell.add(o);
@@ -10211,7 +10246,7 @@ function buildCruiser(key,unitText,dep){
   trUnitMats();
   if(unitText)TRAFFIC.unitMats.unshift(trUnitMat(unitText));
   trLivery(A,T);tk('livery');
-  const parts=A.rbx?A.parts:cutPanels(A,T);tk('panels');
+  if(A.rbx)try{rbxLiveryCut(A);}catch(e){console.warn('livery cut '+key,e);}const parts=A.rbx?A.parts:cutPanels(A,T);tk('panels');
   if(unitText)TRAFFIC.unitMats.shift();
   if(key==='crownvic_p71'&&!A.rbx)TPL.crownvic_p71={barMats:T.barMats};
   // the car's root, like a traffic car's root in the game (scale 1, metres); the model group sits inside it
@@ -11406,7 +11441,7 @@ function trMergeStatic(root,skip,parts){root.updateMatrixWorld(true);const inv=n
     let part=null;if(parts)for(let q=o;q&&!part;q=q.parent){part=parts.find(p=>p.pivot===q)||null;if(q===root)break;}
     const MW=new TH.Matrix4().multiplyMatrices(inv,o.matrixWorld);const ta=new TH.Vector3(),tb=new TH.Vector3(),tc=new TH.Vector3(),tn=new TH.Vector3();
     groups.forEach(gr=>{const mt=mats[gr.materialIndex];if(!mt)return;
-      const glass=mt.transparent&&mt.opacity<0.95;
+      const glass=mt.transparent&&mt.opacity<0.95&&!(mt.userData&&mt.userData.lampCover);
       if(!visible||mt.visible===false)return;
       const map=new Map();let B=null,reg=null;
       for(let k=gr.start;k<gr.start+gr.count;k++){const vi=idx?idx.getX(k):k;
@@ -11414,19 +11449,19 @@ function trMergeStatic(root,skip,parts){root.updateMatrixWorld(true);const inv=n
           if(glass){if(part)reg=part.kind==='door'?(part.s<0?'L':'R'):part.kind==='hood'?'F':'B';
             else{const v0=idx?idx.getX(k):k,v1=idx?idx.getX(k+1):k+1,v2=idx?idx.getX(k+2):k+2;ta.fromBufferAttribute(pos,v0).applyMatrix4(MW);tb.fromBufferAttribute(pos,v1).applyMatrix4(MW);tc.fromBufferAttribute(pos,v2).applyMatrix4(MW);
               tn.subVectors(tb,ta).cross(new TH.Vector3().subVectors(tc,ta)).normalize();const cx=(ta.x+tb.x+tc.x)/3;
-              reg=Math.abs(tn.z)>0.55?(((ta.z+tb.z+tc.z)/3)<0?'L':'R'):Math.abs(tn.y)>0.8?'T':(cx>-0.3?'F':'B');}}
+              const rk=mt.userData&&mt.userData.rakedGlass;reg=Math.abs(tn.z)>(rk?0.75:0.55)?(((ta.z+tb.z+tc.z)/3)<0?'L':'R'):Math.abs(tn.y)>(rk?0.97:0.8)?'T':(cx>-0.3?'F':'B');}}
           const key=glass?mt.uuid+'|'+reg:mt;B=buckets.get(key);if(!B)buckets.set(key,B={P:[],N:[],U:[],C:[],I:[],n:0,mt,reg:glass?reg:null});if(glass)map.clear();}
         let r=map.get(vi);
         if(r==null){r=B.n++;map.set(vi,r);v.fromBufferAttribute(pos,vi).applyMatrix4(M);B.P.push(v.x,v.y,v.z);
           if(nor){v.fromBufferAttribute(nor,vi).applyMatrix3(nm).normalize();B.N.push(v.x,v.y,v.z);}else B.N.push(0,1,0);
           if(uv)B.U.push(uv.getX(vi),uv.getY(vi));else B.U.push(0,0);
-          if(col)B.C.push(col.getX(vi),col.getY(vi),col.getZ(vi));else B.C.push(1,1,1);const rm=g.attributes.aRM;if(rm)(B.R||(B.R=[])).push(rm.getX(vi),rm.getY(vi),rm.getZ(vi),rm.getW(vi));}
+          if(col)B.C.push(col.getX(vi),col.getY(vi),col.getZ(vi));else B.C.push(1,1,1);if(mt.transparent&&mt.vertexColors)B.C.push(col&&col.itemSize===4?col.getW(vi):1);const rm=g.attributes.aRM;if(rm)(B.R||(B.R=[])).push(rm.getX(vi),rm.getY(vi),rm.getZ(vi),rm.getW(vi));}
         B.I.push(r);}});
     drop.push(o);});
   drop.forEach(o=>{if(o===root)return;o.geometry=new TH.BufferGeometry();o.material=TR_HIDE||new TH.MeshBasicMaterial({visible:false});o.visible=false;if(!o.children.length)o._skipHid=true;});
   buckets.forEach((B,key)=>{if(!B.I.length)return;const mt=B.mt||key;const g=new TH.BufferGeometry();
     g.setAttribute('position',new TH.Float32BufferAttribute(B.P,3));g.setAttribute('normal',new TH.Float32BufferAttribute(B.N,3));g.setAttribute('uv',new TH.Float32BufferAttribute(B.U,2));
-    if(mt.vertexColors)g.setAttribute('color',new TH.Float32BufferAttribute(B.C,3));if(B.R&&B.R.length===B.n*4)g.setAttribute('aRM',new TH.Float32BufferAttribute(B.R,4));
+    if(mt.vertexColors)g.setAttribute('color',new TH.Float32BufferAttribute(B.C,mt.transparent?4:3));if(B.R&&B.R.length===B.n*4)g.setAttribute('aRM',new TH.Float32BufferAttribute(B.R,4));
     g.setIndex(B.n>65535?new TH.Uint32BufferAttribute(B.I,1):new TH.Uint16BufferAttribute(B.I,1));g.computeBoundingSphere();
     const m=new TH.Mesh(g,mt);m.castShadow=!B.reg;m.receiveShadow=false;m.renderOrder=mt.transparent?2:0;if(B.reg)m.userData.glassReg=B.reg;root.add(m);});
   // the emptied parts are no longer needed at all
@@ -11438,7 +11473,7 @@ function trMergeStatic(root,skip,parts){root.updateMatrixWorld(true);const inv=n
 // car's own lights (its spotlights and glows): a traffic car lights itself
 function trBakeColors(root,skip){const shared=new Map();
   root.traverse(o=>{if(!o.isMesh||Array.isArray(o.material))return;const m=o.material;
-    if(!m||!m.isMeshStandardMaterial||m.visible===false||m.map||m.alphaMap||m.normalMap||m.emissiveMap||m.transparent||m.vertexColors||(m.emissive&&m.emissive.getHex()!==0)||(skip&&skip(m)))return;
+    if(!m||!m.isMeshStandardMaterial||m.visible===false||m.side===TH.BackSide||m.map||m.alphaMap||m.normalMap||m.emissiveMap||m.transparent||m.vertexColors||(m.emissive&&m.emissive.getHex()!==0)||(skip&&skip(m)))return;
     const g=o.geometry;if(!g||!g.attributes.position)return;
     const rq=Math.round(m.roughness*5)/5,mq=Math.round(m.metalness*4)/4,key=[m.type,rq,mq,m.side===TH.DoubleSide?2:0,!!m.flatShading].join('|');   // finishes close enough share one material
     let sm=shared.get(key);if(!sm){sm=m.clone();sm.color.setRGB(1,1,1);sm.vertexColors=true;sm.roughness=rq;sm.metalness=mq;if(sm.side!==TH.DoubleSide)sm.side=TH.FrontSide;shared.set(key,sm);}
@@ -21306,21 +21341,21 @@ function phoneKey(e){if(!PHONE.open)return false;
 --------------------------------------------------------------------------- */
 const DMG={debris:[],shards:null,shardList:[],texScratch:null,texCrack:null};
 const HIDE_M=new THREE.MeshBasicMaterial({visible:false});
-const isGlass=m=>!!m&&m.transparent&&m.opacity<0.95;
+const isGlass=m=>!!m&&m.transparent&&m.opacity<0.95&&!(m.userData&&m.userData.lampCover);
 const partOf=(v,o)=>{for(let q=o;q;q=q.parent){const p=v.m.parts.find(p=>p.pivot===q);if(p)return p;}return null;};
 
 /* ---- at build time: every pane of glass as its own mesh, so each one can break on its own ---- */
 function prepDamage(v){v.node.updateMatrixWorld(true);v.windows=[];v.decals=0;
-  const meshes=[];v.node.traverse(m=>{if(m.isMesh&&Array.isArray(m.material)&&m.material.some(isGlass))meshes.push(m);});
-  meshes.forEach(m=>{const g=m.geometry,pos=g.attributes.position,idx=g.index,mats=m.material;
+  const meshes=[];v.node.traverse(m=>{if(m.isMesh&&(Array.isArray(m.material)?m.material.some(isGlass):isGlass(m.material)))meshes.push(m);});
+  meshes.forEach(m=>{const g=m.geometry,pos=g.attributes.position,idx=g.index,mats=Array.isArray(m.material)?m.material:[m.material];
     const tri=k=>idx?[idx.getX(k),idx.getX(k+1),idx.getX(k+2)]:[k,k+1,k+2];
     const p=partOf(v,m),a=V3(),b=V3(),c=V3(),n=V3();
     const regions=new Map();   // region -> {mi -> [vertex ids]}
-    (g.groups.length?g.groups:[{start:0,count:idx?idx.count:pos.count,materialIndex:0}]).forEach(gr=>{if(!isGlass(mats[gr.materialIndex]))return;
+    (Array.isArray(m.material)&&g.groups.length?g.groups:[{start:0,count:idx?idx.count:pos.count,materialIndex:0}]).forEach(gr=>{if(!isGlass(mats[gr.materialIndex]))return;
       for(let k=gr.start;k+2<gr.start+gr.count;k+=3){const t=tri(k);a.fromBufferAttribute(pos,t[0]).applyMatrix4(m.matrixWorld);b.fromBufferAttribute(pos,t[1]).applyMatrix4(m.matrixWorld);c.fromBufferAttribute(pos,t[2]).applyMatrix4(m.matrixWorld);
         let reg;if(p)reg=p.kind==='door'?(p.s<0?'L':'R'):p.kind==='hood'?'F':'B';
         else{n.subVectors(b,a).cross(V3().subVectors(c,a)).normalize();const cx=(a.x+b.x+c.x)/3;
-          reg=Math.abs(n.z)>0.55?(((a.z+b.z+c.z)/3)<0?'L':'R'):Math.abs(n.y)>0.8?'T':(cx>-0.3?'F':'B');}
+          const ud=mats[gr.materialIndex].userData,rk=ud&&ud.rakedGlass;reg=Math.abs(n.z)>(rk?0.75:0.55)?(((a.z+b.z+c.z)/3)<0?'L':'R'):Math.abs(n.y)>(rk?0.97:0.8)?'T':(cx>-0.3?'F':'B');}
         let R=regions.get(reg);if(!R)regions.set(reg,R=new Map());let L0=R.get(gr.materialIndex);if(!L0)R.set(gr.materialIndex,L0=[]);L0.push(...t);}});
     if(!regions.size)return;
     regions.forEach((R,reg)=>{const ng=new THREE.BufferGeometry();for(const k in g.attributes)ng.setAttribute(k,g.attributes[k]);
@@ -21331,7 +21366,7 @@ function prepDamage(v){v.node.updateMatrixWorld(true);v.windows=[];v.decals=0;
       const samp=[];let cx=0,cy=0,cz=0,nn=0,x0=1e9,x1=-1e9;for(let k=0;k+2<all.length;k+=3){const P0=V3().fromBufferAttribute(pos,all[k]),P1=V3().fromBufferAttribute(pos,all[k+1]),P2=V3().fromBufferAttribute(pos,all[k+2]);
         if(samp.length<240)samp.push([P0,P1,P2]);const w=P0.clone().applyMatrix4(gm.matrixWorld);cx+=w.x;cy+=w.y;cz+=w.z;nn++;x0=Math.min(x0,w.x);x1=Math.max(x1,w.x);}
       v.windows.push({reg,part:p,mesh:gm,samp,c:{x:cx/nn,y:cy/nn,z:cz/nn},x0,x1,state:'ok',cracks:0});});
-    m.material=mats.map(q=>isGlass(q)?HIDE_M:q);});
+    m.material=Array.isArray(m.material)?mats.map(q=>isGlass(q)?HIDE_M:q):HIDE_M;});
   // panels: how far the free edge sits from the hinge (for how they swing)
   v.m.parts.forEach(p=>{p.u=0;p.w=0;p.broken=false;p.gone=false;});}
 
@@ -21618,7 +21653,7 @@ function trafficPanelsStep(dt){if(!dt||!TR.cars)return;
 /* ---- lamps: each car's head, tail, reverse and signal lamps split into its four corners, each with its own copy of the
    lamp material, so a hit on a corner smashes that corner's lamps (they go dark and stay dark) ---- */
 const LAMP_KIND={0xe8eeff:'head',0xdfe8ff:'head',0xff2418:'tail',0xff3a2a:'tail',0x555550:'rev',0xff9a2a:'amber'};
-function lampKind(m,known){if(!m||!m.emissive)return null;if(known&&known.has(m))return known.get(m);return LAMP_KIND[m.emissive.getHex()]||null;}
+function lampKind(m,known){if(!m||!m.emissive)return null;if(known&&known.has(m))return known.get(m);if(m.userData&&m.userData.lampCover)return m.userData.lampCover;return LAMP_KIND[m.emissive.getHex()]||null;}
 // carNode: the car's frame; root: what to search; known: Map(material -> kind) for lamps the model names itself
 function lampsPrep(carNode,root,known){carNode.updateMatrixWorld(true);const inv=new THREE.Matrix4().copy(carNode.matrixWorld).invert();
   const Q={};['FL','FR','BL','BR'].forEach(k=>Q[k]={k,broken:false,mats:[],c:new THREE.Vector3(),n:0,samp:[],kinds:new Set()});
@@ -21637,7 +21672,7 @@ function lampsPrep(carNode,root,known){carNode.updateMatrixWorld(true);const inv
         ids.forEach(i=>{B.P.push(pos.getX(i),pos.getY(i),pos.getZ(i));if(nor)B.N.push(nor.getX(i),nor.getY(i),nor.getZ(i));if(uv)B.U.push(uv.getX(i),uv.getY(i));if(cl)for(let c=0;c<cl.itemSize;c++)B.C.push(cl.array[i*cl.itemSize+c]);B.cs=cl?cl.itemSize:0;});
         const QQ=Q[q];QQ.c.add(w);QQ.n++;QQ.kinds.add(kind);if(QQ.samp.length<60)QQ.samp.push({o,P:[a.clone(),b.clone(),c.clone()],kind});}});
     out.forEach(B=>{let per=bySrc.get(B.src);if(!per)bySrc.set(B.src,per={});let m=per[B.q];
-      if(!m){m=B.src.clone();m.userData.base={c:m.color.clone(),e:m.emissive.clone(),k:B.kind};per[B.q]=m;Q[B.q].mats.push(m);}
+      if(!m){m=B.src.clone();m.userData.base={c:m.color.clone(),e:m.emissive.clone(),k:B.kind,cover:B.src.userData&&B.src.userData.lampCover?{map:m.map,vc:m.vertexColors,op:m.opacity,ro:m.roughness,me:m.metalness}:null};per[B.q]=m;Q[B.q].mats.push(m);}
       const sg=new THREE.BufferGeometry();sg.setAttribute('position',new THREE.Float32BufferAttribute(B.P,3));if(B.N.length)sg.setAttribute('normal',new THREE.Float32BufferAttribute(B.N,3));if(B.U.length)sg.setAttribute('uv',new THREE.Float32BufferAttribute(B.U,2));if(B.C.length)sg.setAttribute('color',new THREE.Float32BufferAttribute(B.C,B.cs));
       sg.computeBoundingSphere();const lm=new THREE.Mesh(sg,m);lm.position.copy(o.position);lm.quaternion.copy(o.quaternion);lm.scale.copy(o.scale);lm.userData.lamp=true;lm.renderOrder=o.renderOrder;lm.castShadow=false;o.parent.add(lm);});
     if(Array.isArray(o.material))o.material=o.material.map(m=>lampKind(m,known)?HIDE_M:m);else o.visible=false;});
@@ -21648,10 +21683,10 @@ function lampsPrep(carNode,root,known){carNode.updateMatrixWorld(true);const inv
   const kinds={};bySrc.forEach((per,src)=>{const k=lampKind(src,known);(kinds[k]=kinds[k]||[]).push(src);});
   return {Q,bySrc,proxy,kinds};}
 function lampSet(L,kind,x){if(!L||!L.kinds[kind])return;L.kinds[kind].forEach(src=>{const per=L.bySrc.get(src);for(const q in per)if(!L.Q[q].broken)per[q].emissiveIntensity=x;});}
-function lampRepair(L){if(!L)return;Object.values(L.Q).forEach(q=>{q.broken=false;q.mats.forEach(m=>{const b=m.userData.base;m.color.copy(b.c);m.emissive.copy(b.e);});});}
+function lampRepair(L){if(!L)return;Object.values(L.Q).forEach(q=>{q.broken=false;q.mats.forEach(m=>{const b=m.userData.base;m.color.copy(b.c);m.emissive.copy(b.e);if(b.cover){m.map=b.cover.map;m.vertexColors=b.cover.vc;m.opacity=b.cover.op;m.roughness=b.cover.ro;m.metalness=b.cover.me;m.needsUpdate=true;}});});}
 const LAMP_SHARD={head:0xf2f6ff,tail:0xd0201a,rev:0xf4f4f0,amber:0xff9a2a};
 function lampBreak(v,q,dir,mag){if(q.broken||!q.n)return;q.broken=true;
-  q.mats.forEach(m=>{m.emissiveIntensity=0;m.emissive.setHex(0);m.color.multiplyScalar(0.35);});
+  q.mats.forEach(m=>{m.emissiveIntensity=0;m.emissive.setHex(0);m.color.multiplyScalar(0.35);if(m.userData.base&&m.userData.base.cover){m.map=null;m.vertexColors=false;m.color.setHex(0x050506);m.opacity=0.86;m.roughness=1;m.metalness=0;m.needsUpdate=true;}});
   // pieces of lens on the road
   shardsInit();const ph=v.ph,cvx=ph.u*Math.cos(ph.psi)-ph.v*Math.sin(ph.psi),cvz=-ph.u*Math.sin(ph.psi)-ph.v*Math.cos(ph.psi),n=Math.min(70,22+mag*4);
   for(let i=0;i<n;i++){const S=q.samp[Math.floor(Math.random()*q.samp.length)];if(!S)break;S.o.updateMatrixWorld(true);let r1=Math.random(),r2=Math.random();if(r1+r2>1){r1=1-r1;r2=1-r2;}

@@ -1,7 +1,7 @@
 {
- "version": "2026.12.18.1928",
+ "version": "2026.12.18.2006",
  "file": "bayshore-game.html",
- "sha256": "7d3fe74d82960fef1c8b3fefa6ca8ef8badf3b3d056ae6e927a2be011d1286ee",
+ "sha256": "ae1b5c4c519826fdc531eb6edcefa93ceac45a081d70d958cc8042076318f913",
  "assets": [
   {
    "path": "sounds/crownvic.wav",
@@ -49,7 +49,7 @@
   },
   {
    "path": "cars/cvr.json",
-   "sha256": "031d964a180a5eb7df0ec66f715b35a9d9d60de5364be324f05342e823561118"
+   "sha256": "0608c95995d883323eab62da99eaaf460ac5648bcdf64bccd69968ebbfdeef2c"
   },
   {
    "path": "cars/cvr.png",
