@@ -10340,7 +10340,7 @@ function buildCruiser(key,unitText,dep){
   tk('end');
   // where people sit: hip-point markers riding in the shell (driver = left front, z < 0), plus the steering wheel
   const CB=A.bp.CAB||{},seats=(CB.seats||[]).map(si=>({name:si.rear?'rear':(si.z<0?'driver':'passenger'),obj:si.obj,rear:si.rear}));
-  return {wheels:A.wheels,S:A.S,seats,wheelObj:CB.wheelObj,wheelR:(CB.wheelR||4.5)*U,parts,bp:A.bp,shell:A.shell,timing:TM.slice(1).map((q,i)=>[q[0],Math.round(q[1]-TM[i][1])]),grp:root,a,T,dept,pb,name:p.name,lbX:T.lbX,lbY:T.lbY-(isFinite(minY)?minY:0),head:A.head,brake:A.brake,sig:A.sig};
+  return {paintM:A.paintM,wheels:A.wheels,S:A.S,seats,wheelObj:CB.wheelObj,wheelR:(CB.wheelR||4.5)*U,parts,bp:A.bp,shell:A.shell,timing:TM.slice(1).map((q,i)=>[q[0],Math.round(q[1]-TM[i][1])]),grp:root,a,T,dept,pb,name:p.name,lbX:T.lbX,lbY:T.lbY-(isFinite(minY)?minY:0),head:A.head,brake:A.brake,sig:A.sig};
 }
 /* one frame of the game's polLights for this car */
 function cruiserStep(o,cam,rend,t,dark,lightsOn,stopped){const a=o.a;a.unit.lights=lightsOn;a.unit.st=stopped?'stop':'patrol';
@@ -11290,7 +11290,8 @@ function controls(){if(document.hidden)return{up:false,down:false,left:false,rig
 let camera=null;
 let voice=null,turboSnd=null;
 /* turbo: compressor whistle rising with shaft speed, intake rush with airflow, and the blow-off valve when the throttle snaps shut */
-function makeTurboSnd(ctx,twin){const out=ctx.createGain();out.gain.value=1;out.connect(audioOut(ctx));
+// (through the engine's own fader, and under the engine: it is heard as part of it)
+function makeTurboSnd(ctx,twin){const out=ctx.createGain();out.gain.value=0.5;out.connect(engOut(ctx));
   const o=ctx.createOscillator();o.type='sine';const o2=ctx.createOscillator();o2.type='sine';
   const og=ctx.createGain();og.gain.value=0;const o2g=ctx.createGain();o2g.gain.value=0;
   const bp=ctx.createBiquadFilter();bp.type='bandpass';bp.Q.value=4;o.connect(og);o2.connect(o2g);og.connect(bp);o2g.connect(bp);bp.connect(out);
@@ -11793,8 +11794,9 @@ function trBuildCivTemplate(key,pol){
   if(!TR_HIDE)TR_HIDE=new TH.MeshBasicMaterial({visible:false});
   trSplitAmber({grp:root,shell:A.shell},T);
   root.traverse(o=>{if(o.isMesh){o.castShadow=!o.userData.em;o.receiveShadow=false;}});
-  T.proxy=trProxy(root,m=>paint.has(m),A.wheels);
-  if(pol){const keep=new Set();const add=v=>{if(!v)return;if(v.isMaterial){keep.add(v);return;}if(Array.isArray(v)){v.forEach(add);return;}if(typeof v==='object')Object.values(v).forEach(add);};add(T.barMats);add(T.lens);add(A.head);add(A.brake);trBakeColors(A.shell,m=>keep.has(m));try{trRMCollapse(A.shell,keep);}catch(e){console.warn('police bake',e);}}
+  const polP=pol?trMats(root).filter(m=>m&&(A.paintM?m===A.paintM:m.color&&!m.map&&!m.transparent&&m.color.getHex()===0xf3f5f1&&m.metalness>0.5)):[];
+  T.proxy=trProxy(root,pol?m=>polP.includes(m):m=>paint.has(m),A.wheels,pol?0.055:0);if(pol){T.polPaint=polP.length?polP[0].color.clone():null;try{T.proxyD=trProxyDecals(root);}catch(e){console.warn('far markings '+key,e);}}
+  if(pol){const keep=new Set();const add=v=>{if(!v)return;if(v.isMaterial){keep.add(v);return;}if(Array.isArray(v)){v.forEach(add);return;}if(typeof v==='object')Object.values(v).forEach(add);};add(T.barMats);add(T.lens);add(A.head);add(A.brake);add(polP);trBakeColors(A.shell,m=>keep.has(m));try{trRMCollapse(A.shell,keep);}catch(e){console.warn('police bake',e);}}
   else{try{if(window.__CARTEST)T.__orig=root.clone(true);trBakeExact(root.children[0],m=>paint.has(m)||m===A.head||m===A.brake);}catch(e){console.warn('car bake '+key,e);}}
   T.drivers=TRDRIVER?TRDRIVER(T)||[]:[];
   // a second copy with the doors, hood and trunk on their own hinges: a traffic car swaps to it the first time it is hit hard
@@ -11822,24 +11824,26 @@ function trOccStep(cars){if(!OCC.on||window.PHOTO_ON||!cars.length)return;const 
 
 /* ======================= ported from Back Roads (traffic.js), with the Bayshore patches from mkport.py ======================= */
 function trMats(root){const out=[];root.traverse(m=>{if(m.isMesh)(Array.isArray(m.material)?m.material:[m.material]).forEach(x=>out.push(x));});return out;}
-function trProxy(root,isPaint,wheels){
-  const P=[],N=[],C=[],Ip=[],Ir=[];let base=0;const v=new TH.Vector3(),nm=new TH.Matrix3(),col=new TH.Color();
+function trProxy(root,isPaint,wheels,q0){
+  const P=[],N=[],C=[],K=[],Ip=[],Ir=[];let base=0;const v=new TH.Vector3(),nm=new TH.Matrix3(),col=new TH.Color();
   root.updateMatrixWorld(true);
   root.traverse(m=>{if(!m.isMesh||m.userData.noProxy)return;let vis=true;for(let o=m;o;o=o.parent){if(!o.visible)vis=false;if(wheels&&wheels.indexOf(o)>=0)vis=false;}if(!vis)return;
     const g=m.geometry,pos=g.attributes.position,nor=g.attributes.normal,pcA=g.attributes.pc;if(!pos)return;
-    nm.getNormalMatrix(m.matrixWorld);const n=pos.count,cols=new Float32Array(n*3);
+    nm.getNormalMatrix(m.matrixWorld);const n=pos.count,cols=new Float32Array(n*3),cat=new Uint8Array(n);
     for(let i=0;i<n;i++){v.fromBufferAttribute(pos,i).applyMatrix4(m.matrixWorld);P.push(v.x,v.y,v.z);
       if(nor){v.fromBufferAttribute(nor,i).applyMatrix3(nm).normalize();N.push(v.x,v.y,v.z);}else N.push(0,1,0);}
     const mats=Array.isArray(m.material)?m.material:[m.material];
     const groups=Array.isArray(m.material)&&g.groups.length?g.groups:[{start:0,count:g.index?g.index.count:n,materialIndex:0}];
-    groups.forEach(gr=>{const mt=mats[gr.materialIndex]||mats[0];if(!mt||mt.visible===false)return;const paint=isPaint(mt);
+    groups.forEach(gr=>{const mt=mats[gr.materialIndex]||mats[0];if(!mt||mt.visible===false)return;const paint=isPaint(mt),gls=mt.transparent&&mt.opacity<0.75;
+      if(mt.transparent&&mt.map)return;   // (clear lens covers: the lamp behind them is what shows)
       if(mt.transparent&&mt.opacity<0.75)col.setHex(0x1b232c);else if(mt.color)col.copy(mt.color);else col.setHex(0x444444);
       if(mt.emissive&&mt.emissiveIntensity>0.6)col.lerp(mt.emissive,0.4);
-      const tx=pcA&&!paint&&!(mt.transparent&&mt.opacity<0.75);for(let k=gr.start;k<gr.start+gr.count;k++){const i=g.index?g.index.getX(k):k;(paint?Ip:Ir).push(base+i);if(tx){cols[i*3]=col.r*pcA.getX(i);cols[i*3+1]=col.g*pcA.getY(i);cols[i*3+2]=col.b*pcA.getZ(i);}else{cols[i*3]=col.r;cols[i*3+1]=col.g;cols[i*3+2]=col.b;}}});
-    for(let i=0;i<n*3;i++)C.push(cols[i]);base+=n;});
+      const tx=pcA&&!paint&&!(mt.transparent&&mt.opacity<0.75);for(let k=gr.start;k<gr.start+gr.count;k++){const i=g.index?g.index.getX(k):k;(paint?Ip:Ir).push(base+i);if(tx){cols[i*3]=col.r*pcA.getX(i);cols[i*3+1]=col.g*pcA.getY(i);cols[i*3+2]=col.b*pcA.getZ(i);}else{cols[i*3]=col.r;cols[i*3+1]=col.g;cols[i*3+2]=col.b;}
+        if(paint)cat[i]=1;else if(gls)cat[i]=2;else{const r=cols[i*3],g_=cols[i*3+1],b=cols[i*3+2],l=r*0.3+g_*0.6+b*0.1;cat[i]=r>0.08&&r>2.2*g_?6:l<0.05?3:l<0.25?4:5;}}});
+    for(let i=0;i<n*3;i++)C.push(cols[i]);for(let i=0;i<n;i++)K.push(cat[i]);base+=n;});
   // vertex clustering: snap to a 4.5 cm grid and drop the triangles that collapse; ~10x fewer triangles, same silhouette
-  const q=0.07,cell=new Map(),remap=new Int32Array(base);const P2=[],N2=[],C2=[],cnt=[];
-  for(let i=0;i<base;i++){const k=Math.round(P[i*3]/q)+'|'+Math.round(P[i*3+1]/q)+'|'+Math.round(P[i*3+2]/q)+'|'+(N[i*3+1]>0.5?1:N[i*3+1]<-0.5?2:0);
+  const q=q0||0.07,cell=new Map(),remap=new Int32Array(base);const P2=[],N2=[],C2=[],cnt=[];
+  for(let i=0;i<base;i++){const k=Math.round(P[i*3]/q)+'|'+Math.round(P[i*3+1]/q)+'|'+Math.round(P[i*3+2]/q)+'|'+(N[i*3+1]>0.5?1:N[i*3+1]<-0.5?2:0)+'|'+K[i];
     let r=cell.get(k);if(r==null){r=cnt.length;cell.set(k,r);cnt.push(0);P2.push(0,0,0);N2.push(0,0,0);C2.push(0,0,0);}
     remap[i]=r;cnt[r]++;for(let c=0;c<3;c++){P2[r*3+c]+=P[i*3+c];N2[r*3+c]+=N[i*3+c];C2[r*3+c]+=C[i*3+c];}}
   for(let r=0;r<cnt.length;r++){const n=cnt[r];for(let c=0;c<3;c++){P2[r*3+c]/=n;C2[r*3+c]/=n;}const l=Math.hypot(N2[r*3],N2[r*3+1],N2[r*3+2])||1;for(let c=0;c<3;c++)N2[r*3+c]/=l;}
@@ -11849,7 +11853,22 @@ function trProxy(root,isPaint,wheels){
   const pa=new TH.Float32BufferAttribute(P2,3),na=new TH.Float32BufferAttribute(N2,3),ca=new TH.Float32BufferAttribute(C2,3);
   const mk=I=>{const g=new TH.BufferGeometry();g.setAttribute('position',pa);g.setAttribute('normal',na);g.setAttribute('color',ca);
     g.setIndex(new TH.BufferAttribute(base>65535?new Uint32Array(I):new Uint16Array(I),1));g.computeBoundingSphere();return g;};
-  return {paint:Ip2.length?mk(Ip2):null,rest:mk(Ir2),wheels:wheels?trWheelGeo(wheels):null,tris:(Ip2.length+Ir2.length)/3,src:(Ip.length+Ir.length)/3};}
+  return {paint:Ip2.length?mk(Ip2):null,rest:mk(Ir2),wheels:wheels?(q0?trProxy({updateMatrixWorld(){},traverse(f){wheels.forEach(w=>w.traverse(f));}},()=>false,null,0.045).rest:trWheelGeo(wheels)):null,tris:(Ip2.length+Ir2.length)/3,src:(Ip.length+Ir.length)/3};}
+// a cruiser's markings for its stand-in: the side and trunk decals simplified onto one sheet (one draw), and the roof number
+function trProxyDecals(root){const src=[],num=[];root.updateMatrixWorld(true);
+  root.traverse(m=>{if(!m.isMesh||Array.isArray(m.material)||!m.material.map)return;if(m.material.userData.retro)src.push(m);else if(TRAFFIC.unitMats.includes(m.material))num.push(m);});
+  const maps=[...new Set(src.map(m=>m.material.map))];if(!maps.length)return null;
+  const H=1024;let y=0;const at=new Map();const tex=trCanvas(1024,H,x=>{x.clearRect(0,0,1024,H);maps.forEach(t=>{const c=t.image;if(y+c.height>H)return;x.drawImage(c,0,y);at.set(t,[y,c.width,c.height]);y+=c.height+48;});});
+  const build=(L,uvOf)=>{const cell=new Map(),P=[],N=[],T=[],cnt=[],I=[],v=new TH.Vector3(),nm=new TH.Matrix3(),q=0.06;
+    L.forEach(m=>{const g=m.geometry,p=g.attributes.position,n=g.attributes.normal,u=g.attributes.uv,ix=[],f=uvOf(m);if(!f)return;nm.getNormalMatrix(m.matrixWorld);
+      for(let i=0;i<p.count;i++){v.fromBufferAttribute(p,i).applyMatrix4(m.matrixWorld);const k=f.id+'|'+Math.round(v.x/q)+'|'+Math.round(v.y/q)+'|'+Math.round(v.z/q);let r=cell.get(k);
+        if(r==null){r=cnt.length;cell.set(k,r);cnt.push(0);P.push(0,0,0);N.push(0,0,0);T.push(0,0);}ix.push(r);cnt[r]++;P[r*3]+=v.x;P[r*3+1]+=v.y;P[r*3+2]+=v.z;
+        v.fromBufferAttribute(n,i).applyMatrix3(nm).normalize();N[r*3]+=v.x;N[r*3+1]+=v.y;N[r*3+2]+=v.z;const w=f.uv(u.getX(i),u.getY(i));T[r*2]+=w[0];T[r*2+1]+=w[1];}
+      const c=g.index?g.index.count:p.count;for(let i=0;i<c;i+=3){const j=e=>ix[g.index?g.index.getX(i+e):i+e],a=j(0),b=j(1),d=j(2);if(a!==b&&b!==d&&a!==d)I.push(a,b,d);}});
+    cnt.forEach((c,r)=>{for(let k=0;k<3;k++)P[r*3+k]/=c;for(let k=0;k<2;k++)T[r*2+k]/=c;const l=Math.hypot(N[r*3],N[r*3+1],N[r*3+2])||1;for(let k=0;k<3;k++)N[r*3+k]/=l;});
+    const g=new TH.BufferGeometry();g.setAttribute('position',new TH.Float32BufferAttribute(P,3));g.setAttribute('normal',new TH.Float32BufferAttribute(N,3));g.setAttribute('uv',new TH.Float32BufferAttribute(T,2));g.setIndex(I);g.computeBoundingSphere();return g;};
+  const geo=build(src,m=>{const b=at.get(m.material.map);return b&&{id:b[0],uv:(u,v)=>[u*b[1]/1024,1-(b[0]+(1-v)*b[2])/H]};});
+  return {geo,tex,num:num.length?build(num,()=>({id:0,uv:(u,v)=>[u,v]})):null,numM:num.length?num[0].material:null};}
 function trWheelGeo(wheels){const P=[],N=[],C=[],col=new TH.Color();
   const add=(g,hex)=>{g=g.index?g.toNonIndexed():g;col.setHex(hex);const p=g.attributes.position,n=g.attributes.normal;
     for(let i=0;i<p.count;i++){P.push(p.getX(i),p.getY(i),p.getZ(i));N.push(n.getX(i),n.getY(i),n.getZ(i));C.push(col.r,col.g,col.b);}};
@@ -12447,8 +12466,12 @@ function trVisual(a,paintHex){
   const prox=new TH.Group();
   const restM=new TH.MeshStandardMaterial({vertexColors:true,roughness:0.5,metalness:0.25,side:TH.DoubleSide});mats.push(restM);
   prox.add(new TH.Mesh(T.proxy.rest,restM));if(T.proxy.wheels)prox.add(new TH.Mesh(T.proxy.wheels,restM));a.proxM=[restM];
-  if(T.proxy.paint){const pm=new TH.MeshStandardMaterial({color:pc||new TH.Color(SP_NAVY),roughness:0.32,metalness:0.45,side:TH.DoubleSide});mats.push(pm);prox.add(new TH.Mesh(T.proxy.paint,pm));a.proxM.push(pm);}
-  prox.visible=false;root.add(prox);a.prox=prox;
+  if(T.proxy.paint){const pm=new TH.MeshStandardMaterial({color:T.polPaint||pc||new TH.Color(SP_NAVY),roughness:T.polPaint?0.25:0.32,metalness:T.polPaint?0.58:0.45,side:TH.DoubleSide});mats.push(pm);prox.add(new TH.Mesh(T.proxy.paint,pm));a.proxM.push(pm);}
+  a.proxM.forEach(m=>{lodMat(m);m.polygonOffsetFactor=-1;m.polygonOffsetUnits=-60;});prox.visible=false;root.add(prox);a.prox=prox;
+  // a cruiser's markings, pushed clear of the simplified body under them
+  a.proxD=null;if(T.proxyD){const D=T.proxyD,dm=(map,o)=>{const m=lodMat(new TH.MeshStandardMaterial(Object.assign({map,transparent:true,depthWrite:false,roughness:0.32,metalness:0.35,polygonOffset:true,polygonOffsetFactor:-4,polygonOffsetUnits:-150},o)));mats.push(m);return m;};
+    const m=dm(D.tex,{emissive:new TH.Color(0xffffff),emissiveMap:D.tex,emissiveIntensity:0}),L=[[D.geo,m]];if(D.num)L.push([D.num,dm((unit||D.numM).map,{roughness:0.5,metalness:0.1})]);
+    a.proxD=L.map(([g,m])=>{const o=new TH.Mesh(g,m);o.userData.decal=true;o.castShadow=false;prox.add(o);return m;});}
   // turn signals: the model's own amber lamps, split into a left and a right side so each can flash
   a.ambM=[map.get(T.ambL)||null,map.get(T.ambR)||null];
   const F=T.lampF,Rr=T.lampR;
@@ -12456,7 +12479,7 @@ function trVisual(a,paintHex){
   const sp=(m,x,y,z,s)=>{const o=new TH.Sprite(m);o.position.set(x,y,z);o.scale.setScalar(s);o.visible=false;root.add(o);return o;};
   a.glow={head:[sp(G.head,F.x+0.05,F.y,-F.z+0.18,0.9),sp(G.head,F.x+0.05,F.y,F.z-0.18,0.9)],tail:[sp(G.tail,Rr.x-0.05,Rr.y,-Rr.z+0.15,0.5),sp(G.tail,Rr.x-0.05,Rr.y,Rr.z-0.15,0.5)],
     amb:[sp(G.amber,F.x+0.02,F.y-0.02,-F.z,0.45),sp(G.amber,F.x+0.02,F.y-0.02,F.z,0.45),sp(G.amber,Rr.x-0.03,Rr.y,-Rr.z,0.45),sp(G.amber,Rr.x-0.03,Rr.y,Rr.z,0.45)]};
-  const pool=new TH.Mesh(G.poolGeo,G.pool);pool.position.set(F.x+0.6,0.05,0);pool.scale.set(16,1,6.5);pool.visible=false;pool.renderOrder=2;root.add(pool);a.glow.pool=pool;
+  const pool=new TH.Mesh(G.poolGeo,G.pool);pool.position.set(F.x+0.6,0.05,0);pool.scale.set(16,1,6.5);pool.visible=false;pool.renderOrder=2;lodMat(G.pool);pool.lodD=[140,195];root.add(pool);a.glow.pool=pool;
   a.root=root;a.mats=mats;a.full._skipHid=true;prox._skipHid=true;
 }
 function trSync(a,dt,force){
@@ -12464,10 +12487,17 @@ function trSync(a,dt,force){
   root.position.set(a.x,a.y||0,a.z);root.rotation.y=a.psi;
   {let pit=0;if(a.sim==='kin'&&a.path.length>2){const f=trAt(a,a.s+1.4),r=trAt(a,a.s-1.4);pit=Math.atan2((f.y||0)-(r.y||0),2.8);}else if(a.gy!=null)pit=a.gy;
    const k=dt?Math.min(1,dt*12):1;const yt=(a.y||0)+(a.sim==='kin'?0.06:0);if(a.vy_==null||!dt){a.vyo=0;a.vy_=yt;a.vp_=pit;}else{const j=yt-(a.ytp==null?yt:a.ytp);if(Math.abs(j)>Math.max(0.12,3*dt))a.vyo-=j;a.vyo*=Math.exp(-dt*6);a.vy_=yt+a.vyo;a.vp_+=(pit-a.vp_)*Math.min(1,dt*18);}a.ytp=yt;root.position.y=a.vy_;root.rotation.z=a.vp_;}
-  const full=a.alpha>=1&&dc<(a.unit?(a.parked||a.unit.st==='parked'?Math.min(30,+CFG.gfx.trDetail||85):Math.min(55,+CFG.gfx.trDetail||85)):(+CFG.gfx.trDetail||85));
-  const shown=dc<(window.PHOTO_ON?2600:(+CFG.gfx.trDraw||700))&&!(a.occl&&!window.PHOTO_ON)&&!a.netHide;if(root.visible!==shown)root.visible=shown;
-  if(a.full.visible!==full||force){a.full.visible=full;a.prox.visible=!full;}
-  if(!full){const op=a.alpha;a.proxM.forEach(m=>{const tr=op<0.999;if(m.transparent!==tr){m.transparent=tr;m.depthWrite=!tr;}m.opacity=op;});}
+  const full=a.alpha>=1&&dc<(a._fl?1.06:1)*(a.unit?(a.parked||a.unit.st==='parked'?Math.min(30,+CFG.gfx.trDetail||85):Math.min(55,+CFG.gfx.trDetail||85)):(+CFG.gfx.trDetail||85));
+  const drawD=window.PHOTO_ON?2600:(+CFG.gfx.trDraw||700),shown=dc<drawD&&!(a.occl&&!window.PHOTO_ON)&&!a.netHide;if(root.visible!==shown)root.visible=shown;
+  // the far version dissolves in over the detailed one (and out again), then the one underneath goes; at the end of the
+  // draw distance the far one dissolves too
+  if(a._fl!==full&&a._fl!=null&&!force&&shown&&a._sh&&dt>0&&dt<0.3&&a.alpha>=1){if(a._lk==null)a._lk=full?1:0;}else if(force||!shown||!a._sh)a._lk=null;
+  a._fl=full;a._sh=shown;
+  if(a._lk!=null){a._lk+=(full?-1:1)*dt/0.5;if(a._lk<=0||a._lk>=1)a._lk=null;}
+  {const lk=a._lk,vF=full||lk!=null,vP=!full||lk!=null;if(a.full.visible!==vF)a.full.visible=vF;if(a.prox.visible!==vP)a.prox.visible=vP;
+   if(vP&&shown){const c=Math.min(lk==null?1:lk,clamp((drawD-dc)/(drawD*0.14),0,1)),A=c>=1?0:-Math.max(c,0.001),po=lk!=null,cs=dc<(sun?sun.shadow.camera.right:130)*1.15;
+     for(const m of a.prox.children){m.lodA=A;m.castShadow=cs&&!m.userData.decal;}for(const m of a.proxM)if(m.polygonOffset!==po)m.polygonOffset=po;}}
+  if(!full){const op=a.alpha;a.proxM.forEach(m=>{const tr=op<0.999;if(m.transparent!==tr){m.transparent=tr;m.depthWrite=!tr;}m.opacity=op;});if(a.proxD){a.proxD.forEach(m=>{m.opacity=op;});a.proxD[0].emissiveIntensity=TRLIGHT.on?0.35:0;}}
   else if(dc<60&&a.sim==='phys'&&!a.parked){const P=car;car=a;try{stepSusp(Math.max(dt,0.001));}finally{car=P;}
     const s=a.susp,sh=a.shell;const B=a.shB||{y:0,z:0,rx:0,rz:0};sh.rotation.order='YXZ';sh.rotation.z=B.rz+(s.r-s.f)/(2*a.tpl.S.wx);sh.rotation.x=B.rx+s.roll;sh.position.y=B.y-(s.f+s.r)/2*0.7;sh.position.z=B.z-11.4*Math.sin(s.roll);if(TRBODY&&dt){const bt=TRBODY(a,a.vy_,a.vp_,0,dt);sh.position.y+=bt.dy*(a._shi||(a._shi=1/sh.parent.getWorldScale(new TH.Vector3()).y));sh.rotation.z+=bt.dp;}}
   if(full&&dt){a.spin+=(a.u/(a.r||0.33))*dt;a.wheels.forEach((w,i)=>{w.rotation.order='YXZ';w.rotation.z=-a.spin;w.rotation.y=i<2?(a.steer||0):0;
@@ -12478,10 +12508,10 @@ function trSync(a,dt,force){
   if(a.sigM)carLampSet({head:a.headM,brake:a.brakeM,sig:a.sigM},{lit,high:a.high,braking,rev:a.state==='R'&&!a.parked&&!a.burnt,sigL:(a.sigL||a.hazard)&&!a.burnt,sigR:(a.sigR||a.hazard)&&!a.burnt,on});
   if(a.ambM[0])a.ambM[0].emissiveIntensity=L?3.4:0.45;if(a.ambM[1])a.ambM[1].emissiveIntensity=R?3.4:0.45;
   // up close the lamps themselves are lit; only a car too far off to have its lamps drawn gets a point of light in their place
-  const night=TRLIGHT.on,gl=a.glow,far=shown&&!full,fs=dc*0.0032,T=a.tpl;a.litH=lit&&shown;
-  gl.head.forEach(s=>{s.visible=lit&&far;s.scale.setScalar(Math.max(a.high?0.6:0.35,fs));});
-  gl.tail.forEach(s=>{s.visible=(lit||braking&&night)&&far;s.scale.setScalar(Math.max(braking?0.35:0.25,fs*0.8));});
-  gl.amb[0].visible=L&&far;gl.amb[1].visible=R&&far;gl.amb[2].visible=L&&far;gl.amb[3].visible=R&&far;gl.amb.forEach(s=>s.scale.setScalar(Math.max(0.25,fs*0.8)));
+  const night=TRLIGHT.on,gl=a.glow,far=shown&&(!full||a._lk!=null),fk=a._lk==null?1:Math.max(a._lk,0.01),fs=dc*0.0032,T=a.tpl;a.litH=lit&&shown;
+  gl.head.forEach(s=>{s.visible=lit&&far;s.scale.setScalar(fk*Math.max(a.high?0.6:0.35,fs));});
+  gl.tail.forEach(s=>{s.visible=(lit||braking&&night)&&far;s.scale.setScalar(fk*Math.max(braking?0.35:0.25,fs*0.8));});
+  gl.amb[0].visible=L&&far;gl.amb[1].visible=R&&far;gl.amb[2].visible=L&&far;gl.amb[3].visible=R&&far;gl.amb.forEach(s=>s.scale.setScalar(fk*Math.max(0.25,fs*0.8)));
   if(T.sig&&gl.amb[2].material!==TRG.tail)gl.amb[2].material=gl.amb[3].material=TRG.tail;
   gl.pool.visible=lit&&dc<200;if(gl.pool.visible)gl.pool.scale.set(a.high?28:16,1,a.high?8:6.5);
 }
@@ -14562,7 +14592,7 @@ function pMats() {
   if (PM.ready) return PM; PM.ready = true;
   PM.tSkin = pSkinTex(); const fab = pFabricTex(); PM.tFab = fab.map; PM.tFabN = fab.nrm; PM.tHair = pHairTex();
   // skin
-  const skin = (skinning) => { const m = new PH.MeshStandardMaterial({ vertexColors: true, roughness: 0.52, metalness: 0, normalMap: PM.tSkin, normalScale: new PH.Vector2(0.22, 0.22), skinning });
+  const skin = (skinning) => { const m = new PH.MeshStandardMaterial({ vertexColors: true, roughness: 0.52, metalness: 0, normalMap: PM.tSkin, normalScale: new PH.Vector2(0.22, 0.22), skinning }); lodMat(m);
     m.onBeforeCompile = sh => { sh.vertexShader = sh.vertexShader.replace('#include <color_vertex>', P_GLSL_COLOR);
       sh.fragmentShader = pLightHook(sh.fragmentShader.replace('void main() {', `
 void pSSS( const in IncidentLight dl, const in GeometricContext g, const in PhysicalMaterial m, inout ReflectedLight rl ) {
@@ -14575,7 +14605,7 @@ void pSSS( const in IncidentLight dl, const in GeometricContext g, const in Phys
 void main() {`), 'pSSS'); };
     m.customProgramCacheKey = () => 'pedskin' + (skinning ? 1 : 0); return m; };
   // cloth
-  const cloth = (skinning) => { const m = new PH.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 1, map: PM.tFab, normalMap: PM.tFabN, normalScale: new PH.Vector2(0.4, 0.4), skinning });
+  const cloth = (skinning) => { const m = new PH.MeshStandardMaterial({ vertexColors: true, roughness: 1, metalness: 1, map: PM.tFab, normalMap: PM.tFabN, normalScale: new PH.Vector2(0.4, 0.4), skinning }); lodMat(m);
     m.onBeforeCompile = sh => {
       sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nattribute vec4 pc;\nattribute vec3 c2;\nvarying vec4 vPc;\nvarying vec3 vC2;')
         .replace('#include <color_vertex>', P_GLSL_COLOR + '\nvPc = pc; vC2 = pow(c2, vec3(2.2));');
@@ -15531,7 +15561,7 @@ function pBuild(R, opt) {
   const rig = pRig(root, hi.D, hi.H);
   root.updateMatrixWorld(true);
   const skel = new PH.Skeleton(rig.bones), ident = new PH.Matrix4();
-  const mk = (geo, mat, isLo) => { if (!geo) return null; const m = new PH.SkinnedMesh(geo, mat); m.bind(skel, ident); m.castShadow = true; m.receiveShadow = !isLo; m.visible = !isLo; m.userData.pedLo = !!isLo; root.add(m); return m; };
+  const mk = (geo, mat, isLo) => { if (!geo) return null; const m = new PH.SkinnedMesh(geo, mat); m.bind(skel, ident); m.castShadow = true; m.receiveShadow = true; m.visible = !isLo; m.userData.pedLo = !!isLo; root.add(m); return m; };
   const meshes = { hi: opt.seat ? [] : [mk(hi.skin, PM.skin), mk(hi.cloth, PM.cloth), mk(hi.hair, PM.hair)].filter(Boolean), lo: [mk(lo.skin, PM.skin, 1), mk(lo.cloth, PM.cloth, 1), mk(lo.hair, PM.hair, 1)].filter(Boolean) };
   // a phone, held in the right hand by the phone idles
   if (!P_PHONE_MAT) { P_PHONE_MAT = new PH.MeshStandardMaterial({ color: 0x111214, roughness: 0.3, metalness: 0.4 }); }
@@ -15753,13 +15783,18 @@ if (typeof solveArm === 'function') { const _sa = solveArm; solveArm = function 
     const L1 = ACT.L1, L2 = ACT.L2; ACT.L1 = L1 * sc; ACT.L2 = L2 * sc; try { return _sa(arm, W, pole); } finally { ACT.L1 = L1; ACT.L2 = L2; } }; }
 
 /* ---------------- near and far versions, each frame ---------------- */
-const P_LIVE = new Set();
+const P_LIVE = new Set(); let P_LODT = 0;
 function pLodFrame() {
-  if (typeof camera === 'undefined') return; const cp = camera.position, v = new PH.Vector3();
+  if (typeof camera === 'undefined') return; const cp = camera.position, v = new PH.Vector3(), now = performance.now() / 1000, dt = P_LODT ? now - P_LODT : 0; P_LODT = now;
   for (const g of P_LIVE) { const N = g.userData.npc; if (!N || !N.meshes) { P_LIVE.delete(g); continue; }
     let o = g, inScene = false; while (o) { if (o.isScene) { inScene = true; break; } o = o.parent; } if (!inScene) continue;
-    g.getWorldPosition(v); const d = v.distanceTo(cp), lo = d > 24 * (N.lodK || 1);
-    if (lo !== (N.lod === 1)) { N.lod = lo ? 1 : 0; for (const m of N.meshes.hi) m.visible = !lo; for (const m of N.meshes.lo) m.visible = lo; } }
+    g.getWorldPosition(v); const d = v.distanceTo(cp), lo = d > (N.lod === 1 ? 24 : 26) * (N.lodK || 1);
+    // the two versions dissolve into each other over half a second
+    if (lo !== (N.lod === 1)) { N.lod = lo ? 1 : 0; if (N.lodF == null) N.lodF = lo ? 0 : 1; if (N.lodD0 == null || Math.abs(d - N.lodD0) > 8 || dt > 0.3) N.lodF = lo ? 1 : 0; }
+    N.lodD0 = d; if (N.lodF == null) continue;
+    N.lodF = clamp(N.lodF + (lo ? dt : -dt) / 0.5, 0, 1); const f = N.lodF, end = f === (lo ? 1 : 0);
+    for (const m of N.meshes.hi) { m.visible = f < 1; m.lodA = end ? 0 : f; } for (const m of N.meshes.lo) { m.visible = f > 0; m.lodA = end ? 0 : -f; }
+    if (end) N.lodF = null; }
 }
 
 /* people frozen into their seat (drivers and passengers baked into a car's model): the far mesh, posed, as plain
@@ -15825,6 +15860,57 @@ function pPace(p, dt, now) { if (p.grp && p.grp.kind === 'pair') return p.gait;
    Coordinates in metres: +x east, +z south, y up.
 =========================================================================== */
 const TH = THREE;
+/* Levels of detail blend instead of switching. A material opted in with lodMat() can be dissolved pixel by pixel (a fine
+   noise, so nothing has to be sorted or drawn transparent), by a value each object carries:
+   - o.lodA: 0 whole; 0..1 how much of it is gone; negative: how much of it is there (-0.3: 30 %)
+   - o.lodD: [start, end] metres from the camera over which it dissolves (per copy when instanced)
+   - o.lodSh: the same as lodA for its shadow (with a depth material from lodDepth())
+   It travels as a constant vertex attribute (slot 15), so shared materials need no copies. */
+function lodMat(m){if(m&&!Array.isArray(m)&&!(m.defines&&m.defines.LODF)){m.defines=Object.assign({},m.defines,{LODF:1});m.needsUpdate=true;}return m;}
+const _lodDM={};function lodDepth(skinned){const k=skinned?1:0;return _lodDM[k]||(_lodDM[k]=lodMat(new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking,skinning:!!skinned})));}
+function lodHook(R){const gl=R.getContext(),lp=gl.linkProgram,z=()=>gl.vertexAttrib4f(15,0,0,0,0);
+  gl.linkProgram=function(p){gl.bindAttribLocation(p,15,'aFade');return lp.call(gl,p);};z();R.domElement.addEventListener('webglcontextrestored',z);
+  const r0=R.renderBufferDirect;R.renderBufferDirect=function(cam,sc,geo,mat,o,grp){const sh=sc===null,A=sh?o.lodSh:o.lodA,D=sh?null:o.lodD;if(!A&&!D)return r0(cam,sc,geo,mat,o,grp);
+    gl.vertexAttrib4f(15,A||0,D?D[0]:0,D?D[1]:0,0);r0(cam,sc,geo,mat,o,grp);z();};}
+window.BAY_SHD=[new THREE.Vector4(0,0,0,0)];   // x: how far the sun's shadows reach
+{ const SC = THREE.ShaderChunk, copy = THREE.MeshStandardMaterial.prototype.copy;
+  THREE.MeshStandardMaterial.prototype.copy = function (m) { copy.call(this, m); if (m.defines && m.defines.LODF) this.defines.LODF = 1; return this; };
+  SC.clipping_planes_pars_vertex += '\n#if defined( LODF ) || defined( LODV )\nvarying float vFade;\n#endif\n#ifdef LODF\nattribute vec4 aFade;\n#endif\n';
+  SC.clipping_planes_vertex += `
+#ifdef LODF
+	vFade = aFade.x;
+	if ( aFade.z > 0.0 ) {
+		#ifdef USE_INSTANCING
+			float fadeD = length( ( modelViewMatrix * vec4( instanceMatrix[ 3 ].xyz, 1.0 ) ).xyz );
+		#else
+			float fadeD = length( mvPosition.xyz );
+		#endif
+		vFade = max( vFade, clamp( ( fadeD - aFade.y ) / ( aFade.z - aFade.y ), 0.0, 1.0 ) );
+		#ifdef USE_INSTANCING
+			if ( vFade >= 1.0 ) gl_Position = vec4( 0.0, 0.0, 2.0, 1.0 );
+		#endif
+	}
+#endif
+`;
+  SC.clipping_planes_pars_fragment += '\n#if defined( LODF ) || defined( LODV )\nvarying float vFade;\n#endif\n';
+  SC.clipping_planes_fragment += `
+#if defined( LODF ) || defined( LODV )
+	if ( vFade != 0.0 ) { float fadeN = fract( 52.9829189 * fract( dot( floor( gl_FragCoord.xy ), vec2( 0.06711056, 0.00583715 ) ) ) );
+		if ( vFade > 0.0 ? fadeN < vFade : fadeN >= - vFade ) discard; }
+#endif
+`;
+  // the sun's shadows thin out toward the end of their reach instead of stopping at a line
+  SC.shadowmap_pars_fragment += `
+#if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0
+	uniform vec4 bayShD[ 1 ];
+	float bayShEdge( float s, vec4 c, float d ) { vec2 e = abs( c.xy / c.w * 2.0 - 1.0 ); float k = smoothstep( 0.8, 0.985, max( e.x, e.y ) );
+		if ( bayShD[ 0 ].x > 0.0 ) k = max( k, smoothstep( 0.8, 0.98, d / bayShD[ 0 ].x ) ); return mix( s, 1.0, k ); }
+#endif
+`;
+  { const a = 'getShadow( directionalShadowMap[ i ], directionalLightShadow.shadowMapSize, directionalLightShadow.shadowBias, directionalLightShadow.shadowRadius, vDirectionalShadowCoord[ i ] )';
+    if (!SC.lights_fragment_begin.includes(a)) console.warn('shadow edge: no match');
+    SC.lights_fragment_begin = SC.lights_fragment_begin.replace(a, 'bayShEdge( ' + a + ', vDirectionalShadowCoord[ i ], length( vViewPosition ) )'); }
+  ['standard', 'physical', 'phong', 'toon'].forEach(k => { const S = THREE.ShaderLib[k]; if (S) S.uniforms.bayShD = { value: window.BAY_SHD }; }); }
 { const SC = THREE.ShaderChunk;
   SC.fog_pars_vertex = SC.fog_pars_vertex.replace('#ifdef USE_FOG', '#ifdef USE_FOG\n\tvarying vec3 vFogV;');
   SC.fog_vertex = SC.fog_vertex.replace('#ifdef USE_FOG', '#ifdef USE_FOG\n\tvFogV = mvPosition.xyz;');
@@ -15964,6 +16050,7 @@ let renderer, scene, camera, sun, hemi, sky, pmrem, envRT = null, STARS = null, 
 const stage = $('stage');
 function initRenderer() {
   renderer = new TH.WebGLRenderer({ antialias: (() => { try { const s = JSON.parse(localStorage.getItem('bayshore.settings') || 'null'), g = s && s.gfx; return !(g ? g.post !== false : true); } catch (e) { return true; } })(), powerPreference: 'high-performance', stencil: false, logarithmicDepthBuffer: false });
+  lodHook(renderer);
   renderer.setPixelRatio(Math.min(1.75, devicePixelRatio || 1));
   renderer.debug.checkShaderErrors = /[?&]debug/.test(location.search);   // (?debug: report shader errors)
   renderer.outputEncoding = TH.sRGBEncoding; renderer.toneMapping = TH.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.55;
@@ -16370,6 +16457,7 @@ function terrTex() {
 
 /* ---------------------------------------------------------------- 3. the terrain material */
 function terrMaterial() {
+  TERR.morC = { value: new TH.Vector4(0, 0, 0, 0) }; TERR.morR = { value: new TH.Vector2(170, 450) };
   const matTex = new TH.DataTexture(MATPIX, MW, MH, TH.LuminanceFormat, TH.UnsignedByteType); matTex.magFilter = matTex.minFilter = TH.NearestFilter; matTex.flipY = false; matTex.needsUpdate = true;
   const mat = std({ roughness: 0.9, envMapIntensity: 0.55, polygonOffset: true, polygonOffsetFactor: 1.5, polygonOffsetUnits: 3 });
   const T = TERR.tex;
@@ -16377,7 +16465,8 @@ function terrMaterial() {
     Object.assign(sh.uniforms, { uMat: { value: matTex }, uNrm: { value: TERR.nrm }, uDat: { value: TERR.data }, uNoise: { value: T.noise },
       tG: { value: T.grass }, tD: { value: T.dirt }, tR: { value: T.rock }, tS: { value: T.sand }, tF: { value: T.forest }, tV: { value: T.gravel },
       uOrigin: { value: new TH.Vector2(OX, OZ) }, uSize: { value: new TH.Vector2(WD.size[0], WD.size[1]) }, uMatSize: { value: new TH.Vector2(MW, MH) }, uMRes: { value: MRES }, uWaterY: { value: WATER_Y }, uQ: { value: TERR.q } });
-    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW;').replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvW = (modelMatrix * vec4(transformed,1.0)).xyz;');
+    sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>\nvarying vec3 vW; attribute vec2 aMor; uniform vec4 uMorC; uniform vec2 uMorR;').replace('#include <begin_vertex>', '#include <begin_vertex>\n{ vec2 mw = (modelMatrix * vec4(position, 1.0)).xz - uMorC.xz; float mr = aMor.y < 0.5 ? uMorR.x : uMorR.y; transformed.y += aMor.x * clamp((length(vec3(mw, uMorC.w)) / mr - 0.82) / 0.17, 0.0, 1.0); }').replace('#include <worldpos_vertex>', '#include <worldpos_vertex>\nvW = (modelMatrix * vec4(transformed,1.0)).xyz;');
+    sh.uniforms.uMorC = TERR.morC; sh.uniforms.uMorR = TERR.morR;
     sh.fragmentShader = sh.fragmentShader.replace('#include <common>', `#include <common>
 varying vec3 vW;
 uniform sampler2D uMat, uNrm, uDat, uNoise, tG, tD, tR, tS, tF, tV;
@@ -16490,7 +16579,7 @@ if(!(fd == fd) || abs(fd) < 1e-9) tNW = nW;
 }`);
     mat.userData.shader = sh;
   };
-  mat.extensions = { derivatives: true }; mat.customProgramCacheKey = () => 'terr2';
+  mat.extensions = { derivatives: true }; mat.customProgramCacheKey = () => 'terr3';
   return mat;
 }
 
@@ -16510,7 +16599,11 @@ function terrGeo(C, l) { const st = TERR_LOD[l], n = Math.round(TERR.CHS / st), 
     const nx = -(heightAt(x + hd, z) - heightAt(x - hd, z)) / (2 * hd), nz = -(heightAt(x, z + hd) - heightAt(x, z - hd)) / (2 * hd), L = Math.hypot(nx, 1, nz); nor[k] = nx / L; nor[k + 1] = 1 / L; nor[k + 2] = nz / L; }
   const drop = 3 + st * 1.5;
   I.edges.forEach((p, e) => { const s = (p[1] * v + p[0]) * 3, k = (v * v + e) * 3; pos[k] = pos[s]; pos[k + 1] = pos[s + 1] - drop; pos[k + 2] = pos[s + 2]; nor[k] = nor[s]; nor[k + 1] = nor[s + 1]; nor[k + 2] = nor[s + 2]; });
-  const g = new TH.BufferGeometry(); g.setAttribute('position', new TH.BufferAttribute(pos, 3)); g.setAttribute('normal', new TH.BufferAttribute(nor, 3)); g.setIndex(I.idx); g.computeBoundingSphere(); return g; }
+  const g = new TH.BufferGeometry(); g.setAttribute('position', new TH.BufferAttribute(pos, 3)); g.setAttribute('normal', new TH.BufferAttribute(nor, 3)); g.setIndex(I.idx); g.computeBoundingSphere();
+  if (l < 2 && n % 2 === 0) { const mo = new Float32Array(nv * 2), H = (i, j) => pos[(j * v + i) * 3 + 1];   // how far each point is from the coarser level's surface
+    for (let j = 0; j <= n; j++) for (let i = 0; i <= n; i++) { const k = j * v + i, a = i & 1, b = j & 1, h = H(i, j); mo[k * 2] = (a && b ? (H(i + 1, j - 1) + H(i - 1, j + 1)) / 2 : a ? (H(i - 1, j) + H(i + 1, j)) / 2 : b ? (H(i, j - 1) + H(i, j + 1)) / 2 : h) - h; mo[k * 2 + 1] = l; }
+    I.edges.forEach((p, e) => { const a = (p[1] * v + p[0]) * 2, k = (v * v + e) * 2; mo[k] = mo[a]; mo[k + 1] = l; }); g.setAttribute('aMor', new TH.BufferAttribute(mo, 2)); }
+  return g; }
 function buildTerrain() {
   if (!TERR.data) { terrSculpt(); terrTex(); }
   try { if (window.gasFlatten) window.gasFlatten(); } catch (e) { console.warn('gas flatten', e); }
@@ -16543,6 +16636,7 @@ function terrLOD() {
   const q = window.TERR_Q != null ? window.TERR_Q : TERR.q; if (q !== TERR.q) { TERR.q = q; if (TERR.mat && TERR.mat.userData.shader) TERR.mat.userData.shader.uniforms.uQ.value = q; }
   const cp = camera.position;if (TERR.lx == null || Math.hypot(cp.x - TERR.lx, cp.z - TERR.lz) > 120) TERR.burst = true; TERR.lx = cp.x; TERR.lz = cp.z;
   const r0 = [80, 120, 170, 230][q] || 170, r1 = [240, 340, 450, 600][q] || 450, half = TERR.CHS / 2;
+  if (TERR.morC) { TERR.morC.value.set(cp.x, cp.y, cp.z, Math.max(0, cp.y - 40) * 0.5); TERR.morR.value.set(r0, r1); }
   const need = [];
   for (const C of TERR.chunks) {
     const dx = Math.max(0, Math.abs(cp.x - C.cx) - half), dz = Math.max(0, Math.abs(cp.z - C.cz) - half), d = Math.hypot(dx, dz, Math.max(0, cp.y - 40) * 0.5);
@@ -17679,9 +17773,13 @@ function buildBuildings() {
   cityCullAdd(DB.build(ROOT, { cast: false }), 700);
 }
 CTY.cull = [];
-function cityCullAdd(list, far) { list.forEach(m => { m.userData.cityFar = far; m.layers.set(1); CTY.cull.push(m); }); }
+function cityCullAdd(list, far) { list.forEach(m => { lodMat(m.material); m.userData.cityFar = far; m.layers.set(1); CTY.cull.push(m); }); }
 function cityCull() { if (!CTY.cull.length || typeof camera === 'undefined') return; const cx = camera.position.x, cz = camera.position.z, cy = camera.position.y, q = [0.45, 0.7, 1, 1.3][window.TERR_Q != null ? window.TERR_Q : 2] || 1;
-  for (const m of CTY.cull) { const s = m.geometry.boundingSphere; if (!s) continue; const d = Math.hypot(s.center.x - cx, s.center.z - cz) - s.radius; m.visible = d < m.userData.cityFar * q + cy * 1.5; if (m.userData.cityCast != null) m.castShadow = m.userData.cityCast > 0 && d < m.userData.cityCast * q; } }
+  // each one dissolves over the last quarter of its range by its own distance; the group is skipped once all of it has
+  const shR = sun.shadow.camera.right * 1.15;
+  for (const m of CTY.cull) { const s = m.geometry.boundingSphere; if (!s) continue; const d = Math.hypot(s.center.x - cx, s.center.z - cz) - s.radius, E = m.userData.cityFar * q * 1.3 + cy * 1.5; m.visible = d < E;
+    if (d + s.radius * 2 + cy > E * 0.75) { const D = m._lodD || (m._lodD = [0, 0]); D[0] = E * 0.75; D[1] = E; m.lodD = D; } else m.lodD = null;
+    if (m.userData.cityCast != null) m.castShadow = m.userData.cityCast > 0 && d < Math.max(m.userData.cityCast * q, shR); } }
 
 function cityBuilding(b, B, RB, DB, fac) {
   const A = CTY.arch.get(b), a = A.a, st = STYLE_OF[a], FR = CTY.front.get(b), r = rng((b.seed || 1) * 13 + 5), sid = (b.seed >>> 0) % 97;
@@ -18110,7 +18208,7 @@ class CInst {
         cc.copy(t[7] || WHITE_C); im.setColorAt(i, cc); });
       if (im.instanceColor) im.instanceColor.needsUpdate = true;
       im.castShadow = this.o.cast !== false; im.receiveShadow = true; im.userData.cityFar = this.o.far || 260; im.userData.cityCast = this.o.cast !== false ? (this.o.castFar || 90) : 0;
-      if (!this.o.layer0) im.layers.set(1); parent.add(im); CTY.cull.push(im);
+      lodMat(this.mat); if (!this.o.layer0) im.layers.set(1); parent.add(im); CTY.cull.push(im);
     });
   }
 }
@@ -18845,7 +18943,7 @@ function buildCityDetail() {
     CTY.plants.forEach(([k, x, y, z, yaw, s]) => { if (!I[k]) I[k] = new CInst(plantGeo(k, 3, PLANT_SIZE[k][0], PLANT_SIZE[k][1]), pmat, { far: k === 4 || k === 6 ? 320 : 220, cast: false }); I[k].add(x, y - 0.03, z, yaw, s, s, s); });
     I.forEach(i => i && i.build(CITYG));
     // hedges: rows of clipped shrubs
-    if (VEG.lib) { const v = VEG.lib.ficus, M = VEG.M, L = VEG.L, hw = new VInst(v[0].wood, M.wood_shrub, null, { band: L.shrub, castFar: 40 }), hl = new VInst(v[0].leaves, M.leaf_shrub, M.leafD_shrub, { band: L.shrub, castFar: 40 }), lo = new VInst(v[0].lo, M.leaf_shrubLo, M.leafD_shrubLo, { band: L.shrubLo, cell: 450, castFar: 0 });
+    if (VEG.lib) { const v = VEG.lib.ficus, M = VEG.M, L = VEG.L, hw = new VInst(v[0].wood, M.wood_shrub, M.woodD_shrub, { band: L.shrub, castFar: 60 }), hl = new VInst(v[0].leaves, M.leaf_shrub, M.leafD_shrub, { band: L.shrub, castFar: 60 }), lo = new VInst(v[0].lo, M.leaf_shrubLo, M.leafD_shrubLo, { band: L.shrubLo, cell: 450, castFar: 0 });
       CTY.hedges.forEach(([x, y, z, yaw, w, h, L2]) => { const dx = Math.sin(yaw), dz = Math.cos(yaw); for (let s = -L2 / 2; s <= L2 / 2; s += 0.8) { const px = x + dx * s, pz = z + dz * s, py = heightAt(px, pz) - 0.05, sc = h / 1.8 * (0.9 + 0.2 * Math.abs(Math.sin(s * 7))), ry = s * 2.3; hw.add(px, py, pz, ry, sc); hl.add(px, py, pz, ry, sc); lo.add(px, py, pz, ry, sc); } });
       [hw, hl, lo].forEach(i => i.build(VEGG)); }
   });
@@ -19012,9 +19110,10 @@ function vegBootTex() {
    switch happens tree by tree, not chunk by chunk. Shadows use matching depth materials.
    Leaves and fronds let light through: lit from behind, they glow a little (translucency).
 --------------------------------------------------------------------------- */
-VEG.band = (n, f) => ({ n: { value: n }, f: { value: f } });
+VEG.band = (n, f, last, sh) => ({ n: { value: n }, f: { value: f }, last: !!last, sh: sh ? { value: sh } : null });   // last: nothing takes over beyond it; sh: how far its shadows reach
+const VEG_FAR = { value: 1e6 };
 const VEG_VS_COMMON = `
-uniform float uTime; uniform vec3 uWind; uniform vec3 uCam; uniform float uLodN; uniform float uLodF; uniform float uSway; uniform float uFlut;
+uniform float uTime; uniform vec3 uWind; uniform vec3 uCam; uniform float uLodN; uniform float uLodF; uniform float uShF; uniform float uLast; uniform float uSway; uniform float uFlut;
 attribute vec2 aW;
 float vh(vec2 p){ return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }`;
 const VEG_VS_PROJECT = `
@@ -19035,13 +19134,19 @@ vec3 ip = vec3(0.0);
   mvPosition.xyz += dw * (1.0 - smoothstep(150.0, 260.0, dc));
   mvPosition = modelViewMatrix * mvPosition;
   gl_Position = projectionMatrix * mvPosition;
-  if (dc < uLodN || dc >= uLodF) gl_Position = vec4(0.0, 0.0, 2.0, 1.0); }`;
+  // near the end of a band this version dissolves while the next one is already there: the next comes in over the first
+  // half of the overlap, this one goes over the second, so a tree never thins out between the two
+  float fe = min(uLodF, uShF), fo = clamp((dc / fe - 0.7) / 0.3, 0.0, 1.0), fi = uLodN > 0.0 ? clamp((dc / uLodN - 0.7) / 0.15, 0.0, 1.0) : 1.0;
+  if (uLodF < 1e3 && uShF > 1e3 && uLast < 0.5) fo = clamp(fo * 2.0 - 1.0, 0.0, 1.0);
+  vFade = fi < 1.0 ? -fi : fo;
+  if (fi <= 0.0 || fo >= 1.0) gl_Position = vec4(0.0, 0.0, 2.0, 1.0); }`;
 function vegMaterial(o) {
   const band = o.band, m = o.depth ? new TH.MeshDepthMaterial({ depthPacking: TH.RGBADepthPacking, map: o.map || null, alphaTest: o.alphaTest || 0 })
     : std(Object.assign({ roughness: 0.8 }, o.mat || {}));
   if (!o.depth) { m.alphaTest = o.alphaTest || 0; if (o.alphaTest) { m.side = TH.DoubleSide; } }
+  m.defines = Object.assign({}, m.defines, { LODV: 1 });
   m.onBeforeCompile = sh => {
-    Object.assign(sh.uniforms, { uTime: VEG.U.uTime, uWind: VEG.U.uWind, uCam: VEG.U.uCam, uLodN: band.n, uLodF: band.f, uSway: { value: o.sway || 0.3 }, uFlut: { value: o.flutter || 0.05 } });
+    Object.assign(sh.uniforms, { uTime: VEG.U.uTime, uWind: VEG.U.uWind, uCam: VEG.U.uCam, uLodN: band.n, uLodF: band.f, uShF: (o.depth && band.sh) || VEG_FAR, uLast: { value: band.last ? 1 : 0 }, uSway: { value: o.sway || 0.3 }, uFlut: { value: o.flutter || 0.05 } });
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>' + VEG_VS_COMMON).replace('#include <project_vertex>', VEG_VS_PROJECT);
     if (!o.depth && o.translucent) sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
 #if NUM_DIR_LIGHTS > 0
@@ -19055,13 +19160,14 @@ function vegMaterial(o) {
 }
 /* the set of materials (hi and lo bands for city trees, forest trees, palms, shrubs) */
 function vegMats() {
-  const L = VEG.L = { tree: VEG.band(0, 120), treeLo: VEG.band(120, 1e5), forest: VEG.band(0, 60), forestLo: VEG.band(60, 1e5), palm: VEG.band(0, 140), palmLo: VEG.band(140, 1e5), shrub: VEG.band(0, 70), shrubLo: VEG.band(70, 320) };
+  const L = VEG.L = { tree: VEG.band(0, 120), treeLo: VEG.band(120, 1e5), forest: VEG.band(0, 60), forestLo: VEG.band(60, 1e5), palm: VEG.band(0, 140), palmLo: VEG.band(140, 1e5), shrub: VEG.band(0, 70, false, 60), shrubLo: VEG.band(70, 320, true) };
   const T = VEG.T = { leaf: vegLeafAtlas(), frond: vegFrondAtlas(), bark: vegBarkTex(), palm: vegPalmBarkTex(), boot: vegBootTex() };
   const M = VEG.M = {};
   const leafO = (band, sway) => ({ band, alphaTest: 0.5, sway: sway == null ? 0.35 : sway, flutter: 0.045, translucent: 0.35, spherical: true, mat: { map: T.leaf, vertexColors: true, roughness: 0.78 } });
   const woodO = (band, sway) => ({ band, sway: sway == null ? 0.35 : sway, flutter: 0, mat: { map: T.bark, bumpMap: T.bark, bumpScale: 0.06, vertexColors: true, roughness: 0.95 } });
   for (const k of ['tree', 'treeLo', 'forest', 'forestLo', 'shrub', 'shrubLo']) { M['leaf_' + k] = vegMaterial(leafO(L[k], k.startsWith('shrub') ? 0.12 : null)); M['leafD_' + k] = vegMaterial(Object.assign(leafO(L[k]), { depth: true, map: T.leaf })); }
-  for (const k of ['tree', 'forest', 'shrub']) M['wood_' + k] = vegMaterial(woodO(L[k], k === 'shrub' ? 0.12 : null));
+  for (const k of ['tree', 'forest', 'shrub']) { M['wood_' + k] = vegMaterial(woodO(L[k], k === 'shrub' ? 0.12 : null)); M['woodD_' + k] = vegMaterial({ band: L[k], sway: k === 'shrub' ? 0.12 : 0.35, flutter: 0, depth: true }); }
+  M.woodD_palm = vegMaterial({ band: L.palm, sway: 0.5, depth: true });
   M.frond_palm = vegMaterial({ band: L.palm, alphaTest: 0.45, sway: 0.5, flutter: 0.07, translucent: 0.4, mat: { map: T.frond, vertexColors: true, roughness: 0.7 } });
   M.frondD_palm = vegMaterial({ band: L.palm, alphaTest: 0.45, sway: 0.5, depth: true, map: T.frond });
   M.frond_palmLo = vegMaterial({ band: L.palmLo, alphaTest: 0.45, sway: 0.4, flutter: 0.03, translucent: 0.3, mat: { map: T.frond, vertexColors: true, roughness: 0.75 } });
@@ -19395,30 +19501,32 @@ const VEGG = new TH.Group();
 function vegFrame() {
   if (!VEG.ready || typeof camera === 'undefined') return;
   const cx = camera.position.x, cz = camera.position.z, cy = camera.position.y, q = window.TERR_Q != null ? window.TERR_Q : 2;
-  const pr = (typeof renderer !== 'undefined' && renderer.getPixelRatio) ? renderer.getPixelRatio() : 1, auto = pr < 0.8 ? 0.8 : 1;   // the frame-time scaler is struggling: pull detail in a little
+  const pr = (typeof renderer !== 'undefined' && renderer.getPixelRatio) ? renderer.getPixelRatio() : 1, auto = VEG.qA = VEG.qA == null ? 1 : VEG.qA + clamp((pr < 0.8 ? 0.8 : 1) - VEG.qA, -0.002, 0.002);   // the frame-time scaler is struggling: pull detail in a little
   const qs = [0.55, 0.75, 1, 1.35][q] * auto;
   VEG.U.uCam.value.set(cx, cy, cz); VEG.U.uTime.value = performance.now() / 1000;
   const L = VEG.L; L.tree.f.value = L.treeLo.n.value = 120 * qs; L.forest.f.value = L.forestLo.n.value = 60 * qs; L.palm.f.value = L.palmLo.n.value = 150 * qs; L.shrub.f.value = L.shrubLo.n.value = 70 * qs; L.shrubLo.f.value = 300 * qs; L.ground.f.value = 150 * qs;
-  const farAll = 1500 + cy * 2, qc = Math.min(1, qs);
+  const farAll = 1750 + cy * 2, qc = Math.min(1, qs), shR = (typeof sun !== 'undefined' && sun ? sun.shadow.camera.right : 130) * 1.15;
+  L.treeLo.f.value = L.forestLo.f.value = L.palmLo.f.value = farAll; L.shrub.sh.value = 60 * qc; L.ground.sh.value = 50 * qc;
+  const castR = c => c >= 100 ? Math.max(c * qc, shR) : c * qc;
   camera.updateMatrixWorld(); _vM.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse); _vF.setFromProjectionMatrix(_vM);
   for (const m of VEG.meshes) { const s = m.userData.sphere, ex = s.center.x - cx, ez = s.center.z - cz, d = Math.sqrt(ex * ex + ez * ez), dn = d - s.radius, df = d + s.radius, u = m.userData.veg, b = u.band;
-    const inBand = dn < Math.min(b.f.value, u.far || farAll) && df > b.n.value, sh = u.cast > 0 && inBand && dn < u.cast * qc;
+    const inBand = dn < Math.min(b.f.value, u.far || farAll) && df > b.n.value * 0.7, sh = u.cast > 0 && inBand && dn < castR(u.cast);
     // drawn if in view; kept for the shadow pass if it may cast into view (the sun's frustum is handled by three)
     m.visible = inBand && (sh || _vF.intersectsSphere(s)); m.castShadow = sh; }
-  for (const NG of VEG.near) vegNear(NG, cx, cz, farAll, qc);
+  for (const NG of VEG.near) vegNear(NG, cx, cz, farAll, castR);
   if (VEG.grass) grassFrame(cx, cy, cz, qs);
 }
 // the near trees: which cells (in range; in view or casting), then the trees in them that are near, packed into the two
 // meshes when you've moved a few metres or the set of cells changed
-function vegNear(NG, cx, cz, farAll, qc) {
-  const u = NG.u, f = u.band.f.value, lim = Math.min(f, u.far || farAll), cr = u.cast > 0 ? u.cast * qc : -1, C = NG.C, G = NG.grid, inc = NG.inc; let sig = 0;
+function vegNear(NG, cx, cz, farAll, castR) {
+  const u = NG.u, f = u.band.f.value, lim = Math.min(f, u.far || farAll), cr = u.cast > 0 ? castR(u.cast) : -1, C = NG.C, G = NG.grid, inc = NG.inc; let sig = 0;
   // only the grid cells that can reach into range are looked at (a cell's trees sit inside its square)
   const R = lim + NG.maxR, gx0 = Math.floor((cx - R) / C), gx1 = Math.floor((cx + R) / C), gz0 = Math.floor((cz - R) / C), gz1 = Math.floor((cz + R) / C); inc.length = 0;
   for (let gx = gx0; gx <= gx1; gx++) for (let gz = gz0; gz <= gz1; gz++) { const c = G.get((gx + 1024) * 2048 + gz + 1024); if (!c) continue;
     const s = c.s, ex = s.center.x - cx, ez = s.center.z - cz, dn = Math.sqrt(ex * ex + ez * ez) - s.radius;
     let k = 0; if (dn < lim) { if (dn < cr) k = 2; else if (_vF.intersectsSphere(s)) k = 1; }
     if (k) { c.k = k; inc.push(c); sig = (Math.imul(sig, 31) + c.i * 3 + k) | 0; } }
-  const moved = Math.abs(cx - NG.lx) + Math.abs(cz - NG.lz) >= 6 || NG.lf !== f;
+  const moved = Math.abs(cx - NG.lx) + Math.abs(cz - NG.lz) >= 6 || Math.abs(NG.lf - f) > 3;
   if (!moved && sig === NG.sig) return;
   NG.sig = sig; if (moved) { NG.lx = cx; NG.lz = cz; NG.lf = f; }
   const R2 = (f + 12) * (f + 12), M0 = NG.m[0], M1 = NG.m[1], A0 = M0.instanceMatrix.array, C0 = M0.instanceColor.array, A1 = M1.instanceMatrix.array, C1 = M1.instanceColor.array; let n0 = 0, n1 = 0;
@@ -19446,7 +19554,7 @@ function vegLibrary() {
 }
 function buildTrees() {
   const t0 = performance.now(); VEG.ready = false; VEG.placed = [];
-  VEG.L = null; vegMats(); const L = VEG.L; L.ground = VEG.band(0, 150);
+  VEG.L = null; vegMats(); const L = VEG.L; L.ground = VEG.band(0, 150, true, 50);
   const M = VEG.M; M.frond_ground = vegMaterial({ band: L.ground, alphaTest: 0.45, sway: 0.15, flutter: 0.05, translucent: 0.35, mat: { map: VEG.T.frond, vertexColors: true, roughness: 0.75 } }); M.frondD_ground = vegMaterial({ band: L.ground, alphaTest: 0.45, depth: true, map: VEG.T.frond });
   M.leaf_ground = vegMaterial({ band: L.ground, alphaTest: 0.5, sway: 0.15, flutter: 0.05, translucent: 0.35, spherical: false, mat: { map: VEG.T.leaf, vertexColors: true, roughness: 0.8 } }); M.leafD_ground = vegMaterial({ band: L.ground, alphaTest: 0.5, depth: true, map: VEG.T.leaf });
   vegLibrary(); const lib = VEG.lib;
@@ -19476,8 +19584,8 @@ function buildTrees() {
     { const f = fits(sp, x, y, z, s, false); if (!f) { nCut++; return false; } if (f < s) { nLow++; s = f; } }
     VEG.placed.push([sp, x, y, z, s]);
     const v = lib[sp][vi % lib[sp].length], band = isForestBand(forest), shrub = SPECIES[sp] && SPECIES[sp].shrub, bn = shrub ? 'shrub' : band;
-    get(sp + vi + 'w' + bn, () => new VInst(v.wood, M['wood_' + bn], null, { band: L[bn], castFar: shrub ? 40 : 160 })).add(x, y, z, yaw, s);
-    get(sp + vi + 'l' + bn, () => new VInst(v.leaves, M['leaf_' + bn], M['leafD_' + bn], { band: L[bn], castFar: shrub ? 40 : 160, colors: true })).add(x, y, z, yaw, s, s, tint);
+    get(sp + vi + 'w' + bn, () => new VInst(v.wood, M['wood_' + bn], M['woodD_' + bn], { band: L[bn], castFar: shrub ? 60 : 160 })).add(x, y, z, yaw, s);
+    get(sp + vi + 'l' + bn, () => new VInst(v.leaves, M['leaf_' + bn], M['leafD_' + bn], { band: L[bn], castFar: shrub ? 60 : 160, colors: true })).add(x, y, z, yaw, s, s, tint);
     get(sp + 'lo' + bn, () => new VInst(lib[sp][0].lo, M['leaf_' + bn + 'Lo'], M['leafD_' + bn + 'Lo'], { band: L[bn + 'Lo'], cell: 450, castFar: shrub ? 0 : 260, colors: true })).add(x, y, z, yaw, s, s, tint);
     return true;
   };
@@ -19486,13 +19594,13 @@ function buildTrees() {
     { const f = fits(sp, x, y, z, s, true); if (!f) { nCut++; return false; } if (f < s) { nLow++; s = f; } }
     VEG.placed.push([sp, x, y, z, s]);
     const v = lib[sp][vi % lib[sp].length];
-    get(sp + vi + 't', () => new VInst(v.trunk, M[v.mat], null, { band: L.palm, castFar: 160 })).add(x, y, z, yaw, s);
+    get(sp + vi + 't', () => new VInst(v.trunk, M[v.mat], M.woodD_palm, { band: L.palm, castFar: 160 })).add(x, y, z, yaw, s);
     get(sp + vi + 'f', () => new VInst(v.fronds, M.frond_palm, M.frondD_palm, { band: L.palm, castFar: 160 })).add(x, y, z, yaw, s);
     get(sp + 'lo', () => new VInst(lib[sp][0].lo, M.frond_palmLo, M.frondD_palmLo, { band: L.palmLo, cell: 450, castFar: 260 })).add(x, y, z, yaw, s);
     return true;
   };
   const addGround = (sp, vi, x, y, z, yaw, s) => { if (gasOut(x, z)) return; VEG.placed.push([sp, x, y, z, s]); const g = lib[sp][vi % lib[sp].length], fr = sp === 'palmetto';
-    get(sp + vi + 'g', () => new VInst(g, fr ? M.frond_ground : M.leaf_ground, fr ? M.frondD_ground : M.leafD_ground, { band: L.ground, castFar: 35 })).add(x, y, z, yaw, s); };
+    get(sp + vi + 'g', () => new VInst(g, fr ? M.frond_ground : M.leaf_ground, fr ? M.frondD_ground : M.leafD_ground, { band: L.ground, castFar: 50 })).add(x, y, z, yaw, s); };
   VEG.addTree = addTree; VEG.addPalm = addPalm; VEG.addGround = addGround;
   // ---- clear carriageways and buildings of trees
   const before = WD.trees.length; for (let i = WD.trees.length - 1; i >= 0; i--) { const t = WD.trees[i]; if (inBld(t[1], t[2]) || (CTY.roadG && CTY.roadG.at(t[1], t[2]))) WD.trees.splice(i, 1); }
@@ -19642,12 +19750,14 @@ vec2 root = aTile.xy + 5.0 + lp; root += (vec2(gh(root), gh(root + 3.1)) - 0.5) 
 vec2 muv = (root - uOrigin) / uSize; vec4 mk = texture2D(uMask, muv); float dens = mk.r, typ = mk.a;
 float d = distance(root, uCam.xz), rb = gh(root + 7.7), rk = gh(root + 1.3);
 // near ring: everything inside uR.y (thinning from uR.x); far ring: from uR.x outward, thinning to nothing at uR.w
-float keep = uRing < 0.5 ? step(rk, 1.0 - smoothstep(uR.x, uR.y, d)) : step(1.0 - smoothstep(uR.x, uR.y, d), rk) * step(rk, 1.0 - smoothstep(uR.z, uR.w, d));
+float kT = 1.25 * (1.0 - smoothstep(uR.x, uR.y, d)), kF = 1.25 * (1.0 - smoothstep(uR.z, uR.w, d));   // each blade grows in and out over its own stretch
+float grow = uRing < 0.5 ? clamp((kT - rk) * 4.0, 0.0, 1.0) : clamp((rk - kT + 0.25) * 4.0, 0.0, 1.0) * clamp((kF - rk) * 4.0, 0.0, 1.0), keep = 1.0;
 float lawn = 1.0 - smoothstep(0.1, 0.3, typ), verge = smoothstep(0.1, 0.3, typ) * (1.0 - smoothstep(0.45, 0.6, typ)), wildg = smoothstep(0.45, 0.6, typ) * (1.0 - smoothstep(0.8, 0.95, typ)), forest = smoothstep(0.8, 0.95, typ);
 float densK = lawn * 1.0 + verge * 0.85 + wildg * 0.75 + forest * 0.4;
 keep *= step(rb, dens * densK * 1.15);
 float hgt = (lawn * (0.07 + 0.08 * aB.z) + verge * (0.18 + 0.28 * aB.z) + wildg * (0.32 + 0.6 * aB.z * aB.z) + forest * (0.2 + 0.35 * aB.z)) * (0.55 + 0.45 * sqrt(dens));
-hgt *= 1.0 - smoothstep(uR.z, uR.w, d) * 0.5;
+if (hgt * keep < 0.02) keep = 0.0;
+hgt *= grow;
 float wid = (lawn * 0.011 + verge * 0.016 + wildg * 0.02 + forest * 0.03) * (0.75 + 0.5 * aB.w) * uWidK;
 // the ground: its height and slope (blades lean a little with the slope, mostly they stand up)
 float gy = hAt(root); vec3 tn = normalize(texture2D(uNrm, muv).xyz * 2.0 - 1.0);
@@ -19661,7 +19771,7 @@ float t = aV.y, curl = (0.15 + 0.35 * aB.w) * (0.4 + wildg + verge * 0.6);
 vec3 bend = (fdir * curl + vec3(wd.x, 0.0, wd.y) * wv * 0.9) * t * t;
 vec3 P = vec3(root.x, gy - 0.05, root.y) + up * (t * hgt) + bend * hgt + side * (aV.x * wid * (1.0 - t * 0.92));
 P.y -= hgt * dot(bend, bend) * 0.35;                           // bending keeps the blade's length: the tip drops
-if (keep < 0.5 || hgt < 0.02 || gy < uWaterY + 0.1) P = vec3(0.0, -1e5, 0.0);
+if (keep < 0.5 || grow < 0.03 || gy < uWaterY + 0.1) P = vec3(0.0, -1e5, 0.0);
 // colour: the ground's own grass colour, its dryness, the blade's own scatter; dark at the root
 vec4 dat = texture2D(uDat, muv); float moist = dat.g; vec2 nuv = root;
 float n1 = texture2D(uNoise, nuv / 460.0).r, n2 = texture2D(uNoise, nuv / 121.0).g;
@@ -29880,12 +29990,12 @@ function gfxApply(){if(!renderer||!sun)return;const g=CFG.gfx;
   window.BAY_WIN=+g.winLights||1;}
 /* ---- the sun's shadow: a tight depth range (so the bias is centimetres, not metres) and snapped to its texels (no shimmer) ---- */
 const _sR=new THREE.Vector3(),_sU=new THREE.Vector3();
-function sunFollowG(x,z){const span=+CFG.gfx.shDist||120,sc=sun.shadow.camera;
+function sunFollowG(x,z){const span=(+CFG.gfx.shDist||120)*1.2,sc=sun.shadow.camera;
   if(sc.left!==-span||sc.near!==40){sc.left=-span;sc.right=span;sc.top=span;sc.bottom=-span;sc.near=40;sc.far=1500;sc.updateProjectionMatrix();}
   const foc=new THREE.Vector3(x,0,z);_sR.crossVectors(SUNDIR,new THREE.Vector3(0,1,0));if(_sR.lengthSq()<1e-6)_sR.set(1,0,0);_sR.normalize();_sU.crossVectors(_sR,SUNDIR).normalize();
   const tex=2*span/sun.shadow.mapSize.x,a=foc.dot(_sR),b=foc.dot(_sU);foc.addScaledVector(_sR,Math.round(a/tex)*tex-a).addScaledVector(_sU,Math.round(b/tex)*tex-b);
   sun.position.copy(foc).addScaledVector(SUNDIR,750);sun.target.position.copy(foc);sun.target.updateMatrixWorld();
-  sun.shadow.bias=-0.00003;sun.shadow.normalBias=0.02+tex*0.6;}
+  sun.shadow.bias=-0.00003;sun.shadow.normalBias=0.02+tex*0.6;window.BAY_SHD[0].x=span;}
 
 /* ---------------------------------------------------------------------------
    Contact shadows: a soft dark patch on the ground under each car and person near you
@@ -29896,12 +30006,12 @@ function blobTex(round){const c=document.createElement('canvas');c.width=c.heigh
   else{x.filter='blur(12px)';x.fillStyle='rgba(0,0,0,.9)';x.fillRect(20,26,88,76);x.filter='none';}
   const t=new THREE.CanvasTexture(c);return t;}
 function blobMats(){if(BLOB.carM)return;const mk=t=>new THREE.MeshBasicMaterial({map:t,color:0x000000,transparent:true,depthWrite:false,opacity:0.5,polygonOffset:true,polygonOffsetFactor:-2,polygonOffsetUnits:-2,fog:true});
-  BLOB.carM=mk(blobTex(false));BLOB.pedM=mk(blobTex(true));}
+  BLOB.carM=lodMat(mk(blobTex(false)));BLOB.pedM=mk(blobTex(true));}
 const BLOBGEO=new THREE.PlaneGeometry(1,1).rotateX(-Math.PI/2);
 function blobFor(parent,w,l,ped){blobMats();const m=new THREE.Mesh(BLOBGEO,ped?BLOB.pedM:BLOB.carM);m.scale.set(l,1,w);m.position.y=ped?0.025:0.04;m.renderOrder=1;m.userData.blob=true;m.castShadow=false;m.receiveShadow=false;parent.add(m);return m;}
 function blobsStep(){const on=!!CFG.gfx.contact;blobMats();const sh=sun.castShadow&&sun.intensity>0.5;BLOB.carM.opacity=sh?0.55:0.75;BLOB.pedM.opacity=sh?0.35:0.6;
   const cp=camera.position;
-  for(const a of TR.cars()){if(!a.root)continue;if(!a._blob){if(!on)continue;a._blob=blobFor(a.root,(a.halfWid||0.9)*2+0.5,(a.halfLen||2.2)*2+0.6);}a._blob.visible=on&&Math.hypot(a.x-cp.x,a.z-cp.z)<140;}
+  for(const a of TR.cars()){if(!a.root)continue;if(!a._blob){if(!on)continue;a._blob=blobFor(a.root,(a.halfWid||0.9)*2+0.5,(a.halfLen||2.2)*2+0.6);a._blob.lodD=[95,138];}a._blob.visible=on&&Math.hypot(a.x-cp.x,a.z-cp.z)<140;}
   for(const v of CARS){if(!v.node)continue;if(!v._blob){if(!on)continue;v._blob=blobFor(v.node,v.halfWid*2/0.9+0.4,v.halfLen*2+0.5);}v._blob.visible=on&&v.alive;}
   for(const p of PEDS){if(!p._blob||p._blob.parent!==p.node){if(!on)continue;p._blob=blobFor(p.node,0.75,0.75,true);}p._blob.visible=on&&p.mode!=='rag';}
   for(const V of VICTIMS){if(!V._blob||V._blob.parent!==V.node){if(!on)continue;V._blob=blobFor(V.node,0.75,0.75,true);}V._blob.visible=on&&V.mode==='run';}
@@ -30009,16 +30119,19 @@ function lightsFrame(){if(!LT.list.length||!todNow||!todNow.lamps){return;}const
   // traffic headlights: the nearest cars with their lights on, in front of you
   if(LT.cars.length){const cp=camera.position,fw=camera.getWorldDirection(_GV());const C=[];
     for(const a of TR.cars()){if(!a.glow||!a.litH||!a.root.visible)continue;const dx=a.x-cp.x,dz=a.z-cp.z,d=Math.hypot(dx,dz);if(d>110)continue;C.push([d-(dx*fw.x+dz*fw.z>0?0:40),a]);}
-    C.sort((p,q)=>p[0]-q[0]);LT.cars.forEach((l,i)=>{const e=C[i];if(!e){l.intensity=0;return;}const a=e[1],h=a.glow.head;a.root.updateMatrixWorld();
+    C.sort((p,q)=>p[0]-q[0]);
+    // a light stays with its car; when the car is no longer among the nearest it fades out, then moves on and fades in
+    const top=C.slice(0,LT.cars.length);LT.cars.forEach(l=>{l._e=l._a?C.find(e=>e[1]===l._a):null;l._in=!!l._e&&top.includes(l._e);if(!l._e||(!l._in&&l._k<0.03)){l._a=null;l._k=0;}});
+    LT.cars.forEach(l=>{if(!l._a){const e=top.find(q=>!LT.cars.some(o=>o._a===q[1]));if(e){l._a=e[1];l._e=e;l._in=true;l._k=0;}}const e=l._a&&l._e;if(!e){l.intensity=0;return;}l._k+=((l._in?1:0)-l._k)*0.12;const a=e[1],h=a.glow.head;a.root.updateMatrixWorld();
       const p=h[0].position.clone().add(h[1].position).multiplyScalar(0.5);l.position.copy(a.root.localToWorld(p.clone()));l.target.position.copy(a.root.localToWorld(p.clone().add(new THREE.Vector3(20,-1.4,0))));l.target.updateMatrixWorld();
-      l.intensity=(a.high?2.2:1.3)*clamp(1.4-e[0]/110,0,1);});}}
+      l.intensity=l._k*(a.high?2.2:1.3)*clamp(1.4-e[0]/110,0,1);});}}
 
 /* ---------------------------------------------------------------------------
    Volumetric beams: headlights, and street lamps, lighting the air
 --------------------------------------------------------------------------- */
 const BEAM={mat:null,lampMat:null,list:[],lamps:null,t:0};
-function beamMat(axisY){return new THREE.ShaderMaterial({uniforms:{uColor:{value:new THREE.Color(0xfff3dc)},uI:{value:0.12}},transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,side:THREE.DoubleSide,
-  vertexShader:`varying float vT; varying vec3 vN; varying vec3 vV; varying vec3 vC;
+function beamMat(axisY){return new THREE.ShaderMaterial({uniforms:{uColor:{value:new THREE.Color(0xfff3dc)},uI:{value:0.12},uEnd:{value:axisY?238:156}},transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,side:THREE.DoubleSide,
+  vertexShader:`uniform float uEnd; varying float vT; varying vec3 vN; varying vec3 vV; varying vec3 vC;
     void main(){ vec3 p = position; vec3 n = normal; vC = vec3(1.0);
       #ifdef USE_INSTANCING
         p = (instanceMatrix * vec4(position,1.0)).xyz; n = mat3(instanceMatrix) * normal;
@@ -30027,7 +30140,7 @@ function beamMat(axisY){return new THREE.ShaderMaterial({uniforms:{uColor:{value
         vC = instanceColor;
       #endif
       vT = ${axisY?'-position.y':'position.x'};
-      vec4 mv = modelViewMatrix * vec4(p,1.0); vN = normalize(normalMatrix * n); vV = normalize(-mv.xyz); gl_Position = projectionMatrix * mv; }`,
+      vec4 mv = modelViewMatrix * vec4(p,1.0); vN = normalize(normalMatrix * n); vV = normalize(-mv.xyz); vC *= 1.0 - smoothstep(uEnd * 0.72, uEnd, length(mv.xyz)); gl_Position = projectionMatrix * mv; }`,
   fragmentShader:`uniform vec3 uColor; uniform float uI; varying float vT; varying vec3 vN; varying vec3 vV; varying vec3 vC;
     void main(){ float edge = pow(abs(dot(normalize(vN), normalize(vV))), 1.6); float fall = pow(clamp(1.0 - vT, 0.0, 1.0), 1.7) * smoothstep(0.0, 0.08, vT);
       gl_FragColor = vec4(uColor * vC * uI * edge * fall, 1.0); }`});}
@@ -30101,7 +30214,7 @@ function windowsStep(t){const amt=+CFG.gfx.winLights||1;FAC_MATS.forEach(m=>{con
    pass of all) and the street lamps' (they never move; only what passes under them does). Your headlights' map moves
    with you, so it is drawn every frame. In photo mode everything is drawn every frame. ---- */
 const SHF={n:0};
-function shadowRates(){SHF.n++;const night=!!(todNow&&todNow.lamps>0),full=!night||(typeof PHOTO!=='undefined'&&PHOTO.on);
+function shadowRates(){SHF.n++;const night=!!(todNow&&todNow.lamps>0),full=!night||(typeof PHOTO!=='undefined'&&PHOTO.on)||renderer.getPixelRatio()>=Math.min(1.75,devicePixelRatio||1)-0.01;   // half rate only while the picture is being scaled down to keep up
   const sp=DRIVE&&DRIVE.ph?Math.hypot(DRIVE.ph.u,DRIVE.ph.v):0;
   const mv=Math.max(sp,ME.it&&!DRIVE?Math.hypot(PED.u||0,PED.v||0):0);sun.shadow.autoUpdate=full||mv>4;if(!sun.shadow.autoUpdate)sun.shadow.needsUpdate=(SHF.n&1)===0;
   // the street lamps' shadows are drawn every frame: at half rate a car's shadow under a lamp trailed behind it
@@ -30233,7 +30346,7 @@ function wreflStep(){if(!WREF.rt)return;const U=WATER.uniforms;WREF.n++;
    Past about 30 m the little ones (eyes, brows, buttons, fingers' details) are too small to see and are skipped;
    past 45 m nobody casts a shadow (the contact patch under them stays). The set of people is gathered every couple of seconds; each frame does a quarter of them.
 --------------------------------------------------------------------------- */
-const NLOD={list:[],scanT:0,i:0,near:30,shadow:45};
+const NLOD={list:[],scanT:0,i:0,near:36,shadow:62};
 function npcLodScan(){const L=[];scene.traverse(o=>{if(!o.userData||!o.userData.npc||o.userData.npcLod===false)return;let R=o.userData.lod;
     if(!R){const small=[],all=[];o.updateMatrixWorld(true);const s=new THREE.Vector3();
       o.traverse(m=>{if(!m.isMesh||!m.geometry)return;all.push(m);const g=m.geometry;if(!g.boundingSphere)g.computeBoundingSphere();m.getWorldScale(s);if(g.boundingSphere.radius*Math.max(s.x,s.y,s.z)<0.055)small.push(m);});
@@ -30243,7 +30356,10 @@ function npcLodStep(dt){NLOD.scanT-=dt;if(NLOD.scanT<=0){NLOD.scanT=2;try{npcLod
   const L=NLOD.list,n=L.length;if(!n)return;const per=Math.max(8,Math.ceil(n/4)),cp=camera.position,w=new THREE.Vector3();
   const me=ME.it&&ME.it.g;
   for(let k=0;k<per&&k<n;k++){const o=L[(NLOD.i+k)%n],R=o.userData.lod;if(!R||!o.parent)continue;o.getWorldPosition(w);const d=w.distanceTo(cp)/((camera.zoom||1)*Math.max(0.4,56/camera.fov));
-    const st=o===me||PHOTO.on?0:d<NLOD.near?0:d<NLOD.shadow?1:2;if(st===R.st)continue;
+    const st=o===me||PHOTO.on?0:d<NLOD.near?0:d<NLOD.shadow?1:2;
+    // the shadow thins out over the last stretch before it goes
+    {const f=st===1?clamp((d-42)/(NLOD.shadow-43),0,1):0;if(f!==(R.sf||0)){R.sf=f;for(const m of R.all){if(m.lodSh==null&&m.customDepthMaterial)continue;if(f>0){m.lodSh=f;m.customDepthMaterial=lodDepth(m.isSkinnedMesh);}else if(m.lodSh!=null){m.lodSh=null;m.customDepthMaterial=undefined;}}}}
+    if(st===R.st)continue;
     // small parts: hidden from 30 m (and back when you're close again; anything the game hid itself stays hidden)
     for(const m of R.small){if(st>=1){if(m.visible){m.visible=false;m.userData.lodHid=true;}}else if(m.userData.lodHid){m.visible=true;m.userData.lodHid=false;}}
     for(let i=0;i<R.all.length;i++){const m=R.all[i];if(st===2)m.castShadow=false;else if(R.st===2||R.st===-1)m.castShadow=R.cast[i];}
