@@ -10065,6 +10065,7 @@ function emMaterial(){if(EM_MAT)return EM_MAT;
   EM_MAT.extensions={derivatives:true};
   window.BAY_EMU=EM_MAT.uniforms;
   return EM_MAT;}
+window.BAY_EMFL=()=>emFlareMat();
 function emFlareMat(){if(EM_FLM)return EM_FLM;
   EM_FLM=new TH.ShaderMaterial({uniforms:{uScale:{value:400}},transparent:true,depthWrite:false,blending:TH.AdditiveBlending,
     vertexShader:'attribute vec3 col;attribute float al;attribute float sz;varying vec3 vC;varying float vA;uniform float uScale;'+
@@ -15900,8 +15901,46 @@ function lodMat(m){if(m&&!Array.isArray(m)&&!(m.defines&&m.defines.LODF)){m.defi
 const _lodDM={};function lodDepth(skinned){const k=skinned?1:0;return _lodDM[k]||(_lodDM[k]=lodMat(new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking,skinning:!!skinned})));}
 function lodHook(R){const gl=R.getContext(),lp=gl.linkProgram,z=()=>gl.vertexAttrib4f(15,0,0,0,0);
   gl.linkProgram=function(p){gl.bindAttribLocation(p,15,'aFade');return lp.call(gl,p);};z();R.domElement.addEventListener('webglcontextrestored',z);
-  const r0=R.renderBufferDirect;R.renderBufferDirect=function(cam,sc,geo,mat,o,grp){const sh=sc===null,A=sh?o.lodSh:o.lodA,D=sh?null:o.lodD;if(!A&&!D)return r0(cam,sc,geo,mat,o,grp);
+  const r0=R.renderBufferDirect;R.renderBufferDirect=function(cam,sc,geo,mat,o,grp){if(o.isInstancedMesh&&instHidden(cam,o,sc===null))return;const sh=sc===null,A=sh?o.lodSh:o.lodA,D=sh?null:o.lodD;if(!A&&!D)return r0(cam,sc,geo,mat,o,grp);
     gl.vertexAttrib4f(15,A||0,D?D[0]:0,D?D[1]:0,0);r0(cam,sc,geo,mat,o,grp);z();};}
+/* three never culls an InstancedMesh (it doesn't know where the copies are), so every batch of trees, benches, bins and lamps
+   was drawn in every pass: also into the shadow map of a street lamp that reaches 24 m. Here each batch gets one sphere round
+   all its copies, tested against the camera or light being drawn for; for a small light, copy by copy as well. Batches the
+   game re-packs itself every frame (effects) are left alone. The sphere is made again when the copies change. */
+const ICULL={on:true,fr:new THREE.Frustum(),m:new THREE.Matrix4(),cam:null,k:new Float64Array(8),v:new THREE.Vector3(),s:new THREE.Sphere(),gr:new WeakMap()};
+function instGeoR(g){let r=ICULL.gr.get(g);if(r==null){const a=g.attributes.position;let q=0;for(let i=0;i<a.count;i++){const x=a.getX(i),y=a.getY(i),z=a.getZ(i);q=Math.max(q,x*x+y*y+z*z);}r=Math.sqrt(q)*1.08+0.3;ICULL.gr.set(g,r);}return r;}   // (a little over: the wind moves the leaves)
+function instScale(A,o){return Math.sqrt(Math.max(A[o]*A[o]+A[o+1]*A[o+1]+A[o+2]*A[o+2],A[o+4]*A[o+4]+A[o+5]*A[o+5]+A[o+6]*A[o+6],A[o+8]*A[o+8]+A[o+9]*A[o+9]+A[o+10]*A[o+10]));}
+function instHidden(cam,o,shadow){if(!ICULL.on||!o.count)return false;const ud=o.userData,im=o.instanceMatrix;
+  if(ud.fx||(im.usage!==THREE.StaticDrawUsage&&!ud.vegNear)||!o.geometry.attributes.position||o.geometry.isInstancedBufferGeometry)return false;
+  const A=im.array,n=o.count;let B=ud.icull;
+  if(!B||B.ver!==im.version||B.n!==n){let x0=1e9,y0=1e9,z0=1e9,x1=-1e9,y1=-1e9,z1=-1e9,ms=0;for(let i=0,p=0;i<n;i++,p+=16){const x=A[p+12],y=A[p+13],z=A[p+14];if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;if(z<z0)z0=z;if(z>z1)z1=z;const s=instScale(A,p);if(s>ms)ms=s;}
+    B=ud.icull={ver:im.version,n,r:Math.hypot(x1-x0,y1-y0,z1-z0)/2+instGeoR(o.geometry)*ms,x:(x0+x1)/2,y:(y0+y1)/2,z:(z0+z1)/2};}
+  if(!isFinite(B.r))return false;
+  // the planes of what's being drawn for (kept while it's the same view)
+  const I=ICULL,W=cam.matrixWorldInverse.elements,P=cam.projectionMatrix.elements,K=I.k;
+  if(I.cam!==cam||K[0]!==W[12]||K[1]!==W[13]||K[2]!==W[14]||K[3]!==W[0]||K[4]!==W[8]||K[5]!==W[9]||K[6]!==P[0]||K[7]!==P[10]){I.cam=cam;K[0]=W[12];K[1]=W[13];K[2]=W[14];K[3]=W[0];K[4]=W[8];K[5]=W[9];K[6]=P[0];K[7]=P[10];
+    I.m.multiplyMatrices(cam.projectionMatrix,cam.matrixWorldInverse);I.fr.setFromProjectionMatrix(I.m);}
+  const M=o.matrixWorld,s=I.s,ws=M.getMaxScaleOnAxis();s.center.set(B.x,B.y,B.z).applyMatrix4(M);s.radius=B.r*ws;if(!I.fr.intersectsSphere(s))return true;
+  const D=shadow?null:o.lodD,small=shadow&&cam.isPerspectiveCamera&&cam.far<=120;if(!small&&n>500)return false;const far=small?cam.far:D?D[1]:1e9;   // (past lodD's end the shader has thrown the copy away already)
+  // a lamp or headlight: does any one copy reach into its light?
+  const g=instGeoR(o.geometry)*ws,E=cam.matrixWorld.elements,lx=E[12],ly=E[13],lz=E[14];
+  for(let i=0,p=0;i<n;i++,p+=16){const c=s.center.set(A[p+12],A[p+13],A[p+14]).applyMatrix4(M),r=g*instScale(A,p),dx=c.x-lx,dy=c.y-ly,dz=c.z-lz,R=small?far+r:far;if(dx*dx+dy*dy+dz*dz>R*R)continue;s.radius=r;if(I.fr.intersectsSphere(s))return false;}
+  return true;}
+/* a street lamp's or headlight's shadow map only looks at what could be in its light: the cars and people near it, and of the
+   city the parts that reach it (kept while the light stays about where it is) */
+function shadowNear(R){const SM=R.shadowMap,s0=SM.render,kept=new WeakMap(),v=new THREE.Vector3();
+  const reach=(g,p,far)=>g.children.filter(o=>{if(!o.isMesh||o.children.length||!o.geometry)return true;
+    if(o.isInstancedMesh){if(o.userData.vegNear||o.instanceMatrix.usage!==THREE.StaticDrawUsage||!o.geometry.attributes.position)return true;const A=o.instanceMatrix.array,r=instGeoR(o.geometry);
+      for(let i=0,q=0;i<o.count;i++,q+=16){const x=A[q+12]-p.x,y=A[q+13]-p.y,z=A[q+14]-p.z,d=far+r*instScale(A,q);if(!(x*x+y*y+z*z>d*d))return true;}return false;}
+    if(!o.frustumCulled)return true;const G=o.geometry;if(!G.boundingSphere)G.computeBoundingSphere();v.copy(G.boundingSphere.center).applyMatrix4(o.matrixWorld);return !(v.distanceTo(p)>far+G.boundingSphere.radius*o.matrixWorld.getMaxScaleOnAxis());});
+  const fixed=g=>{if(g.isMesh||g.children.length<100)return false;const E=g.matrixWorld.elements;for(let i=0;i<16;i++)if(E[i]!==(i%5?0:1))return false;return true;};
+  const near=(l,sc)=>{const p=v.setFromMatrixPosition(l.matrixWorld).clone(),far=l.shadow.camera.far,out=[];let K=kept.get(l);if(!K||K.p.distanceToSquared(p)>9||performance.now()-K.t>4000)kept.set(l,K={p,t:performance.now(),g:new Map()});
+    for(const c of sc.children){if(!c.visible)continue;if(c._shR){const q=c.position;if(Math.hypot(q.x-p.x,q.y-p.y,q.z-p.z)>far+c._shR)continue;}
+      else if(fixed(c)){let k=K.g.get(c);if(!k||k.n!==c.children.length)K.g.set(c,k={n:c.children.length,visible:true,layers:c.layers,children:reach(c,K.p,far+3.5)});out.push(k);continue;}
+      out.push(c);}
+    return {visible:true,layers:sc.layers,children:out};};
+  SM.render=function(L,sc,cm){if(!ICULL.on||!SM.enabled||sc!==scene||(!SM.autoUpdate&&!SM.needsUpdate))return s0.call(SM,L,sc,cm);const nu=SM.needsUpdate;
+    for(const l of L){if(!l.shadow.autoUpdate&&!l.shadow.needsUpdate)continue;SM.needsUpdate=nu;s0.call(SM,[l],l.isSpotLight?near(l,sc):sc,cm);}SM.needsUpdate=false;};}
 window.BAY_SHD=[new THREE.Vector4(0,0,0,0)];   // x: how far the sun's shadows reach
 { const SC = THREE.ShaderChunk, copy = THREE.MeshStandardMaterial.prototype.copy;
   THREE.MeshStandardMaterial.prototype.copy = function (m) { copy.call(this, m); if (m.defines && m.defines.LODF) this.defines.LODF = 1; return this; };
@@ -16080,7 +16119,7 @@ let renderer, scene, camera, sun, hemi, sky, pmrem, envRT = null, STARS = null, 
 const stage = $('stage');
 function initRenderer() {
   renderer = new TH.WebGLRenderer({ antialias: (() => { try { const s = JSON.parse(localStorage.getItem('bayshore.settings') || 'null'), g = s && s.gfx; return !(g ? g.post !== false : true); } catch (e) { return true; } })(), powerPreference: 'high-performance', stencil: false, logarithmicDepthBuffer: false });
-  lodHook(renderer);
+  lodHook(renderer);shadowNear(renderer);
   renderer.setPixelRatio(Math.min(1.75, devicePixelRatio || 1));
   renderer.debug.checkShaderErrors = /[?&]debug/.test(location.search);   // (?debug: report shader errors)
   renderer.outputEncoding = TH.sRGBEncoding; renderer.toneMapping = TH.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.55;
@@ -20853,7 +20892,7 @@ async function afterWorld(){
   try{['pentastar','crownvic'].forEach(n=>{});}catch(e){}
   startMenu();}
 // compile every car's materials once, out of sight, so the first car on screen doesn't stall a frame
-async function warmUp(){try{applyGfx();}catch(e){console.warn('warm gfx',e);}const tmp=[];let all=[];
+async function warmUp(){try{applyGfx();}catch(e){console.warn('warm gfx',e);}const tmp=[];let all=[];const rdy0=REFL.ready;
   try{Object.values(TR.templates()).forEach(T=>{if(!T||!T.grp)return;const c=T.grp.clone();c.position.set(camera.position.x,-80,camera.position.z);scene.add(c);tmp.push(c);});
   Object.values(POOL).forEach(v=>{v.node.visible=true;});Object.values(SPARE).forEach(v=>{v.node.visible=true;});
   // the crash shaders too (glass pieces, scuffs, cracks), so the first crash doesn't stall building them
@@ -20861,6 +20900,15 @@ async function warmUp(){try{applyGfx();}catch(e){console.warn('warm gfx',e);}con
     const pg=new THREE.PlaneGeometry(0.5,0.5);[scratchTex(),crackTex()].forEach((tex,i)=>{const mat=i?new THREE.MeshBasicMaterial({map:tex,transparent:true,depthWrite:false,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-8,polygonOffsetUnits:-8})
       :new THREE.MeshStandardMaterial({map:tex,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-4,polygonOffsetUnits:-4,roughness:0.6,metalness:0.2});const d=new THREE.Mesh(pg,mat);tmp.push(d);scene.add(d);});}catch(e){console.warn('warm crash',e);}
   try{spotWarm(tmp);}catch(e){console.warn('spot warm',e);}
+  try{HELI.spare=[0,1].map(()=>HELIMOD.buildPoliceHeli(HELIMOD.HELI_LIVERIES[0]));HELI.spare.forEach(o=>{scene.add(o.grp);tmp.push(o.grp);});
+    const fg=new THREE.BufferGeometry();[['position',3],['col',3],['al',1],['sz',1]].forEach(([k,n])=>fg.setAttribute(k,new THREE.BufferAttribute(new Float32Array(n),n)));const fp=new THREE.Points(fg,window.BAY_EMFL());fp.frustumCulled=false;scene.add(fp);tmp.push(fp);}catch(e){console.warn('police warm',e);}
+  try{const cg=new THREE.PlaneGeometry(0.4,0.4);cg.setAttribute('color',new THREE.BufferAttribute(new Float32Array(12).fill(0.5),3));const pg=new THREE.PlaneGeometry(0.4,0.4),tx=canvasTex(4,4,()=>{}),put=o=>{scene.add(o);tmp.push(o);return o;},grp=o=>{const G=new THREE.Group();G.add(o);put(G);return o;};
+    grp(new THREE.Mesh(cg,lodMat(new THREE.MeshStandardMaterial({vertexColors:true,roughness:0.5,metalness:0.25,side:THREE.DoubleSide}))));
+    grp(new THREE.Mesh(pg,lodMat(new THREE.MeshStandardMaterial({roughness:0.32,metalness:0.45,side:THREE.DoubleSide}))));
+    grp(new THREE.Mesh(pg,lodMat(new THREE.MeshBasicMaterial({map:tx,transparent:true,depthWrite:false}))));
+    grp(new THREE.Sprite(new THREE.SpriteMaterial({map:tx,transparent:true,blending:THREE.AdditiveBlending,depthWrite:false})));
+    {const G=new THREE.Group();blobFor(G,0.5,0.5,true);blobFor(G,0.5,0.5,false);put(G);}
+    beamsSetup();if(BEAM.mat)grp(new THREE.Mesh(BEAMGEO_X,BEAM.mat));}catch(e){console.warn('night warm',e);}
   try{const f1=new THREE.Vector3();camera.getWorldDirection(f1);kmWarm(tmp,camera.position.clone().addScaledVector(f1,4),scene);}catch(e){console.warn('kit warm',e);}
   try{const f0=new THREE.Vector3();camera.getWorldDirection(f0);fxWarm(true,camera.position.clone().addScaledVector(f0,6));}catch(e){console.warn('fx warm',e);}
   // every car (traffic stand-ins and your own) right in front of the camera, behind the loading screen
@@ -20868,10 +20916,15 @@ async function warmUp(){try{applyGfx();}catch(e){console.warn('warm gfx',e);}con
   all.forEach((o,i)=>{const d=8+(i%6)*5,sx=((i/6|0)-1)*5;o.position.set(c0.x+f.x*d-f.z*sx,c0.y-1.5,c0.z+f.z*d+f.x*sx);o.updateMatrixWorld(true);});
   // queue every version the game will draw with: straight to the screen, into the post-processing buffer, and the cars
   // with their live reflection
-  shaderQueue();if(REFL.rt)all.forEach(o=>reflMats(o,true));shaderQueue();}catch(e){console.warn('warm queue',e);}
+  REFL.ready=!!REFL.rt;   // (the picture isn't drawn yet, but the shaders that use it can be built; before this they were skipped)
+  const queue=()=>{shaderQueue();if(REFL.rt){all.forEach(o=>reflMats(o,true));shaderQueue();}};queue();
+  // the lights differ between day and night, and each needs its own shaders: the other set now, not at the first nightfall
+  const T0=todNow;try{if(!(T0&&T0.lamps>0)){todNow=TOD.night;try{beamsStep(1);lpoolStep(1);lglowStep();}catch(e){console.warn('night warm',e);}finally{todNow=T0;}}
+    lightsSync(!(T0&&T0.lamps>0));if(REFL.rt)all.forEach(o=>reflMats(o,false));queue();}finally{lightsSync();try{beamsStep(1);lpoolStep(1);lglowStep();}catch(e){}}queue();}catch(e){console.warn('warm queue',e);}
   await shaderWait('Warming up the shaders');
   // then one real frame (uploads the geometry and textures, builds the shadow shaders) and one through the post chain
   try{if(CFG.gfx.post&&POST&&POST.c)renderFrame();else renderer.render(scene,camera);}catch(e){console.warn('warm frame',e);}
+  REFL.ready=rdy0;try{if(REFL.rt)all.forEach(o=>reflMats(o,true));}catch(e){}
   try{fxWarm(false);}catch(e){}try{if(DMG.shards)DMG.shards.count=0;if(REFL.rt)tmp.forEach(c=>reflMats(c,false));tmp.forEach(c=>scene.remove(c));[...Object.values(POOL),...Object.values(SPARE)].forEach(v=>{v.node.visible=false;v.node.position.set(0,-200,0);});sparkSprite();}catch(e){console.warn(e);}}
 // queue the compiles for everything visible, for where the game draws: the post-processing buffer, or the screen when
 // post-processing is off (no drawing, no waiting)
@@ -24808,7 +24861,7 @@ function fxSprite(tex,pos,vel,size,life,opacity,color,add,grow,rise){const e=FX.
 function fxSmoke(pos,vel,size,life,op,col){if(!FX.ok)return;fxSprite(FX.tex.smoke,pos,vel,size,life,op,col,false,2.4,0.15);}
 function fxFlash(M,D,W,gunG){if(!FX.ok)return;const s=W.flash*whOf(W.id).flash*(Math.random()<0.22?0.65:0.9+Math.random()*0.25);const e=fxSprite(FX.tex.flash,M.clone().addScaledVector(D,s*0.3),new THREE.Vector3(),s*(0.8+Math.random()*0.5),0.045,1,0xffffff,true,1.2);
   fxSprite(FX.tex.flash,M.clone().addScaledVector(D,s*0.9),new THREE.Vector3(),s*0.6,0.035,0.8,0xffd27a,true,1);
-  FX.light.position.copy(M).addScaledVector(D,0.2);FX.light.intensity=whOf(W.id).flashL*(0.75+Math.random()*0.45);FX.light.color.setHSL(0.085+Math.random()*0.035,1,0.6+Math.random()*0.08);FX.lightT=0.06;
+  if(!FX.boom){FX.light.position.copy(M).addScaledVector(D,0.2);FX.light.intensity=whOf(W.id).flashL*(0.75+Math.random()*0.45);FX.light.color.setHSL(0.085+Math.random()*0.035,1,0.6+Math.random()*0.08);FX.lightT=0.06;}
   for(let i=0;i<(W.rifle?4:3);i++)fxSmoke(M.clone().addScaledVector(D,0.05+i*0.06),D.clone().multiplyScalar(0.6+Math.random()*0.8).add(new THREE.Vector3((Math.random()-0.5)*0.3,0.15+Math.random()*0.2,(Math.random()-0.5)*0.3)),0.07+Math.random()*0.05,0.9+Math.random()*0.6,0.33,0xd0d0d0);
   for(let i=0;i<4;i++)fxPt(FX.pts,M,D.clone().multiplyScalar(6+Math.random()*6).add(_V().set(Math.random()-0.5,Math.random()-0.5,Math.random()-0.5).multiplyScalar(3)),0.05,0xffc060,0);}
 function fxPt(S,pos,vel,life,col,grav,kind){if(S.L.length>=S.n)S.L.shift();S.L.push({x:pos.x,y:pos.y,z:pos.z,vx:vel.x,vy:vel.y,vz:vel.z,t:0,life,c:new THREE.Color(col),g:grav==null?9.81:grav,kind});}
@@ -24854,7 +24907,8 @@ function fxWarm(on,at){if(!FX.ok)return;if(on){FX.warm=[];const p=at.clone();
 function fxClear(){if(!FX.ok)return;try{fxDecalIClear();}catch(e){}try{(FX.bb||new Map()).forEach(B=>{B.n=0;B.g.instanceCount=0;B.mesh.visible=false;});}catch(e){}FX.decals.forEach(o=>{if(o.parent)o.parent.remove(o);(FX.dfree||(FX.dfree=[])).push(o);});FX.decals.length=0;GUNS_DROP.forEach(q=>{if(q.m.parent)q.m.parent.remove(q.m);});GUNS_DROP.length=0;FX.caseL.length=0;FX.pts.L.length=0;FX.bits.L.length=0;POOLS.length=0;FX.sprites.forEach(e=>{e.on=false;e.s.visible=false;});}
 const _cm=new THREE.Matrix4(),_cs=new THREE.Vector3(),_cp=new THREE.Vector3(),_cq=new THREE.Quaternion();
 function fxStep(dt){try{intStep(dt);}catch(e){}if(!FX.ok)return;
-  if(FX.lightT>0){FX.lightT-=dt;FX.light.intensity*=0.45;if(FX.lightT<=0)FX.light.intensity=0;}
+  if(FX.boom){const b=FX.boom;b.k-=dt*2.4;if(b.k>0)FX.light.intensity=40*b.big*b.k*b.k;else{FX.boom=null;FX.lightT=0;FX.light.intensity=0;FX.light.distance=9;}}
+  else if(FX.lightT>0){FX.lightT-=dt;FX.light.intensity*=0.45;if(FX.lightT<=0)FX.light.intensity=0;}
   for(const e of FX.sprites){if(!e.on)continue;e.t+=dt;const u=e.t/e.life;if(u>=1){e.on=false;e.s.visible=false;continue;}const s=e.s;
     e.v.multiplyScalar(Math.exp(-dt*2.5));e.v.y+=e.rise*dt;s.position.addScaledVector(e.v,dt);s.scale.setScalar(e.size*(1+(e.grow-1)*Math.sqrt(u)));s.material.opacity=e.o0*(1-u)*(u<0.1?u/0.1*0.5+0.5:1);}
   fxBBFlush();
@@ -28895,7 +28949,8 @@ return {buildPoliceHeli,HELI_LIVERIES,HPX};})();
 const HELI={list:[],id:0,used4:false,used6:false,tpl:null,second:0,dbg:{}};
 const HELI_SEATS={pilot:[60,13],tfo:[60,-13]};
 function heliPx(v){return v*HELIMOD.HPX;}
-function heliMake(gun){const o=HELIMOD.buildPoliceHeli(HELIMOD.HELI_LIVERIES[0]);const node=o.grp;scene.add(node);
+function heliMake(gun){const o=HELI.spare&&HELI.spare.pop()||HELIMOD.buildPoliceHeli(HELIMOD.HELI_LIVERIES[0]);const node=o.grp;node.position.set(0,0,0);scene.add(node);
+  try{const s=new THREE.Vector3();node.updateMatrixWorld(true);node.traverse(m=>{if(!m.isMesh||!m.castShadow)return;const g=m.geometry;if(!g.boundingSphere)g.computeBoundingSphere();m.getWorldScale(s);if(g.boundingSphere.radius*Math.max(s.x,s.y,s.z)<0.25)m.castShadow=false;});}catch(e){}
   node.rotation.order='YZX';
   const H={id:++HELI.id,o,node,gun:!!gun,x:0,y:0,z:0,psi:0,vx:0,vy:0,vz:0,bank:0,pitch:0,st:'in',t:0,th:Math.random()*6.28,hp:100,crew:[],panes:new Map(),rpm:1,orbitDir:Math.random()<0.5?1:-1,
     meshes:[],glassM:o.M.glass,spin:0,fire:0};
@@ -28999,10 +29054,14 @@ function fxBoom(P,big){big=big||1;
     for(let i=0;i<26*big;i++)fxSprite(FX.tex.smoke,P.clone().add(V3().set((Math.random()-0.5)*3,Math.random()*2,(Math.random()-0.5)*3)),V3().set((Math.random()-0.5)*2,2+Math.random()*3,(Math.random()-0.5)*2),(2+Math.random()*2)*big,4+Math.random()*4,0.75,0x1d1c1b,false,2.2,0.8);
     for(let i=0;i<40*big;i++){const r=V3().set(Math.random()-0.5,Math.random()*0.9,Math.random()-0.5).normalize().multiplyScalar(8+Math.random()*16);fxPt(FX.bits,P.clone(),r,1.5+Math.random()*1.5,Math.random()<0.5?0x2a2a2a:0x555555);}
     for(let i=0;i<40*big;i++){const r=V3().set(Math.random()-0.5,Math.random()*0.8,Math.random()-0.5).normalize().multiplyScalar(6+Math.random()*14);fxPt(FX.pts,P.clone(),r,0.4+Math.random()*0.8,Math.random()<0.5?0xffe6a0:0xffa040,6);}}
-  try{const l=new THREE.PointLight(0xffa040,40*big,60*big,2);l.position.copy(P);scene.add(l);let k=1;const f=()=>{k-=0.04;l.intensity=Math.max(0,40*big*k*k);if(k>0)requestAnimationFrame(f);else scene.remove(l);};requestAnimationFrame(f);}catch(e){}
+  // (the gun flash's light, not a new one: a light added to the scene makes the shader of everything be built again)
+  if(FX.ok&&FX.light){const l=FX.light;FX.boom={k:1,big};l.position.copy(P);l.color.setHex(0xffa040);l.distance=60*big;l.intensity=40*big;}
   try{if(sndOK()){const t=DAC.currentTime,k=Math.min(1,60/Math.max(10,camera.position.distanceTo(P)));thump(t,90,30,1.4,1.2*k);burst(t,0.5,400,0.6,0.9*k,'lowpass');burst(t+0.05,1.6,180,0.5,0.7*k,'lowpass');burst(t,0.25,2400,0.7,0.35*k);}}catch(e){}
   try{intNearMiss(camera.position.distanceTo(P)*0.25,true);}catch(e){}}
-function heliRemove(H){const i=HELI.list.indexOf(H);if(i>=0)HELI.list.splice(i,1);if(H.node.parent)H.node.parent.remove(H.node);try{if(H.voice){const V=H.voice;V.g.gain.setTargetAtTime(0,DAC.currentTime,0.05);setTimeout(()=>{try{V.src.stop();V.lfo.stop();}catch(e){}},300);}}catch(e){}}
+function heliRemove(H){const i=HELI.list.indexOf(H);if(i>=0)HELI.list.splice(i,1);if(H.node.parent)H.node.parent.remove(H.node);
+  // one that flew off whole is kept for the next time (building one stops the game for a quarter of a second)
+  try{if(H.hp>=100&&!H.panes.size&&!H.crew.some(c=>c.dead||c.hp<100)&&HELI.spare&&HELI.spare.length<3){H.crew.forEach(c=>{if(c.g.parent)c.g.parent.remove(c.g);});if(H.gun)for(const p of H.o.parts)if(/sliding door/.test(p.name)&&p.apply)p.apply(0);H.node.visible=true;H.node.rotation.set(0,0,0);HELI.spare.push(H.o);}}catch(e){}
+  try{if(H.voice){const V=H.voice;V.g.gain.setTargetAtTime(0,DAC.currentTime,0.05);setTimeout(()=>{try{V.src.stop();V.lfo.stop();}catch(e){}},300);}}catch(e){}}
 /* ---- the crew: sitting, the pilot's hands on the controls, the gunmen aiming down out of the doors ---- */
 function heliCrewStep(H,dt){const me=wMe();const far=camera.position.distanceTo(H.node.position)>220;
   for(const c of H.crew){if(c.dead)continue;const g=c.g;if(far)continue;
@@ -30646,7 +30705,7 @@ function gfxApply(){if(!renderer||!sun)return;const g=CFG.gfx;
   // sun shadows
   const lv=g.shadows==='true'?'high':g.shadows;const on=lv!=='off'&&lv!==false;sun.castShadow=on;renderer.shadowMap.enabled=on;
   const max=renderer.capabilities.maxTextureSize||4096,ms=Math.min(max,{low:1024,medium:2048,high:4096,ultra:8192}[lv]||2048);
-  if(sun.shadow.mapSize.x!==ms){sun.shadow.mapSize.set(ms,ms);if(sun.shadow.map){sun.shadow.map.dispose();sun.shadow.map=null;}}
+  SMAP.ms=ms;sunMapSync();
   const type=g.shSoft?THREE.PCFSoftShadowMap:THREE.PCFShadowMap;
   // the picture: in post-processing the scene is rendered linear and tone-mapped at the end
   const post=!!g.post&&postOK();const tm=post?THREE.NoToneMapping:(g.look==='classic'?THREE.LinearToneMapping:THREE.ACESFilmicToneMapping);
@@ -30658,7 +30717,11 @@ function gfxApply(){if(!renderer||!sun)return;const g=CFG.gfx;
   window.BAY_WIN=+g.winLights||1;}
 /* ---- the sun's shadow: a tight depth range (so the bias is centimetres, not metres) and snapped to its texels (no shimmer) ---- */
 const _sR=new THREE.Vector3(),_sU=new THREE.Vector3();
-function sunFollowG(x,z){const span=(+CFG.gfx.shDist||120)*1.2,sc=sun.shadow.camera;
+const SMAP={ms:0};
+function moonReach(){const D=+CFG.gfx.shDist||120;return scene.background&&!(typeof PHOTO!=='undefined'&&PHOTO.on)?Math.min(D,Math.max(90,D*0.5)):D;}
+function sunMapSync(){const D=+CFG.gfx.shDist||120,ms=moonReach()/D<=0.55?Math.max(1024,SMAP.ms/2):SMAP.ms;if(!ms||sun.shadow.mapSize.x===ms)return;
+  sun.shadow.mapSize.set(ms,ms);if(sun.shadow.map){sun.shadow.map.dispose();sun.shadow.map=null;}sun.shadow.needsUpdate=true;}
+function sunFollowG(x,z){sunMapSync();const span=moonReach()*1.2,sc=sun.shadow.camera;
   if(sc.left!==-span||sc.near!==40){sc.left=-span;sc.right=span;sc.top=span;sc.bottom=-span;sc.near=40;sc.far=1500;sc.updateProjectionMatrix();}
   const foc=new THREE.Vector3(x,0,z);_sR.crossVectors(SUNDIR,new THREE.Vector3(0,1,0));if(_sR.lengthSq()<1e-6)_sR.set(1,0,0);_sR.normalize();_sU.crossVectors(_sR,SUNDIR).normalize();
   const tex=2*span/sun.shadow.mapSize.x,a=foc.dot(_sR),b=foc.dot(_sU);foc.addScaledVector(_sR,Math.round(a/tex)*tex-a).addScaledVector(_sU,Math.round(b/tex)*tex-b);
@@ -30741,7 +30804,7 @@ function reflStep(){if(REFL.rt)try{reflMeterRead();}catch(e){REFL.sync=null;}if(
   const cams=REFL.cam.children,prev=renderer.getRenderTarget();
   try{const f=REFL.face;REFL.rt.texture.generateMipmaps=(f===5);renderer.setRenderTarget(REFL.rt,f);rawRender(scene,cams[f]);REFL.face=(f+1)%6;if(f===5){try{reflMeter();}catch(e){REFL.sync=null;}if(!REFL.ready){REFL.ready=true;REFL.ver++;}}}
   finally{renderer.shadowMap.autoUpdate=au;renderer.setRenderTarget(prev);hid.forEach(o=>o.visible=true);}}
-function rawRender(sc,cm){renderer.__post=true;renderer.__postN=1;try{renderer.render(sc,cm);}finally{renderer.__post=false;}}
+function rawRender(sc,cm){renderer.__post=true;renderer.__postN=1;const au=sc.autoUpdate;sc.autoUpdate=false;try{renderer.render(sc,cm);}finally{sc.autoUpdate=au;renderer.__post=false;}}
 
 /* ---------------------------------------------------------------------------
    Lights at night: your headlights (shadows), the nearest street lights as spot lights (the nearest of them with
@@ -30752,7 +30815,7 @@ const LT={key:'',hl:[],lamps:[],cars:[],list:[]};
 // already uses 12 (its ten surface textures, the surface map, the sky's light) and the sun one more; ANGLE (Chrome on
 // Windows) allows 16, so more than three shadowed lights at night made the ground's shader fail to build (no grass on Ultra)
 function shadowBudget(){const mt=Math.min(renderer.capabilities.maxTextures||16,window.BAY_MAXTEX||99);return Math.max(0,mt-13);}
-function lightsSync(){const g=CFG.gfx,night=!!(todNow&&todNow.lamps>0),ls=+g.lshadow||0,nc=+g.carLights||0,key=[night,ls,nc,shadowBudget()].join();if(key===LT.key)return;LT.key=key;
+function lightsSync(as){const g=CFG.gfx,night=as==null?!!(todNow&&todNow.lamps>0):!!as,ls=+g.lshadow||0,nc=+g.carLights||0,key=[night,ls,nc,shadowBudget()].join();if(key===LT.key)return;LT.key=key;
   LT.list.forEach(l=>{scene.remove(l);scene.remove(l.target);if(l.shadow&&l.shadow.map)l.shadow.map.dispose();});LT.list=[];LT.hl=[];LT.lamps=[];LT.cars=[];
   if(!night){lampPoolVis();return;}let left=shadowBudget();
   const spot=(col,dist,ang,pen,shadow,ms,far)=>{const l=new THREE.SpotLight(col,0,dist,ang,pen,1.3);l.castShadow=!!shadow;if(shadow){l.shadow.mapSize.set(ms,ms);l.shadow.camera.near=0.3;l.shadow.camera.far=far;l.shadow.bias=-0.0004;l.shadow.normalBias=0.03;}
@@ -30882,7 +30945,9 @@ function windowsStep(t){const amt=+CFG.gfx.winLights||1;FAC_MATS.forEach(m=>{con
    pass of all) and the street lamps' (they never move; only what passes under them does). Your headlights' map moves
    with you, so it is drawn every frame. In photo mode everything is drawn every frame. ---- */
 const SHF={n:0};
-function shadowRates(){SHF.n++;const night=!!(todNow&&todNow.lamps>0),full=!night||(typeof PHOTO!=='undefined'&&PHOTO.on)||renderer.getPixelRatio()>=Math.min(1.75,devicePixelRatio||1)-0.01;   // half rate only while the picture is being scaled down to keep up
+// how far from its middle each car or person can reach (a body thrown about isn't where its middle says)
+function shadowReach(){for(const a of TR.cars())if(a.root)a.root._shR=14;for(const v of CARS)if(v.node)v.node._shR=14;for(const p of PEDS)if(p.node)p.node._shR=p.mode==='rag'||p.dead?0:5;for(const H of HELI.list)H.node._shR=16;}
+function shadowRates(){SHF.n++;shadowReach();const night=!!(todNow&&todNow.lamps>0),full=!night||(typeof PHOTO!=='undefined'&&PHOTO.on)||renderer.getPixelRatio()>=Math.min(1.75,devicePixelRatio||1)-0.01;   // half rate only while the picture is being scaled down to keep up
   const sp=DRIVE&&DRIVE.ph?Math.hypot(DRIVE.ph.u,DRIVE.ph.v):0;
   const mv=Math.max(sp,ME.it&&!DRIVE?Math.hypot(PED.u||0,PED.v||0):0);sun.shadow.autoUpdate=full||mv>4;if(!sun.shadow.autoUpdate)sun.shadow.needsUpdate=(SHF.n&1)===0;
   // the street lamps' shadows are drawn every frame: at half rate a car's shadow under a lamp trailed behind it
