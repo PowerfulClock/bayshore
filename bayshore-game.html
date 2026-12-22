@@ -1146,7 +1146,7 @@ function audioCtx(){
     AC.master=AC.createGain();AC.master.gain.value=volGain(volSetting());
     // a brick-wall limiter after the master volume: engines, sirens, horns and traffic stacking up no longer clip into crackle
     try{const K=AC.createDynamicsCompressor();K.threshold.value=-3;K.knee.value=6;K.ratio.value=12;K.attack.value=0.006;K.release.value=0.25;AC.master.connect(K);K.connect(AC.destination);AC.limiter=K;}catch(e){AC.master.connect(AC.destination);}}
-  if(AC.state==='suspended')AC.resume();
+  if(AC.state==='suspended'&&!window.AUD_HOLD)AC.resume();   // (asking for it mustn't start it again while the game is paused)
   return AC;
 }
 function makeWave(ctx,cfg){
@@ -9856,9 +9856,12 @@ function rbxGeo(G,alpha){const g=new TH.BufferGeometry();
 function rbxCovers(R,G){if(!R.lampCells){const S=R.lampCells={head:new Set(),tail:new Set()};
     R.geo.forEach(H=>{const k=H.c.cat==='head'?'head':H.c.cat==='brake'?'tail':null;if(!k)return;const q=0.08/U;
       for(let i=0;i<H.P.length;i+=3){const a=Math.floor(H.P[i]/q),b=Math.floor(H.P[i+1]/q),c=Math.floor(H.P[i+2]/q);for(let x=-1;x<2;x++)for(let y=-1;y<2;y++)for(let z=-1;z<2;z++)S[k].add((a+x)+','+(b+y)+','+(c+z));}});}
-  const S=R.lampCells,q=0.08/U,P=G.P,I=G.ix,out={'':[],head:[],headL:[],headR:[],tail:[]},lim=rbxHeadZ(R)-0.17/U;
+  const S=R.lampCells,q=0.08/U,P=G.P,I=G.ix,out=G.covQ||(G.covQ={'':[],head:[],headL:[],headR:[],tail:[]});
+  if(!G.covD){G.covD=true;
   for(let t=0;t<I.length;t+=3){const c=[0,1,2].map(k=>Math.floor((P[I[t]*3+k]+P[I[t+1]*3+k]+P[I[t+2]*3+k])/3/q)).join(',');
-    const z=(P[I[t]*3+2]+P[I[t+1]*3+2]+P[I[t+2]*3+2])/3;out[S.head.has(c)?(Math.abs(z)<lim?'head':z<0?'headL':'headR'):S.tail.has(c)&&G.c.cat!=='glass'?'tail':''].push(I[t],I[t+1],I[t+2]);}
+    out[S.head.has(c)?'head':S.tail.has(c)&&G.c.cat!=='glass'?'tail':''].push(I[t],I[t+1],I[t+2]);}
+  // the lens over the signal: its outer third, and never further in than the signal behind it
+  if(out.head.length){let z=0,z0=1e9;out.head.forEach(i=>{const a=Math.abs(P[i*3+2]);z=Math.max(z,a);if(a>0.35/U)z0=Math.min(z0,a);});const Q=rbxPart(G,out.head,Math.max(rbxHeadLim(R),z-Math.max(0,z-z0)*0.33));out.head=Q[0];out.headL=Q[1];out.headR=Q[2];}}
   return Object.entries(out).filter(e=>e[1].length).map(([k,ix])=>{const g=rbxGeo(G,G.c.cat==='trans');g.setIndex(ix);return [k,g];});}
 // the livery is laid over the finished body: cut it along the door and trunk edges and hang each piece on the panel it
 // lies on, so it opens (and tears off) with it. A ray at the body behind each triangle says which panel that is;
@@ -9888,9 +9891,22 @@ function rbxGlowTex(R){if(R.glowTex)return R.glowTex;const c=document.createElem
   const t=new TH.CanvasTexture(c);t.encoding=TH.sRGBEncoding;t.flipY=rbxTex(R).flipY;t.anisotropy=4;return R.glowTex=t;}
 // the lamps of a car, cut up by job: each side's tail lamp, the brake light in the middle, and the amber signal at the
 // outer end of each headlamp, so every one of them lights on its own
-function rbxHeadZ(R){if(!R.headZ){let z=0;R.geo.forEach(H=>{if(H.c.cat==='head')for(let i=2;i<H.P.length;i+=3)z=Math.max(z,Math.abs(H.P[i]));});R.headZ=z;}return R.headZ;}
-function rbxLampCut(R,G,strip){const P=G.P,I=G.ix,head=G.c.cat==='head',out={},C=G.PC;
-  const lim=head?(strip?1e9:rbxHeadZ(R)-0.17/U):0.3/U;
+// where the signal starts: the outer quarter of that car's own headlamp (a fixed 17 cm was nearly all of a narrow one)
+function rbxHeadLim(R){if(!R.headLim){let z=0,z0=1e9;R.geo.forEach(H=>{if(H.c.cat==='head')for(let i=2;i<H.P.length;i+=3){const a=Math.abs(H.P[i]);z=Math.max(z,a);if(a>0.35/U)z0=Math.min(z0,a);}});R.headLim=z-Math.min(0.12/U,Math.max(0,z-z0)*0.25);}return R.headLim;}
+// triangles (vertex numbers, three each) parted along |z| = lim, those across it cut on the line: [inside, outside left, outside right]
+function rbxPart(G,T,lim){const out=[[],[],[]],K=[['P',3],['N',3],['UV',2],['CO',4],['PC',3]],add={P:[],N:[],UV:[],CO:[],PC:[]},n0=G.P.length/3;let n=n0;
+  const at=(k,s,i,j)=>i<n0?G[k][i*s+j]:add[k][(i-n0)*s+j],Z=i=>Math.abs(at('P',3,i,2));
+  const cut=(a,b)=>{const f=(lim-Z(a))/(Z(b)-Z(a));K.forEach(([k,s])=>{for(let j=0;j<s;j++)add[k].push(at(k,s,a,j)*(1-f)+at(k,s,b,j)*f);});return n++;};
+  for(let t=0;t<T.length;t+=3){const v=[T[t],T[t+1],T[t+2]],o=v.map(i=>Z(i)>lim),c=o.filter(Boolean).length,far=1+(at('P',3,v[0],2)+at('P',3,v[1],2)+at('P',3,v[2],2)<0?0:1);
+    if(c===0||c===3){out[c?far:0].push(...v);continue;}
+    const s=o.indexOf(c===1),a=v[s],b=v[(s+1)%3],d=v[(s+2)%3],x=cut(a,b),y=cut(a,d);   // a is alone on its side
+    out[c===1?far:0].push(a,x,y);out[c===1?0:far].push(x,b,d,x,d,y);}
+  if(n>n0)K.forEach(([k])=>{const q=new Float32Array(G[k].length+add[k].length);q.set(G[k]);q.set(add[k],G[k].length);G[k]=q;});
+  return out;}
+function rbxLampCut(R,G,strip){
+  if(G.c.cat==='head'&&!strip){const Q=G.lampQ||(G.lampQ=rbxPart(G,G.ix,rbxHeadLim(R)));return ['','L','R'].map((k,i)=>[k,Q[i]]).filter(e=>e[1].length).map(([k,ix])=>{const g=rbxGeo(G,false);g.setIndex(ix);return [k,g];});}
+  const P=G.P,I=G.ix,head=G.c.cat==='head',out={},C=G.PC;
+  const lim=head?1e9:0.3/U;
   for(let t=0;t<I.length;t+=3){const z=(P[I[t]*3+2]+P[I[t+1]*3+2]+P[I[t+2]*3+2])/3,i0=I[t]*3,amber=strip&&G.c.cat==='opq'&&P[i0]*U>2.1&&P[i0+1]*U>0.55&&P[i0+1]*U<0.8&&Math.abs(z)*U>0.45&&C[i0]>C[i0+2]*2.5&&C[i0]>C[i0+1]*1.4,
       k=G.c.cat==='opq'&&!amber||Math.abs(z)<lim?'':z<0?'L':'R';(out[k]=out[k]||[]).push(I[t],I[t+1],I[t+2]);}
   return Object.entries(out).map(([k,ix])=>{const g=rbxGeo(G,false);g.setIndex(ix);return [k,g];});}
@@ -9919,7 +9935,7 @@ function rbxTailUV(R,G,g){if(!R.tailBox){const b=R.tailBox={x:1e9,s0:1e9,s1:-1e9
 // what each lamp shows. o: lit (lights on), high, braking, sigL / sigR (signalling that way), on (the blink's lit half)
 function carLampSet(M,o){const S=M.sig,set=(m,x)=>{if(m)m.emissiveIntensity=x;},rd=o.lit?0.9:1.5;if(S.rev)set(S.rev,o.rev?(o.lit?2.2:3.2):0);   // (the picture is exposed brighter at night)
   set(M.head,o.lit?(o.high?20:13):0);set(M.brake,o.braking?rd:0);(S.cov||[]).forEach(m=>set(m,o.lit?(o.high?0.8:0.45):0));
-  [o.sigL,o.sigR].forEach((sg,i)=>{set(S.tail[i],sg?(o.on?rd:o.lit?0.12:0):o.braking?rd:o.lit?0.3:0);set(S.amb[i],sg?(o.on?(o.lit?3:5):0):o.lit?0.5:0);if(S.covS)for(const j of [i,i+2])set(S.covS[j],sg?(o.on?0.7:0):o.lit?0.12:0);});}
+  [o.sigL,o.sigR].forEach((sg,i)=>{set(S.tail[i],sg?(o.on?rd:o.lit?0.12:0):o.braking?rd:o.lit?0.3:0);set(S.amb[i],sg?(o.on?(o.lit?3:5):0):o.lit?0.5:0);if(S.covS)for(const j of [i,i+2])set(S.covS[j],sg?(o.on?(o.lit?0.8:2.4):0):o.lit?0.12:0);});}
 if(typeof window!=='undefined')window.carLampSet=carLampSet;   // (the cars you drive are lit from the game's own code)
 // a car's body: returns what buildCar returns for the game's own cars (grp in metres, shell in units)
 function rbxBuildA(rk,colorHex){TH=window.THREE;const R=RBX[rk],M=R.meta,GEO=rbxDecode(R),tex=rbxTex(R);
@@ -19645,6 +19661,7 @@ function buildTrees() {
     (lib[sp] || []).forEach(v => [v.wood, v.leaves, v.trunk, v.fronds, v.lo].forEach(g => { if (!g || !g.attributes || !g.attributes.position) return; const P = g.attributes.position.array;
       for (let i = 0; i < P.length; i += 3) { if (P[i + 1] > top) top = P[i + 1]; const r = Math.hypot(P[i], P[i + 2]); if (r > rad) rad = r; } }));
     return REACH[sp] = [top, rad]; };
+  VEG.reach = reach;
   const fits = (sp, x, y, z, s, palm) => { const S = palm ? PALMS[sp] : SPECIES[sp]; if (!S) return s; const R0 = reach(sp), h = (R0[0] || (palm ? S.H : S.h)) * s, cr = (R0[1] || 4) * s;
     const m = headroom(x, y, z, h, cr); if (m >= h) return s; const k = m / h; return k * s >= (palm ? 0.4 : 0.45) && m > 2.5 ? s * k : 0; };
   let nCut = 0, nLow = 0;
@@ -21319,9 +21336,11 @@ function bindInput(){const cv=renderer.domElement;cv.tabIndex=0;
   g$('gpauseBtn').addEventListener('click',pauseOn);
   bindSettings();bindSpawnMap();bindPhone();}
 let muted=false;
-function pauseOn(){if(MODE!=='play'||UI.open||ME.dead)return;if(PHONE.open)phoneToggle(false);MOUSE.l=MOUSE.r=false;if(WP.wheel)wheelClose();setMode('pause');show('pause');for(const k in KEYS)KEYS[k]=false;ME.lockWas=false;if(document.pointerLockElement)document.exitPointerLock();
-  try{const ac=L.audioCtxGet();if(ac&&ac.state==='running')ac.suspend();}catch(e){}}
-function pauseOff(){if(MODE!=='pause')return;setMode('play');show('ghud');try{const ac=L.audioCtxGet();if(ac&&ac.state==='suspended')ac.resume();}catch(e){}g$('gclick').hidden=false;}
+// paused (or on the map, or a still photo): every sound stops, the radio's voice too, and stays stopped until you're back
+function audHold(){const h=!!ME.it&&(MODE==='pause'||MODE==='map'||(MODE==='photo'&&!PHOTO.run)||(MODE==='settings'&&settingsFrom==='pause'));
+  if(h===!!window.AUD_HOLD)return;window.AUD_HOLD=h;try{const ac=L.audioCtxGet();if(ac){if(h)ac.suspend();else ac.resume();}}catch(e){}if(h)try{radioStop();clearTimeout(RADIO.t);}catch(e){}}
+function pauseOn(){if(MODE!=='play'||UI.open||ME.dead)return;if(PHONE.open)phoneToggle(false);MOUSE.l=MOUSE.r=false;if(WP.wheel)wheelClose();setMode('pause');show('pause');for(const k in KEYS)KEYS[k]=false;ME.lockWas=false;if(document.pointerLockElement)document.exitPointerLock();audHold();}
+function pauseOff(){if(MODE!=='pause')return;setMode('play');show('ghud');audHold();g$('gclick').hidden=false;}
 function toMenu(){stopGame();setMode('menu');show('menu');}
 
 /* ---------------------------------------------------------------------------
@@ -26126,7 +26145,7 @@ window.BAY_GAS=()=>({dbgNear:(x,z)=>({w:gridAt(WALLS,x,z).filter(w=>Math.min(Mat
    counter (up to $1,000 at the gas station, $2,000 at the clothing store), E takes each. Sometimes the clerk hits the
    silent alarm. Someone on the floor may try to be a hero and call 911 (stop them in time), and anyone outside who sees it
    may too. The cameras catch you on the way out (your face, or your mask and what you're wearing, as at an ATM), and once
-   you're gone the clerk calls it in. Shoot the clerk and you can jam the register open yourself (three stars, not two).
+   you're gone the clerk calls it in. Shoot the clerk and you can jam the register open yourself.
    Closed: from the robbery on, the store is shut for ten minutes. Once you're out the door is locked behind you, a CLOSED
    sign goes up, the clerk is gone and nobody comes in; it opens again with a new clerk.
    The police: if you're still inside when they get there, they pull up out front, get out behind their cars and hold
@@ -26339,7 +26358,6 @@ function kRobStep(K,dt){if(!K.ok()||!ME.it)return;const R=K.R,me=ME.it.pl,inMe=K
   if(C&&!C.away){if(C.hp<100&&!C.hitSeen){C.hitSeen=true;if(!R.on)gRobStart(K);R.violent=true;if(R.clerk!=='give'&&R.clerk!=='drawer'){R.clerk='cower';R.clT=0;}}
     if(C.dead&&!C.deadSeen){C.deadSeen=true;if(!R.on)gRobStart(K);R.clerk='dead';R.violent=true;}}
   if(!R.on){if(R.clerk!=='idle'&&R.clerk!=='dead'&&!(R.cd>ME.t)){R.clerk='idle';}return;}
-  if(R.violent&&WANT.stars>0&&WANT.stars<3&&R.reported)try{wStars(3,'The clerk was shot.');}catch(e){}
   // jamming the register open yourself
   if(R.jam){const J=R.jam;J.t+=dt;J.s-=dt;const mi=moveInput();if(Math.hypot(mi.f,mi.r)>0.3||ME.rag||ME.dead){R.jam=null;toast('You stopped');}
     else{if(J.s<=0&&sndOK()){J.s=0.45;const t=DAC.currentTime;thump(t,150,70,0.08,0.25);burst(t,0.05,2200,2,0.12);ring(t,700+Math.random()*600,0.15,0.03);}
@@ -28267,8 +28285,8 @@ function wShout(p,text){return;   // officers don't speak (the dispatcher on the
 
 /* ---------------------------------------------------------------- crimes and witnesses */
 const W_CRIME={steal:{lvl:1,name:'a vehicle theft',see:30,hear:0},carjack:{lvl:1,name:'a carjacking',see:32,hear:0},assault:{lvl:1,name:'an assault',see:28,hear:0},
-  alarm:{lvl:1,name:'a car alarm',see:0,hear:0},murder:{lvl:2,name:'a homicide',see:34,hear:0},shots:{lvl:3,name:'shots fired',see:45,hear:80},
-  copAssault:{lvl:1,name:'an assault on an officer',see:30,hear:0},aimCop:{lvl:1,name:'a weapon pointed at an officer',see:30,hear:0},copShot:{lvl:3,name:'shots fired at officers',see:50,hear:90},
+  alarm:{lvl:1,name:'a car alarm',see:0,hear:0},murder:{lvl:2,name:'a homicide',see:34,hear:0},shots:{lvl:2,name:'shots fired',see:45,hear:80},
+  copAssault:{lvl:1,name:'an assault on an officer',see:30,hear:0},aimCop:{lvl:1,name:'a weapon pointed at an officer',see:30,hear:0},copShot:{lvl:2,name:'shots fired at officers',see:50,hear:90},
   atmRob:{lvl:2,name:'someone breaking into an ATM',see:34,hear:0},storeRob:{lvl:2,name:'an armed robbery at the Glades gas station',see:30,hear:0},speed:{lvl:1,name:'a speeding vehicle',see:70,hear:0}};
 // what the police can see from where they are: each unit with officers in it, each officer on foot
 function wEyesList(){const L=[];for(const u of TR.pd.units()){const a=u.a;if(!a.alive||u.out||!a.cops||!a.cops.length||u.foot)continue;if(u.st==='parked'&&!a.pd)continue;
@@ -28387,7 +28405,8 @@ function wState(dt){const me=wMe();if(!me||WANT.stars===0)return;
         const sp=Math.hypot(L.vx||0,L.vz||0),k=sp>3?Math.min(280,sp*9)/sp:0;WANT.ahead=k?{x:L.x+(L.vx||0)*k,z:L.z+(L.vz||0)*k}:null;}
       wRadio('lost','disp','Officers have lost visual on the suspect, last seen '+(WANT.lkp?wRoad(WANT.lkp.x,WANT.lkp.z):'nearby')+'. Units, continue on his last heading.',8);}}
     // the stars go up while they chase you
-    const T=[0,60,300,300,0,300];const k=WANT.stars;if(T[k]&&WANT.chaseT>T[k]&&k<6&&(k!==4)){WANT.chaseT=0;wStars(k+1,'Pursuit ongoing.');}}
+    const T=[0,60,300,0,0,300];   // (four and five only come from officers killed)
+    const k=WANT.stars;if(T[k]&&WANT.chaseT>T[k]&&k<6&&(k!==4)){WANT.chaseT=0;wStars(k+1,'Pursuit ongoing.');}}
   else if(WANT.state==='search'){WANT.lostT+=dt;if(WANT.lostT>22+WANT.stars*5){WANT.state='evade';WANT.evadeT=0;const L=WANT.lkp||me;WANT.hot={x:L.x,z:L.z,r:W_HOT[WANT.stars]};WANT.hotK=1;
       {let cx=0,cz=0,n=0;for(const u of TR.pd.units()){const a=u.a;if(a.alive&&a.pd&&a.pd.role!=='dead'&&!u.out){cx+=a.x;cz+=a.z;n++;}}
         WANT.hot2=n?{x:cx/n,z:cz/n,r:W_HOT[WANT.stars]}:null;if(WANT.hot2&&Math.hypot(WANT.hot2.x-L.x,WANT.hot2.z-L.z)<WANT.hot.r*0.8)WANT.hot2=null;}
@@ -28939,14 +28958,14 @@ const HELI_LIVERIES=[
 return {buildPoliceHeli,HELI_LIVERIES,HPX};})();
 /* ---------------------------------------------------------------------------
    Police helicopters (the Bell 407 from the Model Workshop).
-   Four stars: one comes to track you. It flies in from far off, circles high over you and keeps eyes on you when the
-   cars have lost you; it can't see you under the expressway, in a tunnel or inside a building. At night its searchlight
+   Five stars: one comes to track you. It flies in from far off and hangs low beside you, moving from one clear spot to the
+   next, so it can be shot at; it can't see you behind a building, under the expressway, in a tunnel or indoors. At night its searchlight
    is on you. If it's brought down, no other comes for that pursuit.
    Six stars: two helicopters with their sliding doors open, a gunman sitting in each door, shooting down at you.
    They can be shot: the glass cracks and breaks like a car's, rounds spark off the skin, and the crew can be hit. Kill
    the pilot and it loses control: the tail swings round, it spins down and explodes where it comes down.
 --------------------------------------------------------------------------- */
-const HELI={list:[],id:0,used4:false,used6:false,tpl:null,second:0,dbg:{}};
+const HELI={list:[],id:0,used5:false,used6:false,tpl:null,second:0,dbg:{}};
 const HELI_SEATS={pilot:[60,13],tfo:[60,-13]};
 function heliPx(v){return v*HELIMOD.HPX;}
 function heliMake(gun){const o=HELI.spare&&HELI.spare.pop()||HELIMOD.buildPoliceHeli(HELIMOD.HELI_LIVERIES[0]);const node=o.grp;node.position.set(0,0,0);scene.add(node);
@@ -28974,6 +28993,26 @@ function heliSpawn(gun){const me=wMe();if(!me)return null;let H=null;try{H=heliM
 function heliGround(x,z){let y=0;try{y=heightAt(x,z);}catch(e){}return Math.max(y,typeof WATER_Y!=='undefined'?WATER_Y:0);}
 // how high it has to be here: over the terrain, and over any building round about
 function heliFloor(x,z,clear){let h=heliGround(x,z);for(const [dx,dz] of [[0,0],[25,0],[-25,0],[0,25],[0,-25],[40,40],[-40,-40],[40,-40],[-40,40]]){const b=insideBuilding(x+dx,z+dz);if(b){try{h=Math.max(h,bHeight(b));}catch(e){}}}return h+clear;}
+// the same for the spot itself: what stands within r of it, and a road deck under it
+function heliTop(x,z,r,clear){let h=heliGround(x,z);for(const [a,b] of [[0,0],[r,0],[-r,0],[0,r],[0,-r]]){const q=insideBuilding(x+a,z+b);if(q)try{h=Math.max(h,bHeight(q));}catch(e){}}
+  for(const q of gridAt(RPTS,x,z))if(q.y>h&&Math.hypot(q.x-x,q.z-z)<q.hw+r)h=q.y;return h+clear;}
+// nothing built between two points in the air
+function heliLOS(x0,y0,z0,x1,y1,z1){const d=Math.hypot(x1-x0,z1-z0),n=Math.ceil(d/4);for(let i=1;i<n;i++){const f=i/n,b=insideBuilding(x0+(x1-x0)*f,z0+(z1-z0)*f);if(b){try{if(bHeight(b)>y0+(y1-y0)*f)return false;}catch(e){}}}return true;}
+// how many tree crowns are between two points in the air
+function heliTrees(x0,y0,z0,x1,y1,z1){let G=HELI.tg;if(!G){if(!VEG.reach||!VEG.placed)return 0;G=HELI.tg=new Map();for(const [sp,x,y,z,s] of VEG.placed){const R=VEG.reach(sp),h=R[0]*s;if(h<4)continue;const k=Math.floor(x/40)*100003+Math.floor(z/40);let a=G.get(k);if(!a)G.set(k,a=[]);a.push([x,y+h*0.72,z,Math.max(1,R[1]*s*0.8),h*0.34]);}}
+  const dx=x1-x0,dy=y1-y0,dz=z1-z0;let n=0;const i0=Math.floor((Math.min(x0,x1)-8)/40),i1=Math.floor((Math.max(x0,x1)+8)/40),j0=Math.floor((Math.min(z0,z1)-8)/40),j1=Math.floor((Math.max(z0,z1)+8)/40);
+  for(let i=i0;i<=i1;i++)for(let j=j0;j<=j1;j++)for(const t of G.get(i*100003+j)||[]){   // each crown an ellipsoid: scaled to a unit ball, how near the line passes
+    const ax=(x0-t[0])/t[3],ay=(y0-t[1])/t[4],az=(z0-t[2])/t[3],bx=dx/t[3],by=dy/t[4],bz=dz/t[3],f=clamp(-(ax*bx+ay*by+az*bz)/(bx*bx+by*by+bz*bz||1),0,1),q=(ax+bx*f)**2+(ay+by*f)**2+(az+bz*f)**2;if(q<1)n++;}
+  return n;}
+// where to hang next: low, a stone's throw off, with a clear view of him, further round than last time
+function heliStation(H,C,cy,A,R){const b0=Math.atan2(H.z-C.z,H.x-C.x),O=[];
+  for(let k=0;k<24;k++)for(const r of [R,R*0.65,R*1.45,R*2]){const a=b0+k*Math.PI/12,x=C.x+Math.cos(a)*r,z=C.z+Math.sin(a)*r,y=Math.max(cy+A,heliTop(x,z,7.5,7));
+    let c=(y-cy-A)*1.5+Math.abs(wrapA(a-b0-H.orbitDir*0.7))*8+Math.abs(r-R)*0.3;for(const q of HELI.list)if(q!==H&&q.st!=='dead'&&Math.hypot(q.x-x,q.z-z)<28)c+=70;
+    let up=0;for(let i=1;i<7;i++)up=Math.max(up,heliTop(H.x+(x-H.x)*i/7,H.z+(z-H.z)*i/7,7.5,6)-Math.max(H.y,cy+A));c+=up*1.5;
+    O.push({x,z,y,c});}
+  // or just stay where it is
+  if(Math.hypot(H.x-C.x,H.z-C.z)<R*2.1){const y=Math.max(cy+A,heliTop(H.x,H.z,5.3,6));O.push({x:H.x,z:H.z,y,c:9+(y-cy-A)*1.5});}
+  O.sort((p,q)=>p.c-q.c);let s=null;for(const q of O.slice(0,48)){if(s&&q.c>=s.c)break;if(!heliLOS(q.x,q.y,q.z,C.x,cy+1.2,C.z))continue;q.c+=22*Math.min(4,heliTrees(q.x,q.y+1.5,q.z,C.x,cy+1.6,C.z));if(!s||q.c<s.c)s=q;}s=s||O[0];H.stn={x:s.x,z:s.z,cx:C.x,cz:C.z,t:H.t+5+Math.random()*4};}
 function heliPlace(H){H.node.position.set(H.x,H.y,H.z);H.node.rotation.set(H.bank,H.psi,H.pitch,'YZX');H.node.updateMatrixWorld(true);}
 /* ---- can it see him: from above, nothing in the way but a roof over his head (a building he's in, the expressway deck
    or a tunnel over him) ---- */
@@ -28983,29 +29022,34 @@ function heliCovered(me){if(!me)return true;const y=me.y||0;
   for(const q of gridAt(RPTS,me.x,me.z)){if(q.y>y+3.2&&Math.hypot(q.x-me.x,q.z-me.z)<q.hw+0.5)return true;}
   return false;}
 function heliSees(H,x,z){const me=wMe();if(!me||H.st==='crash'||H.st==='dead'||H.st==='leave')return -1;if(!H.crew.some(c=>c.role!=='gun'&&!c.dead))return -1;
-  const d=Math.hypot(x-H.x,z-H.z),dd=Math.hypot(d,H.y-(me.y||0));if(dd>320)return -1;if(heliCovered(me))return -1;return d;}
+  const d=Math.hypot(x-H.x,z-H.z),dd=Math.hypot(d,H.y-(me.y||0));if(dd>320)return -1;if(heliCovered(me))return -1;
+  if(!(H.losT>H.t)){H.losT=H.t+0.25;H.los=heliLOS(H.x,H.y,H.z,me.x,(me.y||0)+1.2,me.z);}return H.los?d:-1;}
 /* ---- flying, as Air 1 flies in Back Roads: the rotor's thrust acts along the mast, so to go anywhere it tilts (nose
    down to speed up, banked to turn); the attitude takes time to change; the collective sets the climb; drag caps the
    speed; at speed the nose weathervanes into the airflow. The pilot only decides where he wants to be. ---- */
-const HELI_VMAX=38,HELI_TILT=0.44,HELI_KD=4.57/(37*37);
+const HELI_VMAX=46,HELI_TILT=0.44,HELI_KD=4.57/(52*52);
 function heliCmd(H){const me=wMe();const C=(WANT.state==='pursuit'||H.sees)?me:(WANT.lkp||me);
   const v=(C===me&&me)?[me.vx||0,me.vz||0]:[0,0];
   if(H.st==='leave'){const a=Math.atan2(H.z-C.z,H.x-C.x);return {mode:'pos',x:H.x+Math.cos(a)*600,z:H.z+Math.sin(a)*600,y:heliFloor(H.x,H.z,110)};}
-  const R=H.gun?55:95,A=H.gun?38:70,d=Math.hypot(H.x-C.x,H.z-C.z);
-  const Y=Math.max(heliFloor(H.x,H.z,H.gun?30:45),heliFloor(C.x,C.z,H.gun?30:45),(me.y||0)+A);
-  if(H.st==='in'){if(d<R*1.7)H.st='orbit';else return {mode:'pos',x:C.x,z:C.z,y:Math.max(Y,heliFloor(H.x,H.z,60))};}
-  return {mode:'orbit',x:C.x,z:C.z,vx:v[0],vz:v[1],R,V:H.gun?15:20,y:Y};}
+  const R=H.gun?30:36,A=H.gun?22:26,d=Math.hypot(H.x-C.x,H.z-C.z),cy=me.y||0,sp=Math.hypot(H.vx,H.vz);
+  // what it has to be over: here, and along the way it's going for the next few seconds
+  const st=H.st==='orbit'&&!H.trail&&H.stn,far=st?Math.hypot(st.x-H.x,st.z-H.z)+3:1e9;let over=heliTop(H.x,H.z,5.3,6);for(const s of [0.8,1.6,2.6,3.8])if(sp>2&&sp*s<far)over=Math.max(over,heliTop(H.x+H.vx*s,H.z+H.vz*s,5.3,6));
+  if(H.st==='in'){if(d<R*2.4)H.st='orbit';else{let y=Math.max(cy+A+clamp((d-90)*0.2,0,45),over);   // (climbing on the way in for whatever is ahead, not in front of it)
+    for(let s=40;s<Math.min(d-60,330);s+=20)y=Math.max(y,heliTop(H.x+(C.x-H.x)*s/d,H.z+(C.z-H.z)*s/d,6,7));return {mode:'pos',x:C.x,z:C.z,y,over};}}
+  const ts=Math.hypot(v[0],v[1]);H.trail=ts>(H.trail?6:9);
+  if(H.trail){H.stn=null;const dx=v[0]/ts,dz=v[1]/ts;return {mode:'at',x:C.x+v[0]*1.3-dx*28-dz*H.orbitDir*15,z:C.z+v[1]*1.3-dz*28+dx*H.orbitDir*15,vx:v[0],vz:v[1],y:Math.max(cy+A+clamp((d-90)*0.3,0,45),over),over,px:C.x,pz:C.z};}
+  if(!H.stn||H.t>H.stn.t||Math.hypot(H.stn.cx-C.x,H.stn.cz-C.z)>14||(!H.los&&H.t>H.stn.t-3))heliStation(H,C,cy,A,R);
+  return {mode:'at',x:H.stn.x,z:H.stn.z,vx:v[0]*0.6,vz:v[1]*0.6,y:Math.max(cy+A,over),over,px:C.x,pz:C.z};}
 function heliPhys(H,h,C){const g=9.81;H.pr=H.pr||0;H.rr=H.rr||0;H.yr=H.yr||0;H.T=H.T==null?g:H.T;H.gust=H.gust||[0,0];
   let vdx=0,vdz=0,vyd=0,yd=null;const cy=Math.cos(H.psi),sy=Math.sin(H.psi);
   if(C.mode==='pos'){const ex=C.x-H.x,ez=C.z-H.z,e=Math.hypot(ex,ez),vc=Math.min(HELI_VMAX,Math.sqrt(2*2.2*e));if(e>0.01){vdx=ex/e*vc;vdz=ez/e*vc;}
     vyd=clamp(0.5*(C.y-H.y),-6,7);yd=e>25?Math.atan2(-ez,ex):null;}
-  else{const ox=H.x-C.x,oz=H.z-C.z,od=Math.hypot(ox,oz)||1,ux=ox/od,uz=oz/od,tsp=Math.hypot(C.vx,C.vz);
-    // circling: him off the left side (the observer's door and the searchlight), the radius held by flying in or out
-    const tx=uz*H.orbitDir,tz=-ux*H.orbitDir,rad=clamp(0.45*(C.R-od),-14,14);let fx=C.vx+tx*C.V+ux*rad,fz=C.vz+tz*C.V+uz*rad;
-    // trailing him when he runs: back and to one side at his speed, as far as it can keep up
-    const s=clamp((tsp-9)/9,0,1);if(s>0){const dx=C.vx/tsp,dz=C.vz/tsp,lx=-dz,lz=dx;const px=C.x+C.vx*1.4-dx*45+lx*24,pz=C.z+C.vz*1.4-dz*45+lz*24;
-      fx=fx*(1-s)+(C.vx+0.35*(px-H.x))*s;fz=fz*(1-s)+(C.vz+0.35*(pz-H.z))*s;}
-    vdx=fx;vdz=fz;vyd=clamp(0.5*(C.y-H.y),-6,7);}
+  else{const ex=C.x-H.x,ez=C.z-H.z,e=Math.hypot(ex,ez),tr=Math.hypot(C.vx,C.vz),vc=Math.min(tr>6?26:13,Math.sqrt(2*1.8*e),e*0.6);if(e>0.01){vdx=ex/e*vc;vdz=ez/e*vc;}vdx+=C.vx;vdz+=C.vz;
+    vyd=clamp(0.7*(C.y-H.y),H.y-C.y>35?-15:-8,10);
+    // hanging there: nose on him, or with gunmen, side on so the one in the door can shoot
+    if(Math.hypot(H.vx,H.vz)<11){const a=Math.atan2(-(C.pz-H.z),C.px-H.x);if(!H.gun)yd=a;else{const ok=s=>H.crew.some(c=>c.role==='gun'&&!c.dead&&c.side===s),q=[1,-1].map(s=>[wrapA(a+s*Math.PI/2),s]).sort((m,n)=>(ok(n[1])-ok(m[1]))||Math.abs(wrapA(m[0]-H.psi))-Math.abs(wrapA(n[0]-H.psi)));yd=q[0][0];}}}
+  // something taller ahead: it holds back until it has climbed over it
+  if(C.over!=null&&H.y<C.over-2){const k=clamp(1-(C.over-2-H.y)/12,0.05,1);vdx*=k;vdz*=k;vyd=Math.max(vyd,11);}
   {const vm=Math.hypot(vdx,vdz);if(vm>HELI_VMAX){vdx*=HELI_VMAX/vm;vdz*=HELI_VMAX/vm;}}
   const sp=Math.hypot(H.vx,H.vz);
   if(yd==null)yd=sp>6?Math.atan2(-H.vz,H.vx):H.psi;   // weathervaning: at speed the nose points into the airflow
@@ -29022,8 +29066,9 @@ function heliPhys(H,h,C){const g=9.81;H.pr=H.pr||0;H.rr=H.rr||0;H.yr=H.yr||0;H.T
   // forces: thrust along the mast, gravity, drag
   const sp_=Math.sin(H.pitch),sr=Math.sin(H.bank),upx=-sp_*cr*cy+sr*sy,upy=cp*cr,upz=sp_*cr*sy+sr*cy;
   H.vx+=(H.T*upx-HELI_KD*sp*H.vx)*h;H.vz+=(H.T*upz-HELI_KD*sp*H.vz)*h;H.vy+=(H.T*upy-g-0.03*Math.abs(H.vy)*H.vy-0.15*H.vy)*h;
-  H.x+=H.vx*h;H.y+=H.vy*h;H.z+=H.vz*h;
-  const fl=heliFloor(H.x,H.z,6);if(H.y<fl){H.y=fl;if(H.vy<0)H.vy=0;}}
+  const x0=H.x,z0=H.z;H.x+=H.vx*h;H.y+=H.vy*h;H.z+=H.vz*h;
+  // never into a wall: stopped short of it, and up
+  let fl=heliTop(H.x,H.z,5,3);if(H.y<fl-1.5&&H.y>=heliTop(x0,z0,5,3)-1.5){H.x=x0;H.z=z0;H.vx*=0.6;H.vz*=0.6;H.vy=Math.max(H.vy,3);}else if(H.y<fl){H.y+=Math.min(fl-H.y,12*h);if(H.vy<0)H.vy=0;}}
 function heliFly(H,dt){const me=wMe();if(!me)return;H.t+=dt;
   if(H.st==='leave'&&Math.hypot(H.x-me.x,H.z-me.z)>1300){heliRemove(H);return;}
   const C=heliCmd(H);H.acc=(H.acc||0)+dt;let n=0;while(H.acc>=1/60&&n<8){heliPhys(H,1/60,C);H.acc-=1/60;n++;}if(n>=8)H.acc=0;
@@ -29078,7 +29123,8 @@ function heliGuns(H,dt){const me=wMe();if(!me||H.st!=='orbit'||!ME.it||ME.dead)r
     HELI.dbg.side=(HELI.dbg.side||0)+1;c.fire-=dt;if(c.fire>0)continue;HELI.dbg.fired=(HELI.dbg.fired||0)+1;
     if(!c.burst){c.burst=3+Math.floor(Math.random()*4);}
     c.burst--;c.fire=c.burst>0?0.11:1.4+Math.random()*1.8;
-    const d=to.length(),D=to.normalize();const spread=0.012+d*0.00025+me.spd*0.004;
+    const d=to.length(),D=to.normalize();const spread=0.042+d*0.00025+me.spd*0.004;   // (they're close now: no surer a shot than from high up)
+    
     const J=jitter(D,spread);try{shoot(M,J,{by:'cop',W:WPN.ak47,shooter:null,from:c.gobj,skipHeli:H});}catch(e){console.warn('heli shot',e);}}}
 /* ---- shot at ---- */
 function traceHelis(O,D,far,o){let best=null;const glass=[];
@@ -29105,7 +29151,7 @@ function heliHit(h,D,W,o){const H=h.H,P=h.point,N=h.normal;if(H.remote){try{fxIm
     try{fxImpact(P,N,'dirt',0.3);fxPt(FX.bits,P.clone(),D.clone().multiplyScalar(2),0.5,0x8a1010);}catch(e){}
     if(c.hp<=0&&!c.dead){c.dead=true;heliCrewDown(H,c);}return;}
   try{fxImpact(P,N,'metal',W.rifle?1.3:1);intCarHit(P,N,D,W);sndImpact('carmetal',P);if(Math.random()<0.15)sndRicochet(P);holeOn(h.obj,P,N,W.rifle?0.05:0.038,'metal');}catch(e){}
-  H.hp-=(W.rifle?2.2:1.2);if(H.hp<=0&&H.st!=='crash'&&H.st!=='dead'){heliCrash(H);}}
+  H.hp-=(W.rifle?3.4:2);if(H.hp<=0&&H.st!=='crash'&&H.st!=='dead'){heliCrash(H);}}
 function heliCrewDown(H,c){// slumped over in the seat (or out of the door)
   if(c.gobj&&c.gobj.m.parent)c.gobj.m.parent.remove(c.gobj.m);c.gobj=null;c.g.rotation.z=c.role==='gun'?0.9*c.side:0.35;c.g.rotation.x=0.25;
   if(c.role==='pilot'&&H.st!=='crash'&&H.st!=='dead')heliCrash(H);
@@ -29120,7 +29166,7 @@ function heliVoice(H){if(!dac())return;const c=DAC,len=c.sampleRate*2,b=c.create
   src.connect(lp);lp.connect(am);am.connect(g);wh.connect(wg);wg.connect(g);g.connect(pan);pan.connect(c.destination);src.start();lfo.start();wh.start();
   H.voice={src,lfo,wh,g,pan,am};}
 function heliAudio(H){if(!H.voice&&H.st!=='dead'){try{if(dac())heliVoice(H);}catch(e){}}const V=H.voice;if(!V||!DAC)return;const t=DAC.currentTime,on=sndOK()&&MODE==='play'&&H.st!=='dead';
-  V.g.gain.setTargetAtTime(on?0.85*(H.rpm||1):0,t,0.1);V.lfo.frequency.setTargetAtTime(21*(H.st==='crash'?Math.max(0.5,1-H.t*0.08):1),t,0.2);
+  V.g.gain.setTargetAtTime(on?0.5*(H.rpm||1):0,t,0.1);V.lfo.frequency.setTargetAtTime(21*(H.st==='crash'?Math.max(0.5,1-H.t*0.08):1),t,0.2);
   const P=V.pan;if(P.positionX){P.positionX.setTargetAtTime(H.x,t,0.03);P.positionY.setTargetAtTime(H.y+2,t,0.03);P.positionZ.setTargetAtTime(H.z,t,0.03);}else P.setPosition(H.x,H.y+2,H.z);}
 /* ---- the searchlight at night: a beam on him from under the nose ---- */
 function heliSpots(L,dark){if(dark<=0.35)return;const mine=wMe(),cp=camera.position;
@@ -29131,15 +29177,15 @@ function heliSpots(L,dark){if(dark<=0.35)return;const mine=wMe(),cp=camera.posit
     const d=tgt.clone().sub(P),l=d.length()||1;d.divideScalar(l);
     // the lamp head follows the beam
     try{const head=sl.userData.head;if(head){const loc=H.node.worldToLocal(tgt.clone());}}catch(e){}
-    L.unshift({x:P.x,y:P.y,z:P.z,dx:d.x,dy:d.y,dz:d.z,cos:0.9965,I:2400,R:Math.min(220,l+12),u:null,dc:Math.hypot(P.x-cp.x,P.z-cp.z),heli:H});}
+    L.unshift({x:P.x,y:P.y,z:P.z,dx:d.x,dy:d.y,dz:d.z,cos:Math.min(0.9965,Math.cos(Math.atan(8/l))),I:2400,R:Math.min(220,l+12),u:null,dc:Math.hypot(P.x-cp.x,P.z-cp.z),heli:H});}
   if(L.length>PSPOT_N)L.length=PSPOT_N;}
 /* ---- who's sent, every frame ---- */
 function heliStep(dt){const me=wMe();
   const chase=WANT.stars>0&&(WANT.state==='pursuit'||WANT.state==='search'||WANT.state==='evade');
-  if(!WANT.stars){for(const H of HELI.list)if(H.st==='in'||H.st==='orbit')H.st='leave';HELI.used4=false;HELI.used6=false;HELI.second=0;}
+  if(!WANT.stars){for(const H of HELI.list)if(H.st==='in'||H.st==='orbit')H.st='leave';HELI.used5=false;HELI.used6=false;HELI.second=0;}
   else if(chase&&me){
-    // four stars: one, to track him (if it's brought down, that's it for this pursuit)
-    if(WANT.stars>=4&&!HELI.used4){HELI.used4=true;heliSpawn(false);try{wRadio('air','disp','Air One is en route, ETA under a minute.',6);}catch(e){}}
+    // five stars: one, to track him (if it's brought down, that's it for this pursuit)
+    if(WANT.stars>=5&&!HELI.used5){HELI.used5=true;heliSpawn(false);try{wRadio('air','disp','Air One is en route, ETA under a minute.',6);}catch(e){}}
     // six stars: two with gunmen in the doors (the tracker goes home once they're on him)
     if(WANT.stars>=6&&!HELI.used6){HELI.used6=true;heliSpawn(true);HELI.second=WANT.t+6;try{wRadio('air2','disp','Air units with marksmen are inbound. Weapons free.',4);}catch(e){}}
     if(HELI.second&&WANT.t>HELI.second){HELI.second=0;if(WANT.stars>=6)heliSpawn(true);}
@@ -29157,7 +29203,7 @@ function heliStep(dt){const me=wMe();
     try{heliCrewStep(H,dt);}catch(e){}
     if(H.gun)try{heliGuns(H,dt);}catch(e){console.warn('heli guns',e);}
     try{heliAudio(H);}catch(e){}}}
-function heliReset(){for(const H of HELI.list.slice())heliRemove(H);HELI.used4=false;HELI.used6=false;}
+function heliReset(){for(const H of HELI.list.slice())heliRemove(H);HELI.used5=false;HELI.used6=false;}
 window.__heli=()=>({HELI,heliSpawn,heliSees,heliCovered,heliCrash,heliRemove,traceHelis,heliStep});
 // on the minimap and the map: a helicopter icon, its rotor turning
 function heliBlip(x,q,r){const t=WANT.t||0;x.save();x.translate(q[0],q[1]);x.fillStyle='rgba(20,24,32,.9)';x.strokeStyle='rgba(255,255,255,.9)';x.lineWidth=2;x.beginPath();x.arc(0,0,r,0,TAU);x.fill();x.stroke();
@@ -29677,8 +29723,8 @@ function spotStep(dt){PSPOT.length=0;const dark=wDark(),me=wMe();for(const u of 
   PSPOT.sort((p,q)=>p.dc-q.dc);if(PSPOT.length>PSPOT_N)PSPOT.length=PSPOT_N;
   try{heliSpots(PSPOT,dark);}catch(e){}
   // where each beam ends (a wall, the ground), and whether you're in it
-  for(const L of PSPOT){const hd=Math.hypot(L.dx,L.dz),gr=L.dy<-0.01?(L.y-groundAt(L.x,L.z,L.y).y)/(-L.dy/hd):L.R;
-    L.len=Math.min(emReach(L.x,L.y,L.z,L.dx,L.dz,L.R),gr*1.02,L.R);
+  for(const L of PSPOT){const hd=Math.hypot(L.dx,L.dz),gr=L.dy<-0.01?(L.heli?L.y-(wMe()||{y:0}).y:L.y-groundAt(L.x,L.z,L.y).y)/-L.dy:L.R;   // (along the beam, not along the street: a steep one stopped short of the ground)
+    L.len=Math.min(emReach(L.x,L.y,L.z,L.dx,L.dz,L.R)/Math.max(hd,0.2),gr*1.02+(L.heli?3:0),L.R);
     if(me&&!WANT.busted){const ox=me.x-L.x,oy=(me.y||0)+1-L.y,oz=me.z-L.z,d=Math.hypot(ox,oy,oz);
       if(d<L.len+2&&d>1&&(ox*L.dx+oy*L.dy+oz*L.dz)/d>L.cos-0.012&&wLOS(L.x,L.z,me.x,me.z)&&L.u){L.u.spotHit=true;L.u.spotD=Math.hypot(ox,oz);}}}
   // the beams you see
@@ -29799,7 +29845,7 @@ function wSwapStep(u,dt){const S=u.swap,a=u.a;S.t+=dt;
     wRadio('swap','disp','Be advised, '+u.id.replace('B','Bravo ')+' has an officer down, its partner is continuing the pursuit.',6);}}
 function wUnitOut(u){const a=u.a;if(u.out)return;u.out=true;u.outT=0;wWinRig(u,false);a.pd={role:'dead',lights:true,siren:false};a.emerg=false;TR.pd.stop(a);
   wRadio('out','disp','All units, officers down, unit '+u.id.replace('B','Bravo ')+' is out of service.',4);}
-function wCopKillUp(){WANT.copKills++;const k=WANT.copKills;if(k>=10)wStars(6,'Ten officers down.');else if(k>=6)wStars(5,'Six officers down.');else if(k>=2)wStars(4,'Two officers down.');}
+function wCopKillUp(){WANT.copKills++;const k=WANT.copKills;if(k>=12)wStars(6,'Twelve officers down.');else if(k>=8)wStars(5,'Eight officers down.');else if(k>=5)wStars(4,'Five officers down.');else if(k>=2)wStars(3,'Two officers down.');}
 function wCopDied(u,byMe){if(byMe!==false)wCopKillUp();
   wRadio('down','disp','All units, officer down on '+wRoad(u.a.x,u.a.z)+'. Officer down.',5);if(uCrew(u)===0&&!u.foot)wUnitOut(u);}
 
@@ -30401,7 +30447,7 @@ function wantedStep(dt){if(!ME.it||!liveMode())return;WANT.t+=dt;
   }catch(e){console.warn('wanted',e);}
   try{wLights(dt);}catch(e){console.warn('police lights',e);}
   try{wHud();}catch(e){console.warn('wanted hud',e);}}
-function wReset(){const stay=!!(NW.keep&&NET.on&&NET.peers.length);if(stay){for(const H of HELI.list)if(H.st==='in'||H.st==='orbit')H.st='leave';HELI.used4=false;HELI.used6=false;HELI.second=0;for(const u of TR.pd.units())try{wRelease(u);}catch(e){}for(const p of WCOPS)if(!p.dead&&p.cs){p.cs.st='board';p.cs.t=0;p.cs.bT=0;}}
+function wReset(){const stay=!!(NW.keep&&NET.on&&NET.peers.length);if(stay){for(const H of HELI.list)if(H.st==='in'||H.st==='orbit')H.st='leave';HELI.used5=false;HELI.used6=false;HELI.second=0;for(const u of TR.pd.units())try{wRelease(u);}catch(e){}for(const p of WCOPS)if(!p.dead&&p.cs){p.cs.st='board';p.cs.t=0;p.cs.bT=0;}}
   else try{heliReset();}catch(e){}radioStop();sirensOff();if(!stay){WCOPS.slice().forEach(p=>{try{copRemove(p);}catch(e){}});WCOPS.length=0;}
   Object.assign(WANT,{stars:0,state:'none',t:0,evid:{desc:false,veh:null,face:null,cloth:null,cctv:false},lkp:null,hot:null,seenT:0,lostT:0,clearT:0,chaseT:0,hostileT:0,copKills:0,kills:0,inc:null,calls:[],rq:[],sq:[],pres:null,stop:null,
     surr:{hold:0,on:false,t:0,inCar:false},busted:false,bustedScreen:false,tased:null,saw:false,appr:null,gpT:0,runT:0,scene:null,trkCar:null,aimT:0,lastShout:0,lastRadio:{},fsT:0,evadeT:0,hotK:1,canSurr:false});
@@ -31313,7 +31359,7 @@ function tick(){requestAnimationFrame(tick);if(TESTMODE)return;const now=perform
 // online, nothing stops for one player's menus: the pause screen, the settings from it and the full map leave the world running
 // (your character stands or your car rolls on with nobody at the controls), since everyone else is still playing in it
 function liveMode(){return MODE==='play'||(NET.on&&!!ME.it&&(MODE==='pause'||MODE==='map'||MODE==='photo'||(MODE==='spawn'&&RESPAWN)||(MODE==='settings'&&settingsFrom==='pause')));}
-function step(dt){try{bgBuildStep(dt);}catch(e){console.warn('bg build',e);}if(MODE==='play'&&WP.wheel&&!NET.on)dt*=0.3;const live=liveMode(),frozen=!live&&((MODE==='photo'&&!PHOTO.run)||MODE==='map');if(live||(MODE!=='pause'&&!frozen&&!(MODE==='settings'&&settingsFrom==='pause')))TR.clock(dt);
+function step(dt){audHold();try{bgBuildStep(dt);}catch(e){console.warn('bg build',e);}if(MODE==='play'&&WP.wheel&&!NET.on)dt*=0.3;const live=liveMode(),frozen=!live&&((MODE==='photo'&&!PHOTO.run)||MODE==='map');if(live||(MODE!=='pause'&&!frozen&&!(MODE==='settings'&&settingsFrom==='pause')))TR.clock(dt);
   pollPad();
   {const P=L.PAD,on=PADS.on&&MODE==='play'&&!!DRIVE&&!PHONE.open;P.on=on;P.thr=on?PADS.rt||0:0;P.brk=on?PADS.lt||0:0;P.steer=on?PADS.sx||0:0;P.hand=on&&!!PADS.hb;P.camX=on?PADS.rx:0;P.camY=on?PADS.ry:0;P.lookBack=on&&!!PADS.lb;}
   window.ANIM_T=(window.ANIM_T||0)+dt;   // the clock every body's pose blending runs on
