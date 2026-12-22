@@ -12520,7 +12520,7 @@ function trOccluded(x,z,fx,fz){const cx=fx==null?TRCAM.position.x:fx,cz=fz==null
   for(let i=1;i<n;i++){const px=cx+dx*i/n,pz=cz+dz*i/n;for(const b of RN.bld.near(px,pz)){const c=Math.cos(b.rot||0),s=Math.sin(b.rot||0),lx=(px-b.x)*c-(pz-b.z)*s,lz=(px-b.x)*s+(pz-b.z)*c;
     if(Math.abs(lx)<b.w/2&&Math.abs(lz)<b.d/2)return true;}}return false;}
 // could another player be looking at it? (where they are and which way they look, wide enough for any screen)
-function trSeen(x,z,r){if(trSeenMe(x,z,r))return true;const V=window.BAY_NETV;if(V)for(const q of V){const dx=x-q.x,dz=z-q.z,d=Math.hypot(dx,dz);if(d>330)continue;if(d<25)return true;
+function trSeen(x,z,r){if(trSeenMe(x,z,r))return true;const V=window.BAY_NETV||window.BAY_NETW;if(V)for(const q of V){const dx=x-q.x,dz=z-q.z,d=Math.hypot(dx,dz);if(d>330)continue;if(d<25)return true;
     if(Math.abs(wrapPi(Math.atan2(dz,dx)-(q.yaw||0)))<0.98&&!trOccluded(x,z,q.x,q.z))return true;}return false;}
 function trSeenMe(x,z,r){_sph.center.set(x,1,z);_sph.radius=r||3;if(!_frus.intersectsSphere(_sph))return false;return !trOccluded(x,z);}
 function trTargets(p0){const d=clamp((CFG.play.density==null?50:CFG.play.density)/100,0,1),p=p0||TP;
@@ -12768,10 +12768,16 @@ function polPatrolDest(u){const a=u.a;if(u.leaving){polLeave(u);return;}
   if(L.length)polRouteTo(a,L[Math.floor(Math.random()*L.length)]);}
 // five times a second: shifts, breaks, and getting going again after a knock
 const polNear=a=>{let b=TP,d=TP?Math.hypot(a.x-TP.x,a.z-TP.z):1e9;for(const q of window.BAY_NETV||[]){const e=Math.hypot(a.x-q.x,a.z-q.z);if(e<d){d=e;b=q;}}return b;};   // the player nearest a car
+function polJam(u,dt){const a=u.a;if(a.sim!=='phys'||Math.abs(a.u||0)>0.35){u.jamT=0;if(Math.abs(a.u||0)>4)u.jamN=0;return false;}
+  const end=!!a.deadEnd&&a.k>=a.path.length-4,e=(a.events||[]).find(e=>!e.passed&&!e.done),wait=!end&&e&&e.s-a.s<50;   // (at a junction it's waiting its turn like anybody)
+  u.jamT=(u.jamT||0)+dt*(wait?0.12:1);if(u.jamT<(end?3:7)+(a.id%4)*1.5)return false;u.jamT=0;u.jamN=(u.jamN||0)+1;
+  if(u.jamN>=4&&u.amb&&!trSeen(a.x,a.z,4)){polRemoveUnit(u);return true;}
+  const T=a.gen&&a.gen.T;polReverse(a,end?1:3.5,a.psi+(end?1.7:u.jamN%2?0.5:-0.5),()=>{polRejoin(a,end&&T?-T:0);polPatrolDest(u);});return true;}
 function polBrain(u,dt){const a=u.a;if(!a.alive){polRemoveUnit(u);return;}if(u.ts||u.st==='watch')return;
   if(u.replan&&a.mode==='road')polReplan(a);
   // crashed: once it has sat a while and nobody is watching, it carries on with its shift
   if(a.acc){u.accT=(u.accT||0)+dt;if(u.accT>35&&!trSeen(a.x,a.z,3)){a.acc=false;a.hazard=false;u.accT=0;if(u.st==='parked'){polPark(a);}else{polRejoin(a);polPatrolDest(u);}}return;}
+  if(a.mode==='road'&&(u.st==='patrol'||u.st==='return')&&polJam(u,dt))return;
   switch(u.st){
     case 'parked':if(!u.retire&&u.bay&&!u.a.netHide){const [lo,hi]=polDutyBand(),on=polOnDuty(),S=u.home;
         // the station's cars: one pulls out now and then, only while you're near enough to see it (and few are about)
@@ -21359,8 +21365,8 @@ function spawnVehicle(key,color){if(!ME.it)return;
 /* ---------------- getting in and out (GTA Testing), from either front door ---------------- */
 const STEER_TURN=Math.PI/2;
 // a door to get in by: 'L' is the driver's side, 'R' the front passenger's
-function carRig(v,side){side=side||'L';v.rigs=v.rigs||{};if(v.rigs[side]!==undefined)return v.rigs[side];const m=v.m,sg=side==='L'?-1:1;
-  const door=(m.parts||[]).find(p=>p.kind==='door'&&(p.s<0)===(sg<0)&&p.front),seat=(m.seats||[]).find(q=>q.name===(sg<0?'driver':'passenger'));
+function carRig(v,side,S){side=S?S.name:side||'L';v.rigs=v.rigs||{};if(v.rigs[side]!==undefined)return v.rigs[side];const m=v.m,sg=S?(toL(v,S.obj.getWorldPosition(V3())).z<0?-1:1):side==='L'?-1:1;   // (S: a back seat, by its own door)
+  const door=(m.parts||[]).find(p=>p.kind==='door'&&(p.s<0)===(sg<0)&&!!p.front===!S),seat=S||(m.seats||[]).find(q=>q.name===(sg<0?'driver':'passenger'));
   if(!door||!seat||!m.bp||!m.wheelObj||!m.bp.planW)return v.rigs[side]=null;
   const bp=m.bp,C=bp.C||{},sh=m.shell,a0=door.pivot.rotation[door.axis];door.pivot.rotation[door.axis]=0;
   const h=(C.handles||[]).find(q=>q[0]>door.x0&&q[0]<door.x1);
@@ -21695,7 +21701,7 @@ function syncVehicle(v,dt){const ph=v.ph,m=v.m,HS=v.hdOn&&ph.hds&&ph.hds.ready&&
     // each wheel up and down on its own (a curb under one corner)
     if(v.hdOn){if(u.hy0==null){u.hy0=w.position.y;u.hsc=1/(w.parent.getWorldScale(V3()).y||1);}const Q=ph.HQ,q=HS?clamp(HS.g[i]-(HS.gm+HS.pg*Q.x[i]+HS.rg*Q.l[i]),-0.09,0.09):0;w.position.y=u.hy0+q*u.hsc;}});
   if(v.hdOn){const n=v.node.rotation;ph.hvis={x:rx,z:rz,psi:rpsi,y:v.vy_==null?v.y:v.vy_,dy:bt.dy,dp:bt.dp,dr:s.roll,pit:v.B&&v.B.free?n.z:v.pit,rol:v.B&&v.B.free?n.x:(v.rol||0)};if(dt&&DRIVE===v)try{hdSmoke(v,dt);}catch(e){}}
-  if(dt&&DRIVE===v&&Math.abs(ph.u)>1.5)m.parts.forEach(p=>{if(p.kind==='door'&&p.target&&!p.broken&&!p.gone)togglePart(p,false);});
+  if(dt&&DRIVE===v&&Math.abs(ph.u)>1.5)m.parts.forEach((p,i)=>{if(p.kind==='door'&&p.target&&!p.broken&&!p.gone&&!((v.nwHd|0)&(1<<i)))togglePart(p,false);});
   if(dt){stepPanels(m,dt);panelsSyncU(v);panelsStep(v,dt);}
   const night=todName!=='day',braking=ph.brk>0.1&&Math.abs(ph.u)>0.05||ph.hand;
   if(m.sig){const hz=!!v.alarm;window.carLampSet(m,{lit:night&&DRIVE===v,braking,rev:ph.state==='R'&&DRIVE===v,sigL:hz,sigR:hz,on:hz&&(v.alarm.t%0.8)<0.45});}
@@ -23997,7 +24003,7 @@ function wpHud(force){const am=g$('gammo'),cr=g$('gcross');if(!am)return;const i
     const h=WP.crossHit,on=!!(h&&h.kind==='person'&&h.who&&!h.who.dead&&h.tk!=='me')||!!(h&&h.kind==='occupant');
     const d=cr.querySelector('.dot');if(d&&d._on!==on){d._on=on;d.classList.toggle('on',on);}
     const r=cr.querySelector('.ring');if(r){const R=Math.round(px*2)/2;if(r._R!==R){r._R=R;r.style.width=r.style.height=(2*R)+'px';r.style.left=r.style.top=(-R-0.75)+'px';}const op=R<5?0:Math.min(1,(R-5)/8);if(r._op!==op){r._op=op;r.style.opacity=op;}}}}
-function hitMark(kill){const e=document.querySelector('#gcross .hm');if(!e)return;e.classList.toggle('kill',!!kill);e.style.transition='none';e.style.opacity=1;void e.offsetWidth;e.style.transition='opacity .35s';e.style.opacity=0;}
+function hitMark(kill){if(NW.by)return;const e=document.querySelector('#gcross .hm');if(!e)return;e.classList.toggle('kill',!!kill);e.style.transition='none';e.style.opacity=1;void e.offsetWidth;e.style.transition='opacity .35s';e.style.opacity=0;}
 
 /* ---------------------------------------------------------------------------
    Firing
@@ -27019,7 +27025,7 @@ function netVeh(){const L=[];if(!NET.on)return L;for(const R of NET.rem.values()
 const NW_AN=['idle','walk','run','air','climb','swim','getting in','getting out','driving','riding','aiming','reloading','punch','swing','hit','falling','getting up','dead','cover','prying','hands up','talking','listening','phone','fleeing','cowering','fighting','calling','shooting','police','window','switching'];
 const nwAnI=n=>NW_AN.indexOf(n);
 function nwAnimMe(){const it=ME.it;if(!it)return 0;const g=npcState(it.g).v||0;let n='idle';
-  if(ME.dead)n='dead';else if(ME.rag)n=ME.rag.mode==='up'?'getting up':'falling';else if(ME.seq)n=ME.seq.kind==='out'?'getting out':'getting in';else if(NET.ride)n=NET.ride.seq?'getting in':'riding';else if(DRIVE||ME.car)n='driving';
+  if(ME.dead)n='dead';else if(ME.rag)n=ME.rag.mode==='up'?'getting up':'falling';else if(ME.seq)n=ME.seq.kind==='out'?'getting out':'getting in';else if(NET.ride)n=NET.ride.seq?(NET.ride.seq.out?'getting out':'getting in'):'riding';else if(DRIVE||ME.car)n='driving';
   else if(ME.climb)n='climb';else if(ME.swim)n='swim';else if(ME.punch)n=ME.punch.mel?'swing':'punch';else if(WANT.surr&&WANT.surr.on)n='hands up';else if(ROB.on)n='prying';
   else if(WP.seq)n=/rel/i.test(WP.seq.kind||WP.seq.k||'')?'reloading':'switching';else if(wpAiming())n='aiming';else if(COVER.on)n='cover';else if(Math.abs(it.pl.vy||0)>1.5)n='air';else if(g>1.15)n='run';else if(g>0.06)n='walk';
   const id=nwAnI(n),key=ME.punch||ME.seq||ME.rag||WP.seq||n;
@@ -27101,14 +27107,14 @@ function nwWorldPack(w){const N=NW.tickN>>1,L=NW.list;L.sort((a,b)=>a[0]-b[0]);l
     const at=w.n;w.u8(0);w.u32(o.nid);let m=k,q;
     if(k===0){const kin=o.sim==='kin',u=kin?(o.vk||0):(o.u||0),v=kin?0:(o.v||0),yr=kin?0:(o.yr||0),P=o.pd,cop=!!o.unit,st=cop&&o.unit.st==='parked';
       w.i24(o.x*100);w.i16((o.y||0)*50);w.i24(o.z*100);w.i16(wrapA(o.psi)*10000);w.i16(u*100);w.i8((o.gy||0)*200);w.i8((o.steer||0)*150);
-      w.u16((o.sigL?1:0)|(o.sigR?2:0)|(o.hazard?4:0)|((kin?o.ad<-0.7:o.in&&o.in.brk>0.25)?8:0)|(o.burnt?16:0)|(o.parked||st?32:0)|(P&&P.lights?64:0)|(P&&P.lights&&P.siren&&P.role!=='dead'&&P.role!=='hold'?128:0)|(cop&&o.cops&&o.cops.length&&!o.unit.out?256:0)|(o.acc?512:0)|(cop||o.tpl.police?1024:0)|(o.driverDead?2048:0)|(o.smoking?4096:0)|(o.engDead?8192:0)|(P?16384:0)|(cop&&o.unit.amb&&!o.unit.bay?32768:0));
+      w.u16((o.sigL?1:0)|(o.sigR?2:0)|(o.hazard?4:0)|((kin?o.ad<-0.7:o.in&&o.in.brk>0.25)?8:0)|(o.burnt?16:0)|(o.parked||st?32:0)|(P&&P.lights?64:0)|(P&&P.lights&&P.siren&&P.role!=='dead'&&P.role!=='hold'?128:0)|(cop&&o.cops&&!o.unit.out&&o.cops.some(g=>g.visible)?256:0)|(o.acc?512:0)|(cop||o.tpl.police?1024:0)|(o.driverDead?2048:0)|(o.smoking?4096:0)|(o.engDead?8192:0)|(P?16384:0)|(cop&&o.unit.amb&&!o.unit.bay?32768:0));
       if(Math.abs(v)>0.25||Math.abs(yr)>0.6){m|=8;w.i16(v*100);w.i16(yr*2000);}
       const dm=o.dmg&&o.dmg.m?nwPartsMask(o.dmg.m.parts):0,dn=(o.nwDl||[]).length,sn=(o.nwSl||[]).length,gl=nwGlass(o);let fk=0;(o.flat||[]).forEach((f,i)=>{if(f&&i<4)fk|=1<<i;});
       if(dm||dn||sn||gl||fk){m|=4;w.u32(dm);w.u8(fk);w.u8(Math.min(255,dn));w.u8(Math.min(255,sn));w.u32(gl);}}
     else if(k===1){const vic=!!o.nwP&&!o.id,x=vic?o.nwP[0]:o.x,y=vic?o.nwP[1]:o.y,z=vic?o.nwP[2]:o.z,psi=vic?o.node.rotation.y:o.psi,rag=!!(o.rag||o.mode==='rag'),st=npcState(o.g),g=rag?0:vic?(o.mode==='run'?1.6:0):(st.v||0);
       const an=vic?(o.dead?nwAnI('dead'):rag?nwAnI('falling'):o.mode==='run'?nwAnI('fleeing'):nwAnI('hit')):nwAnimPed(o);if(vic&&o.nwAn!==an){o.nwAn=an;o.nwAt=nwNow();}
       w.i24(x*100);w.i16(y*50);w.i24(z*100);w.i16(wrapA(psi)*10000);w.u8(clamp(g*60,0,255));w.u8(an);w.u16(clamp(nwNow()-o.nwAt,0,65535));
-      w.u8((o.dead?1:0)|(rag?2:0)|(o.cop?4:0)|(o.cop&&(o.nwF&1)?16:0)|(o.cop&&(o.nwF&2)?32:0));
+      w.u8((o.dead?1:0)|(rag?2:0)|(o.cop?4:0)|(o.cop&&(o.nwF&1)?16:0)|(o.cop&&(o.nwF&2)?32:0)|(o.cop&&(o.nwF&4)&&!o.dead?64:0));
       // the whole body when it's doing more than walking or standing about
       const exact=rag||vic||o.dead||['cower','handsup','fight','shoot','call'].includes(o.mode)||o.hurt||(o.cop&&o.cs)||(o.gas&&o.gas.st!=='walk');
       if(exact&&d<150&&!(o.dead&&(!o.rag||!o.rag.p)&&o.nwPz>6&&N%20)){let a=null;try{a=nwPoseOut(o.g);}catch(e){}if(a){m|=4;nwPosePack(w,a);o.nwPz=o.dead?(o.nwPz||0)+1:0;}}
@@ -27159,6 +27165,12 @@ function nwRosterIn(id,S,t){const have=new Set();while(S.left>=4)have.add(S.u32(
   for(const nid of have)if(!NW.rtr.has(nid)&&!NW.rped.has(nid)&&!NW.rheli.has(nid)&&!nwDead(nid)&&!nwOwn(nid))nwNeed(nid,id);}
 
 // doors, hood, boot: which are open (one bit each, in the car's own order), and setting a copy to match
+/* a passenger's door is theirs to open and shut while they get in or out: they say which one they have hold of (on their
+   card), and every game, the driver's too, has it open for as long as they do. The driver's own word on that door doesn't count. */
+function nwDoorHeld(u){let m=0;if(!NET.on||!u)return 0;for(const p of NET.peers){const q=p.pr&&p.pr.dr;if(Array.isArray(q)&&q[0]===u&&q[1]>=0&&q[1]<10)m|=1<<(q[1]|0);}const r=NET.ride;if(r&&r.u===u&&r.di!=null&&r.di>=0)m|=1<<r.di;return m;}
+function nwDoorsMine(){for(const v of CARS){if(!v.alive||!v.uid||!v.m||!v.m.parts)continue;const h=nwDoorHeld(v.uid),was=v.nwHd|0;if(h===was&&!h)continue;const near=camera.position.distanceTo(v.node.position)<60;
+  for(let i=0;i<v.m.parts.length&&i<10;i++){const p=v.m.parts[i],b=1<<i;if(!p||p.gone||p.broken)continue;if((h&b)&&!p.target){if(near)togglePart(p,true);else{p.target=1;p.vel=0;p.closing=false;}if(!p.ang)p.ang=0.0001*Math.sign(p.open||1);}else if(!(h&b)&&(was&b)&&p.target)togglePart(p,false);}
+  v.nwHd=h;}}
 function nwPartsMask(parts){let m=0;if(parts)for(let i=0;i<parts.length&&i<10;i++){const p=parts[i];if(!p)continue;if(p.gone)m|=1<<(10+i);else{if(p.target)m|=1<<i;if(p.broken)m|=1<<(20+i);}}return m;}
 // (bits 0-9 open, 10-19 torn off, 20-29 broken and swinging; v: the car, or a traffic car's damage record)
 function nwPartsSet(parts,m,near,v){if(!parts)return;for(let i=0;i<parts.length&&i<10;i++){const p=parts[i];if(!p||p.gone)continue;
@@ -27280,14 +27292,14 @@ function nwPedBody(R,ri,cop){const pk=(cop?'c':'p')+ri,pool=NW.pedPool.get(pk);l
   R.g=b.g;R.node=b.node;R.ri=ri;R.cop=cop;R.pk=pk;scene.add(R.node);}
 function nwGun(R,on){if(on&&!R.gobj)try{R.gobj=gunMount('c10');const N=R.g.userData.npc;N.arms.L.wr.add(R.gobj.m);R.gobj.m.position.copy(P_HG);R.gobj.m.quaternion.copy(Q_HG);}catch(x){}if(R.gobj)R.gobj.m.visible=on;}
 function nwPedsStep(dt,now){const cp=camera.position;let made=0;
-  for(const [nid,R] of NW.rped){if(now-R.at>8000){nwPedDrop(R);NW.rped.delete(nid);continue;}if(!R.d)continue;
+  for(const [nid,R] of NW.rped){if(R.stay?now>R.stay||now-R.at>20000&&R.node&&!TR.seen(R.x,R.z,2):now-R.at>8000){nwPedDrop(R);NW.rped.delete(nid);continue;}if(!R.d)continue;
     const rt=nwRt(R.from),s=nwEaseOut(R,nwInterp(R.buf,rt,nwVelPed),dt,nwVelPed);if(!s)continue;const cop=!!R.d[2],ri=R.d[3]|0,fl=R.fl|0,an=NW_AN[R.an|0];
     if(!R.node){if(made>=2)continue;made++;try{nwPedBody(R,ri,cop);}catch(x){R.node=null;continue;}}
     const g=R.g,fallen=an==='falling'||an==='dead'||an==='getting up';
     // knocked down here already (I drove into them): this copy's own fall, until their game's fall is here to take over from it
     if(R.pr){R.pr.t+=dt;const p=R.pr.rag.p[0];R.x=p.x;R.z=p.z;R.posed=true;if(fallen&&R.zb&&R.zb.length&&rt>=R.ant){R.bl={a:nwPoseOut(g),t:0};ragKill(R.pr.rag);R.pr=null;}else if(R.pr.t>2.5){ragKill(R.pr.rag);R.pr=null;nwPoseOff(R,R.node,g);}else continue;}
     if(R.zb&&R.zb.length&&(rt<R.zT||R.zNow)&&nwPoseSet(R,R.node,g,rt)){if(R.bl){R.bl.t+=dt;const k=1-R.bl.t/0.35;if(k>0)nwPoseMix(R.node,g,R.bl.a,k);else R.bl=null;}
-      R.posed=true;R.down=false;R.x=R.node.position.x;R.z=R.node.position.z;if(cop){R.draw=clamp((R.draw||0)+dt*((fl&16)?1:-1.5),0,1.2);nwGun(R,R.draw>0.45);}continue;}
+      R.posed=true;R.down=false;R.x=R.node.position.x;R.z=R.node.position.z;if(cop){R.draw=clamp((R.draw||0)+dt*((fl&16)?1:-1.5),0,1.2);nwGun(R,R.draw>0.45);R.tpsi=s[3];torchStep(g,!!(fl&64)&&!(fl&3),s[3],ME.t+(nid%97),dt,false);}continue;}
     nwPoseOff(R,R.node,g);R.x=s[0];R.z=s[2];R.node.position.set(s[0],s[1],s[2]);R.node.rotation.set(0,s[3],0);
     if(fl&3){if(!R.down){R.down=true;g.position.set(0,0.12,0);g.rotation.set(0,0,Math.PI/2);try{apply(g.userData.npc,PZ());}catch(x){}}continue;}
     if(R.down){R.down=false;g.position.set(0,0,0);g.rotation.set(0,0,0);}
@@ -27296,20 +27308,24 @@ function nwPedsStep(dt,now){const cp=camera.position;let made=0;
     const S=npcState(g),q=R.phQ;if(q&&rt>=q.t){R.phQ=null;if(s[4]>0.06){const e=wrapA(q.ph*TAU-S.ph);if(Math.abs(e)>0.08)S.ph+=Math.abs(e)>1.4?e:e*0.35;R.phE=e;}}
     npcPose(g,ME.t+(ri%7),s[4]||0,dt);
     if(rt>=R.ant&&(an==='talking'||an==='listening'||an==='phone'))try{nwStandPose(g,an,(rt-R.ant)/1000+(nid%97)*0.7);}catch(x){}
-    if(cop){R.draw=clamp((R.draw||0)+dt*((fl&16)?1:-1.5),0,1.2);nwGun(R,R.draw>0.45);}}}
+    if(cop){R.draw=clamp((R.draw||0)+dt*((fl&16)?1:-1.5),0,1.2);nwGun(R,R.draw>0.45);R.tpsi=s[3];torchStep(g,!!(fl&64),s[3],ME.t+(nid%97),dt,true);}}}
 // standing about: talking with their hands, nodding along, looking at a phone (from when they began)
 function nwStandPose(g,an,t){const J=g.userData.npc.joints;g.updateMatrixWorld(true);
   if(an==='talking'){const w=0.55+0.35*Math.sin(t*1.7);armTo(g,'R',g.localToWorld(new THREE.Vector3(0.32+0.08*Math.sin(t*3.1),1.08+0.12*Math.sin(t*2.3),-0.16+0.06*Math.sin(t*1.9))),w);
     armTo(g,'L',g.localToWorld(new THREE.Vector3(0.24+0.08*Math.max(0,Math.sin(t*0.7))+0.04*Math.sin(t*2.7),0.98+0.12*Math.max(0,Math.sin(t*0.7))*Math.abs(Math.sin(t*3.3)),0.17)),0.85);J.head.rotation.y+=Math.sin(t*0.9)*0.25;J.head.rotation.z+=Math.sin(t*2.2)*0.05;}
   else if(an==='listening')J.head.rotation.z+=Math.max(0,Math.sin(t*1.3))*0.07;
   else{armTo(g,'R',g.localToWorld(new THREE.Vector3(0.3,1.12,-0.04)),0.95,new THREE.Vector3(-0.3,-1,-0.6));armTo(g,'L',g.localToWorld(new THREE.Vector3(0.3,1.1,0.03)),0.6,new THREE.Vector3(-0.3,-1,0.6));J.head.rotation.z-=0.35;}}
-function nwPedDrop(R){if(R.pr){ragKill(R.pr.rag);R.pr=null;}if(R.node&&R.g)nwPoseOff(R,R.node,R.g);R.zb=null;R.zT=0;R.bl=null;if(R.gobj){try{if(R.gobj.m.parent)R.gobj.m.parent.remove(R.gobj.m);}catch(x){}R.gobj=null;}R.draw=0;
+function nwPedDrop(R){torchOff(R.g);if(R.pr){ragKill(R.pr.rag);R.pr=null;}if(R.node&&R.g)nwPoseOff(R,R.node,R.g);R.zb=null;R.zT=0;R.bl=null;if(R.gobj){try{if(R.gobj.m.parent)R.gobj.m.parent.remove(R.gobj.m);}catch(x){}R.gobj=null;}R.draw=0;
   if(R.node){scene.remove(R.node);if(R.g&&R.pk){R.g.position.set(0,0,0);R.g.rotation.set(0,0,0);let L=NW.pedPool.get(R.pk);if(!L)NW.pedPool.set(R.pk,L=[]);if(L.length<6)L.push({g:R.g,node:R.node});}}R.node=null;R.g=null;R.down=false;}
 
 /* ---- the helicopters ---- */
 function nwHeliDrop(R){if(R.H)try{heliRemove(R.H);}catch(e){}R.H=null;}
 function nwHelis(){const L=[];for(const R of NW.rheli.values())if(R.H)L.push(R.H);return L;}
-function nwHelisStep(dt,now){for(const [nid,R] of NW.rheli){if(now-R.at>9000){nwHeliDrop(R);NW.rheli.delete(nid);continue;}if(!R.d)continue;
+// its player has gone: the nose comes down and it flies off
+function nwHeliAway(R,dt){const H=R.H,c=camera.position;if(!R.aw){const b=R.buf,q=b[b.length-1],p=b[Math.max(0,b.length-6)],k=q&&p&&q.t>p.t?1000/(q.t-p.t):0;R.aw={vx:k?(q.s[0]-p.s[0])*k:0,vz:k?(q.s[2]-p.s[2])*k:0,h:Math.atan2(-(H.z-c.z),H.x-c.x)};}
+  const A=R.aw,k=1-Math.exp(-dt*0.35);A.vx+=(Math.cos(A.h)*36-A.vx)*k;A.vz+=(-Math.sin(A.h)*36-A.vz)*k;H.st='leave';H.t+=dt;H.sees=false;H.x+=A.vx*dt;H.z+=A.vz*dt;H.y+=Math.max(2,(heliFloor(H.x,H.z,90)-H.y)*0.3)*Math.min(1,H.y>heliFloor(H.x,H.z,150)?0:1)*dt;
+  const e=wrapA(A.h-H.psi);H.psi+=clamp(e,-0.6,0.6)*dt;H.pitch+=(-0.16-H.pitch)*k*2;H.bank+=(-clamp(e,-0.4,0.4)*0.5-H.bank)*k*2;heliPlace(H);try{heliVis(H,dt);heliCrewStep(H,dt);heliAudio(H);}catch(x){}}
+function nwHelisStep(dt,now){const cp0=camera.position;for(const [nid,R] of NW.rheli){if(R.away&&R.H&&!R.st&&R.H.st!=='dead'&&R.H.st!=='crash'){nwHeliAway(R,dt);if(Math.hypot(R.H.x-cp0.x,R.H.z-cp0.z)>1100||now-R.away>70000){nwHeliDrop(R);NW.rheli.delete(nid);}continue;}if(now-R.at>9000){nwHeliDrop(R);NW.rheli.delete(nid);continue;}if(!R.d)continue;
     const s=nwEaseOut(R,nwInterp(R.buf,nwRt(R.from),null),dt,null);if(!s)continue;
     if(!R.H){try{const H=heliMake(!!R.d[2]),i=HELI.list.indexOf(H);if(i>=0)HELI.list.splice(i,1);H.remote=true;H.nwR=R;R.H=H;}catch(e){console.warn('heli',e);R.d=null;continue;}}
     const H=R.H;if(H.st==='dead')continue;H.t+=dt;H.x=s[0];H.y=s[1];H.z=s[2];H.psi=s[3];H.pitch=s[4];H.bank=s[5];heliPlace(H);H.sees=true;
@@ -27364,8 +27380,8 @@ function nwRoleStep(dt){const now=performance.now(),L=NET.peers.filter(p=>p.pr),
 function nwBecomeHost(link){const old=NW.hostId;let m=NW.term;for(const P of NC.peers.values())m=Math.max(m,P.termSeen||0);NW.term=link?m+1:0;NW.host=true;NW.hostId=NET.me;NW.noT=0;if(NC.off==null)NC.off=Date.now()-performance.now();NC.synced=true;NC.slew=0;
   if(!NW.seed){NW.seed=1+Math.floor(Math.random()*2e9);nwSpotsReset();}window.BAY_NETPATROL=true;NC.say('host','this game runs the world now (term '+NW.term+')'+(old?', taking over from '+nwName(old):''));
   // everything the last host ran carries on here
-  let n=0;const lost=id=>id===old||!NET.peers.some(p=>p.id===id);for(const R of [...NW.rtr.values()])if(lost(R.from)){if(!R.d||!nwRealizeCar(R))nwCarDrop(R);n++;}for(const R of [...NW.rped.values()])if(lost(R.from)){nwRealizePed(R);n++;}
-  for(const [k,R] of [...NW.rheli])if(lost(R.from)){nwHeliDrop(R);NW.rheli.delete(k);}
+  let n=0;const lost=id=>id===old||!NET.peers.some(p=>p.id===id);try{n+=nwCopsKeep(lost);}catch(e){console.warn('police stay',e);}for(const R of [...NW.rtr.values()])if(lost(R.from)){if(!R.d||!nwRealizeCar(R))nwCarDrop(R);n++;}for(const R of [...NW.rped.values()])if(!R.stay&&lost(R.from)){nwRealizePed(R);n++;}
+  for(const [k,R] of [...NW.rheli])if(lost(R.from))R.away=R.away||performance.now();
   TR.police.want(10);if(!n){TR.warm();PEDT.warm=true;}for(const v of NW.view)v.warm=v.pwarm=!n;NW.rosT=0;NW.cardT=0;for(const [nid] of NW.live||[])NW.descQ.set(nid,1);NC.kick=true;}
 // the police units (by name) out with the other players just now: their bays are theirs to come back to
 function nwUnitsOut(){const s=new Set();if(!NET.on)return s;for(const R of NW.rtr.values())if(R.cop&&R.from!==NET.me&&!(R.fl&32768)&&R.d&&typeof R.d[4]==='string'&&R.d[4]&&(!R.a||R.a.alive))s.add(R.d[4]);for(const u of TR.pd.units())s.delete(u.id);return s;}
@@ -27425,7 +27441,8 @@ function nwVehIn(from,e){if(e.o!==NET.me)return;const v=CARS.find(q=>q.alive&&q.
 // one of mine becomes a copy of theirs, where it stands
 function nwVehToCopy(v,pid){const i=CARS.indexOf(v);if(i>=0)CARS.splice(i,1);if(VEH===v)VEH=null;if(POOL[v.key]===v)delete POOL[v.key];if(SPARE[v.key]===v)delete SPARE[v.key];try{alarmStop(v);}catch(e){}v.nwU=nwUid(v);v.remote=pid;v.ph.remote=true;v.pool=null;NW.rpc.set('k'+(++NW.vid),{v,pid,ck:v.key+'|'+v.color,at:performance.now()});refreshExtra();}
 // someone has gone: what they left standing (or were driving) stays in the world, the host's to look after
-function nwLeaver(id,R){const L=[];if(R&&R.car){const v=R.car;R.car=null;L.push([v,v.ph.u||0]);}if(R&&R.left){L.push([R.left.v,0]);R.left=null;}for(const [k,Q] of [...NW.rpc])if(Q.pid===id&&NW.host){NW.rpc.delete(k);L.push([Q.v,0]);}
+function nwLeaver(id,R){for(const H of NW.rheli.values())if(H.from===id)H.away=H.away||performance.now();if(NW.host)try{nwCopsKeep(q=>q===id);}catch(e){console.warn('police stay',e);}else for(const P of NW.rped.values())if(P.from===id&&P.cop&&(P.fl&1))P.stay=P.stay||performance.now()+120000;
+  const L=[];if(R&&R.car){const v=R.car;R.car=null;L.push([v,v.ph.u||0]);}if(R&&R.left){L.push([R.left.v,0]);R.left=null;}for(const [k,Q] of [...NW.rpc])if(Q.pid===id&&NW.host){NW.rpc.delete(k);L.push([Q.v,0]);}
   for(const [v,u] of L){if(!v||!v.ph)continue;if(NW.host&&CARS.filter(q=>q.nwAd).length<8){v.remote=null;v.ph.remote=false;v.uid=v.nwU||nwUid(v);v.alive=true;v.kind='stolen';v.locked=false;v.nwAd=id;v.nwAdT=performance.now();v.pvx=v.pvz=null;v.pool='net';if(Math.abs(u)>0.5){v.ph.u=u;v.coast=true;}CARS.push(v);NC.say('owner','car '+v.uid+' of '+nwName(id)+' kept by the host');}
     else if(NW.host)scene.remove(v.node);else{v.remote=id;NW.rpc.set('k'+(++NW.vid),{v,pid:id,ck:v.key+'|'+v.color,at:performance.now()});}}refreshExtra();}
 function nwVehDrop(v){try{alarmStop(v);}catch(e){}const i=CARS.indexOf(v);if(i>=0)CARS.splice(i,1);v.alive=false;scene.remove(v.node);if(VEH===v)VEH=null;refreshExtra();}
@@ -27547,13 +27564,66 @@ function nwEnt(tg){const mine=tg.o===NET.me;
   if(tg.t==='pl'){if(mine)return ME.it&&!ME.dead?{node:ME.it.node,o:{onlyP:ME,player:true},mine}:null;const R=NET.rem.get(tg.o);return R&&R.node?{node:R.node,o:{onlyP:R},mine}:null;}
   return null;}
 const _v3ok=a=>Array.isArray(a)&&a.length===3&&nwFin(a[0],a[1],a[2]);
-function nwShotIn(from,e){const W=WPN[e.w];if(!W||!_v3ok(e.M)||!_v3ok(e.D))return NC.reject('shot',from,'broken');const M=new THREE.Vector3(...e.M),D=new THREE.Vector3(...e.D).normalize();
+function nwShotIn(from,e){let E=null;NW.by=from;try{E=nwShotDo(from,e);}finally{NW.by=null;}try{if(E)nwShotCops(from,E);}catch(x){console.warn('police fired on',x);}}
+// the police units of mine that shot hit, or went close by
+function nwShotCops(from,S){const U=new Set(),n=S.E;if(n&&n.mine){if(n.car&&n.car.unit)U.add(n.car.unit);if(n.p&&n.p.cop&&n.p.unit)U.add(n.p.unit);}
+  const near=(x,z,r)=>{const dx=x-S.M.x,dz=z-S.M.z,l=Math.hypot(S.D.x,S.D.z)||1,ux=S.D.x/l,uz=S.D.z/l,t=clamp(dx*ux+dz*uz,0,S.t);return Math.hypot(dx-ux*t,dz-uz*t)<r;};
+  for(const u of TR.pd.units())if(u.a.alive&&!u.out&&near(u.a.x,u.a.z,2.6))U.add(u);for(const p of WCOPS)if(!p.dead&&near(p.x,p.z,2.2))U.add(p.unit);
+  if(!U.size)return;const h=[...U][0].a;for(const u of TR.pd.units())if(!U.has(u)&&u.a.pd&&!u.see&&Math.hypot(u.a.x-h.x,u.a.z-h.z)<60)U.add(u);   // others with them who can't see the one they're after
+  for(const u of U)nwCopTurn(from,u);}
+/* Police who are shot at by another player go after that player: the unit (its car, its officers in it or out of it)
+   passes to that player's game, which runs the police that are after them. Unless the one it's after now is shooting at
+   it too and is nearer, or an officer has hold of him. */
+function nwCopTurn(from,u){const a=u.a,now=performance.now(),q=NET.peers.find(p=>p.id===from),B=nwPlPos(from);if(!q||!q.pr||q.pr.d||!B||!a||!a.alive||a.remote||a.unit!==u||u.out||u.swap||u.hold||uCrew(u)<1||!(u.foot||a.cops&&a.cops.length)||(u.st==='parked'&&!a.pd)||now-(u.got||-1e9)<6000)return;
+  const me=ME.dead?null:wMe(),out=WCOPS.filter(p=>p.unit===u&&!p.dead&&!(p.cs&&p.cs.solo));
+  if(me&&WANT.stars&&WANT.hostileT>26&&Math.hypot(me.x-a.x,me.z-a.z)<Math.hypot(B.x-a.x,B.z-a.z))return;
+  if(out.some(p=>p.mode==='rag'||['pin','tackle','arrest','in','exit'].includes(p.cs.st)))return;
+  nwCopGive(u,from,out);}
+function nwCopGive(u,to,out){const a=u.a,S=uSeats(u);if(u.ts&&TSTOP.on&&TSTOP.on.u===u)try{tsEnd(true);}catch(x){}if(!a.nid)a.nid=nwNid();wWinRig(u,false);
+  const L=out.map(p=>{if(!p.nid)p.nid=nwNid();return [p.nid,p.seat==='driver'?0:1,_w2(p.x),_w2(p.y),_w2(p.z),_r3(p.psi),Math.round(p.hp),p.k|0];});
+  nwEvent({k:'tu',o:to,id:a.nid,d:nwDesc(a,0),s:[_w2(a.x),_w2(a.y||0),_w2(a.z),_r3(a.psi),_w2(a.sim==='kin'?a.vk||0:a.u||0)],l:L,w:(S.driver.alive?1:0)|(S.passenger.alive?2:0)|(u.amb&&!u.bay?4:0)});
+  if(WANT.stop){if(WANT.stop.lead===u)WANT.stop=null;else if(WANT.stop.slots)WANT.stop.slots.delete(u);}if(WANT.scene&&WANT.scene.slots)WANT.scene.slots.delete(u);if(WANT.appr&&WANT.appr.unit===u)WANT.appr=null;
+  for(const p of out)nwCopToCopy(p,to);const R=nwPuppetizeCar(a,to);if(out.length&&!(a.cops||[]).some(g=>g.visible))R.fl&=~256;NC.say('owner','police #'+nwNo(a.nid)+' go after '+nwName(to));}
+// an officer of mine on foot becomes a copy, as they stand
+function nwCopToCopy(p,to){const d=nwDesc(p,1),i=WCOPS.indexOf(p),j=PEDS.indexOf(p);if(i>=0)WCOPS.splice(i,1);if(j>=0)PEDS.splice(j,1);if(p.gobj&&p.gobj.m.parent)p.gobj.m.parent.remove(p.gobj.m);p.gobj=null;torchOff(p.g);
+  NW.rped.set(p.nid,{nid:p.nid,from:to,buf:nwSeed(p.x,p.y,p.z,p.psi,0),at:performance.now(),born:nwNow(),d,node:p.node,g:p.g,ri:p.k,cop:true,pk:'c'+p.k,x:p.x,z:p.z,fl:4|((p.nwF&1)?16:0),an:0,ant:0,draw:p.sh?p.sh.draw:0});}
+// everyone hears of it; the one they're after now takes them on
+function nwTurnIn(from,e){const nid=e.id>>>0,now=performance.now(),L=Array.isArray(e.l)?e.l.slice(0,2).filter(q=>Array.isArray(q)&&nwFin(q[0],q[1],q[2],q[3],q[4],q[5],q[6],q[7])):[];
+  if(e.o!==NET.me){const R=NW.rtr.get(nid);if(R&&R.from===from){R.from=e.o;R.at=now;}for(const q of L){const P=NW.rped.get(q[0]>>>0);if(P&&P.from===from){P.from=e.o;P.at=now;}}return;}
+  if(nwOwn(nid))return;let R=NW.rtr.get(nid);if(R&&R.from!==from)return NC.reject('police',from,'not theirs');if(!Array.isArray(e.d)||!Array.isArray(e.s)||!nwFin(...e.s)||!nwCarKey(e.d[2]))return NC.reject('police',from,'broken');
+  if(!R){R={nid,from,buf:nwSeed(e.s[0],e.s[1],e.s[2],e.s[3],e.s[4]),at:now,born:nwNow(),d:e.d,a:null,cop:true,fl:1024};NW.rtr.set(nid,R);}if(!R.d)R.d=e.d;
+  R.cop=true;R.taken=null;R.fl=1024|((e.w&4)?32768:0);
+  const u=nwCrewIn(R,L.map(q=>({nid:q[0]>>>0,seat:q[1]?'passenger':'driver',x:q[2],y:q[3],z:q[4],psi:q[5],hp:q[6],ri:q[7]|0})),[!!(e.w&1),!!(e.w&2)]);if(!u)return;u.got=now;
+  if(!ME.it||ME.dead||WANT.busted){if(!u.foot)try{TR.pd.leave(u);}catch(x){}return;}
+  const me=wMe();WANT.hostileT=30;wSeen(3,'copShot',{desc:true,veh:me.car||null},{u});
+  if(u.foot){u.releaseWhenIn=false;for(const p of WCOPS)if(p.unit===u&&!p.dead){p.cs.st='cover';p.cs.t=0;p.see=true;}}else if(!u.a.pd)pdTake(u);}
+/* a police car of another game becomes mine together with its officers on foot (L: who's out of which seat, and where;
+   alive: which seats still have somebody). They get back in and drive off, unless they're told otherwise. */
+function nwCrewIn(R,L,alive){R.fl=(R.fl&~(32|64|128|512))|256;for(const q of L){const P=NW.rped.get(q.nid);if(P){NW.rped.delete(q.nid);NW.need.delete(q.nid);nwPedDrop(P);}}
+  const a=nwRealizeCar(R),u=a&&a.unit;if(!u){for(const q of L)nwCopAlone(q,null);return null;}
+  const S=uSeats(u);if(L.length){for(const q of L)u.crew[q.seat==='driver'?0:1]=q.ri;TR.pd.crew(u,false);TR.pd.crew(u,true);}
+  const mesh=s=>(a.cops||[]).find(g=>g.userData.seat===s&&!g.userData.rig);['driver','passenger'].forEach((s,i)=>{if(alive[i])return;S[s].alive=false;S[s].hp=0;const m=mesh(s);if(m)m.visible=false;u.partnerDead=true;});
+  if(!L.length)return u;
+  u.foot=true;u.releaseWhenIn=true;a.parked=false;a.pd={role:'hold',goal:null,R:null,t:0,stuckT:0,revT:0,pitT:WANT.t+6,coastT:0,lights:true,siren:false,phase:null};
+  for(const q of L){const m=mesh(q.seat);if(m)m.visible=false;const p=copNew(u,q.seat,q.x,q.z,q.y,q.psi);if(!p)continue;p.nid=q.nid;p.seatMesh=m;if(q.hp>0)p.hp=q.hp;p.cs.door=wDoorLocal(a,q.seat);p.cs.seatL=wSeatLocal(a,q.seat);p.cs.st='board';p.cs.t=0;}
+  wDoors(u,true);return u;}
+// an officer with no car to go back to: walks off, gone when nobody's looking
+function nwCopAlone(q,a){const u={id:'B0',a:{alive:false,x:q.x,z:q.z,y:q.y,psi:q.psi,cops:[],u:0},crew:[q.ri,q.ri],out:true};const p=copNew(u,q.seat,q.x,q.z,q.y,q.psi);if(!p)return;p.nid=q.nid;p.cs.solo=true;p.cs.st='leave';p.cs.t=0;}
+// a player has gone: the police they had after them (the cars, the officers out on foot) carry on here
+function nwCopsKeep(lost){const cars=[...NW.rtr.values()].filter(R=>R.cop&&!R.taken&&R.d&&lost(R.from)),out=[];
+  for(const P of [...NW.rped.values()]){if(!P.cop||P.stay||!lost(P.from))continue;if(P.fl&1){P.stay=performance.now()+120000;continue;}const s=P.buf.length?P.buf[P.buf.length-1].s:null;if(!s)continue;out.push({nid:P.nid,x:P.x!=null?P.x:s[0],y:s[1],z:P.z!=null?P.z:s[2],psi:s[3],hp:100,ri:P.d?P.d[3]|0:0});}
+  const at=R=>R.a&&R.a.alive?R.a:{x:R.buf[R.buf.length-1].s[0],z:R.buf[R.buf.length-1].s[2]},M=new Map(cars.map(R=>[R,[]]));
+  for(const q of out){let b=null,bd=130;for(const R of cars){if(M.get(R).length>1||!R.a&&!R.buf.length)continue;const c=at(R),d=Math.hypot(c.x-q.x,c.z-q.z)+((R.fl&256)?60:0);if(d<bd){bd=d;b=R;}}q.R=b;if(b)M.get(b).push(q);}
+  let n=0;for(const [R,L] of M){n++;const chase=!!(R.fl&16384);if(L.length){L[0].seat='driver';if(L[1])L[1].seat='passenger';nwCrewIn(R,L,[true,L.length>1||!!(R.fl&256)]);continue;}
+    const a=nwRealizeCar(R);if(!a){nwCarDrop(R);continue;}if(a.unit&&chase&&!a.unit.out&&!a.parked)try{TR.pd.leave(a.unit);}catch(x){}}
+  for(const q of out)if(!q.R){q.seat='driver';const P=NW.rped.get(q.nid);if(P){NW.rped.delete(q.nid);nwPedDrop(P);}nwCopAlone(q,null);n++;}return n;}
+function nwShotDo(from,e){const W=WPN[e.w];if(!W||!_v3ok(e.M)||!_v3ok(e.D))return NC.reject('shot',from,'broken');const M=new THREE.Vector3(...e.M),D=new THREE.Vector3(...e.D).normalize();
   const Pq=NC.peers.get(from);if(Pq&&Pq.val&&Math.hypot(Pq.val.x-M.x,Pq.val.z-M.z)>420)return NC.reject('shot',from,'not from where they are');
-  const R=NET.rem.get(from),cp=camera.position;
+  const R=NET.rem.get(from),cp=camera.position;let E=null;
   if(cp.distanceTo(M)<400){try{fxFlash(M,D,W,null);}catch(x){}try{sndShot(M,W,false);}catch(x){}}
   const o={by:'net',shooter:{x:M.x,z:M.z},player:true,skipCar:R&&R.car||undefined};
   let h=null,glass=[];
-  if(e.tg&&_v3ok(e.tg.lp)&&_v3ok(e.tg.ld)){const E=nwEnt(e.tg);
+  if(e.tg&&_v3ok(e.tg.lp)&&_v3ok(e.tg.ld)){E=nwEnt(e.tg);
     if(E){E.node.updateMatrixWorld(true);if(E.p)E.p.lastNet={id:from,t:performance.now()};const P=new THREE.Vector3(...e.tg.lp).applyMatrix4(E.node.matrixWorld),D2=new THREE.Vector3(...e.tg.ld).transformDirection(E.node.matrixWorld).normalize(),O=P.clone().addScaledVector(D2,-2.5);
       if(E.heli){const T=traceHelis(O,D2,5,{});T.glass.forEach(g=>{try{heliGlass(g,D2,W);}catch(x){}});if(T.hit&&T.hit.H===E.heli)try{impact(T.hit,D2,W,o);}catch(x){}}
       else{const oo=Object.assign({},o,E.o),cr=traceCars(O,D2,5,oo),pr=tracePeople(O,D2,5,oo);h=cr.hit;if(pr&&(!h||pr.t<h.t))h=pr;glass=cr.glass.filter(g=>!h||g.t<h.t);
@@ -27561,7 +27631,8 @@ function nwShotIn(from,e){const W=WPN[e.w];if(!W||!_v3ok(e.M)||!_v3ok(e.D))retur
         if(E.car)nwShotLog(E.car,[e.tg.lp,e.tg.ld,e.w]);}}}
   else{const T=traceAll(M,D,300,o);T.glass.forEach(g=>{try{if(g.H)heliGlass(g,D,W);else hitGlass(g,D,W);}catch(x){}});h=T.hit;if(h.kind!=='none'&&h.kind!=='person'){h.viaGlass=T.glass.length>0;try{impact(h,D,W,o);}catch(x){console.warn('net hit',x);}}
     try{whizzPast(M,D,h.t);}catch(x){}}
-  try{gunNoise(M.x,M.z,W.rifle?110:75,{x:M.x,z:M.z});}catch(x){}}
+  try{gunNoise(M.x,M.z,W.rifle?110:75,{x:M.x,z:M.z});}catch(x){}
+  return {E,M,D,t:E?E.node.position.distanceTo(M)+1:h&&h.kind!=='none'?h.t+1:120};}
 
 /* ---- dents: a car of mine took a knock (everyone's copy takes the same one) ---- */
 const nwL2=(psi,x,z)=>{const c=Math.cos(psi),s=Math.sin(psi);return [x*c-z*s,-x*s-z*c];};   // world -> (forward, left) and back (it is its own inverse)
@@ -27587,7 +27658,7 @@ function nwMeleeIn(from,e){if(!nwFin(e.psi,e.dmg,e.ax,e.az)||e.dmg<0||e.dmg>130)
   try{pedHit(p,e.psi,e.dmg,'net');}catch(x){console.warn(x);}if(p.mode==='fight')p.foe=from;else if(p.mode==='flee'){p.fromX=e.ax;p.fromZ=e.az;}}
 // who someone is squaring up to: a player in another game
 function nwFoe(p){if(!p.foe)return null;const F=nwPlPos(p.foe);if(!F){p.foe=null;return null;}return F;}
-function nwKilled(p){const q=p.lastNet;if(!NET.on||!q||performance.now()-q.t>9000||p.nwKd)return;p.nwKd=true;nwEvent({k:'kd',o:q.id,x:_w1(p.x),z:_w1(p.z),c:p.cop?1:0});}
+function nwKilled(p){const q=p.lastNet;if(p.cop&&p.lastBy!=='net')return;if(!NET.on||!q||performance.now()-q.t>9000||p.nwKd)return;p.nwKd=true;nwEvent({k:'kd',o:q.id,x:_w1(p.x),z:_w1(p.z),c:p.cop?1:0});}
 
 /* ---- crimes: the people who see it live in the host's game: it picks who saw and who phones, and tells me when the call goes through ---- */
 function nwCrimeOut(type,x,z,o,me){if(!NW.hostId||NW.hostId===NET.me)return;const id=++NW.crN;NW.cr.set(id,o.veh||me.car||null);if(NW.cr.size>30)NW.cr.delete(NW.cr.keys().next().value);nwEvent({k:'cw',o:NW.hostId,id,c:type,x:_w1(x),z:_w1(z),m:[_w1(me.x),_w1(me.z),me.foot?1:0,(o.veh||me.car)?1:0],nm:o.name?String(o.name).slice(0,60):undefined});}
@@ -27613,6 +27684,7 @@ function nwHandle(from,e){try{const mine=e.o===NET.me||from===NET.me;switch(e.k)
   case 'hc':if(from===NW.hostId||from===NET.me)nwKnock(e);return;
   case 'tk':return nwTakeIn(from,e);
   case 'ow':return nwOwnIn(from,e);
+  case 'tu':return nwTurnIn(from,e);
   case 'cor':if(mine&&from===NW.hostId)nwCorrect(e);return;}
   if(!mine)return;switch(e.k){
   case 'hq':return nwKnockAsk(from,e);
@@ -27623,7 +27695,7 @@ function nwHandle(from,e){try{const mine=e.o===NET.me||from===NET.me;switch(e.k)
   case 'gb':return nwGiveBackIn(from,e);
   case 'm':return nwMeleeIn(from,e);
   case 'ph':return nwPedHitIn(from,e);
-  case 'kd':if(ME.it&&!ME.dead&&!e.c){WANT.kills++;crime('murder',e.x,e.z);}return;
+  case 'kd':if(ME.it&&!ME.dead&&e.c){wPlayerHitCop();if(WANT.stars)wCopKillUp();return;}if(ME.it&&!ME.dead&&!e.c){WANT.kills++;crime('murder',e.x,e.z);}return;
   case 'cw':return nwCrimeIn(from,e);
   case 'wr':return nwReportIn(from,e);
   case 'pw':return nwSpotWake(from,e);
@@ -27642,7 +27714,7 @@ function nwViews(){// the others, for whatever has to know where players are and
   const O=[],V=NW.view;for(let i=V.length-1;i>=0;i--)if(!NET.peers.some(p=>p.id===V[i].id))V.splice(i,1);
   for(const p of NET.peers){const P=NC.peers.get(p.id),f=P&&P.f;if(!f)continue;O.push([f.x,f.z]);let q=V.find(q=>q.id===p.id);if(!q){q={id:p.id,warm:true,pwarm:true};V.push(q);}else if(Math.hypot(q.x-f.x,q.z-f.z)>250)q.warm=q.pwarm=true;
     const c=Math.cos(f.h),s=Math.sin(f.h);q.x=f.x;q.y=f.y;q.z=f.z;q.psi=f.h;q.yaw=f.cy;q.car=f.kind===1;q.u=q.car?f.vx*c-f.vz*s:0;q.v=0;q.w=(p.pr&&p.pr.w)|0;}
-  NW.O=O;window.BAY_NETP=O;window.BAY_NETV=NW.host?V:null;window.BAY_NETN=1+NET.peers.length;window.BAY_NETPATROL=NW.host;}
+  NW.O=O;window.BAY_NETP=O;window.BAY_NETV=NW.host?V:null;window.BAY_NETW=V;window.BAY_NETN=1+NET.peers.length;window.BAY_NETPATROL=NW.host;}
 function nwFrame(dt){const now=performance.now();NW.xpN=NW.inN=0;ncDelay(dt);nwRoleStep(dt);nwViews();nwEase(dt);
   try{nwBumps(dt);nwPedHits();}catch(x){console.warn('bumps',x);}
   if(ME.punch&&ME.punch!==NW.lastPunch){NW.lastPunch=ME.punch;nwCosmetic({k:'pu',h:ME.punch.hand||'R',m:ME.punch.mel||null});}
@@ -27659,16 +27731,16 @@ function nwParkedStep(dt,now){const cp=camera.position,free=new Set(NW.rpc.keys(
       R.pid=p.id;R.at=now;const v=R.v;v.remote=p.id;v.ph.remote=true;const k=Math.min(1,dt*10);v.ph.x+=(c[2]-v.ph.x)*k;v.ph.z+=(c[4]-v.ph.z)*k;v.ph.psi+=wrapA(c[5]-v.ph.psi)*k;v.ph.u=0;v.ph.v=0;v.y=c[3];v.node.position.set(v.ph.x,c[3],v.ph.z);v.node.rotation.set(0,v.ph.psi,0,'YXZ');
       // its alarm going off (broken into), its lights, its doors, its tyres
       try{if(c[6]&&!v.alarm)alarmStart(v,30);else if(!c[6]&&v.alarm)alarmStop(v);}catch(x){}v.lightsOn=!!c[7];
-      try{nwPartsSet(v.m.parts,c[8]|0,cp.distanceTo(v.node.position)<60,v);nwVehFlagsSet(v,c[9]);nwDentSync(v,p.id,{t:'v',u:c[10]},c[11]|0,c[12]|0);nwGlassSet(v,c[13]);stepPanels(v.m,dt);panelsSyncU(v);panelsStep(v,dt);}catch(x){}}}
+      try{nwPartsSet(v.m.parts,c[8]|nwDoorHeld(c[10]),cp.distanceTo(v.node.position)<60,v);nwVehFlagsSet(v,c[9]);nwDentSync(v,p.id,{t:'v',u:c[10]},c[11]|0,c[12]|0);nwGlassSet(v,c[13]);stepPanels(v.m,dt);panelsSyncU(v);panelsStep(v,dt);}catch(x){}}}
   // no longer on anybody's list: in a moment it turns up on someone else's (a car changing hands), or it's gone
   for(const key of free){const R=NW.rpc.get(key);if(driven.has(R.v.nwU)&&now-R.at>400||now-R.at>(NET.peers.some(p=>p.id===R.pid)?900:6000)){try{alarmStop(R.v);}catch(x){}scene.remove(R.v.node);NW.rpc.delete(key);}}}
 function nwClear(){for(const R of NW.rtr.values())if(R.a&&R.a.alive)TR.remove(R.a);NW.rtr.clear();for(const R of NW.rped.values())nwPedDrop(R);NW.rped.clear();for(const R of NW.rheli.values())nwHeliDrop(R);NW.rheli.clear();
-  for(const R of NW.rpc.values())scene.remove(R.v.node);NW.rpc.clear();NW.cops=[];window.BAY_NETCOPS=[];window.BAY_NETP=null;window.BAY_NETV=null;window.BAY_NETN=0;window.BAY_NETPATROL=undefined;
+  for(const R of NW.rpc.values())scene.remove(R.v.node);NW.rpc.clear();NW.cops=[];window.BAY_NETCOPS=[];window.BAY_NETP=null;window.BAY_NETV=null;window.BAY_NETW=null;window.BAY_NETN=0;window.BAY_NETPATROL=undefined;
   Object.assign(NW,{host:false,hostId:null,term:0,seed:0,live:null,list:[],O:[],view:[],noT:0,linkT:0,pkL:null,pgL:null,askAll:null,rosT:0,cardT:0,card:''});for(const k of ['need','dead','grant','hits','descQ','pk','pkGen','cr'])NW[k].clear();try{refreshExtra();}catch(e){}}
 // leaving, or before joining: this game's own streets as a game on its own has them
 function nwWipe(){for(const p of PEDS.slice())if(!p.cop)pedRemove(p);for(const a of TR.cars().slice())if(a.alive&&!a.unit&&!a.pd)TR.remove(a);if(PARK.spots)for(const s of PARK.spots){s.a=null;s.want=null;s.sh=false;}try{gasWipe();}catch(e){}}
 function nwParkedMine(){const O=nwOthers();if(!O.length)return null;const L=[];
-  for(const v of CARS){if(!v.alive||v===DRIVE||!v.ph||v.remote)continue;if(nwNear(v.ph.x,v.ph.z,O)>320)continue;L.push([v.key,v.color,_w2(v.ph.x),_w2(v.node.position.y),_w2(v.ph.z),_r3(v.ph.psi),v.alarm?1:0,v.lightsOn?1:0,nwPartsMask(v.m.parts),nwVehFlags(v),nwUid(v),(v.nwDl||[]).length,Math.min(255,v.nwSn||0),nwGlass(v),v.nwFrom||0]);if(L.length>=10)break;}
+  for(const v of CARS){if(!v.alive||v===DRIVE||!v.ph||v.remote)continue;if(nwNear(v.ph.x,v.ph.z,O)>320)continue;L.push([v.key,v.color,_w2(v.ph.x),_w2(v.node.position.y),_w2(v.ph.z),_r3(v.ph.psi),v.alarm?1:0,v.lightsOn?1:0,nwPartsMask(v.m.parts)&~(v.nwHd|0),nwVehFlags(v),nwUid(v),(v.nwDl||[]).length,Math.min(255,v.nwSn||0),nwGlass(v),v.nwFrom||0]);if(L.length>=10)break;}
   return L.length?L:null;}
 /* ---- what goes out, and when: twenty times a second there's a chance to send; my own movements take most of them while
    someone's near enough to notice, the world every other one ---- */
@@ -27702,8 +27774,9 @@ function netStop(){if(!NET.on)return;NET.run=(NET.run||0)+1;if(NET.dens0!==undef
 
 /* ---- my card ---- */
 function netCard(){const it=ME.it;if(!it)return null;const v=DRIVE||(ME.seq&&ME.car)||null,o={n:NET.name,jt:NET.jt,ri:pickI,of:clNetKey(),w:WANT.stars|0,ws:WANT.state==='pursuit'?1:WANT.state==='search'?2:WANT.state==='evade'?3:0};
-  if(NET.ride)o[NET.ride.seq?'sitW':'sit']={id:NET.ride.id,s:NET.ride.seat,u:NET.ride.u};
-  if(v){const c=o.c={k:v.key,col:v.color,u:nwUid(v),l:v.lightsOn?1:0,al:v.alarm?1:0},dm=nwPartsMask(v.m.parts),fs=nwVehFlags(v),dn=(v.nwDl||[]).length,sn=Math.min(255,v.nwSn||0),gl=nwGlass(v);if(dm)c.dm=dm;if(fs)c.fs=fs;if(dn)c.dn=dn;if(sn)c.sn=sn;if(gl)c.gl=gl;if(v.nwFrom)c.fr=v.nwFrom;}
+  if(NET.ride){o[NET.ride.seq?'sitW':'sit']={id:NET.ride.id,s:NET.ride.seat,u:NET.ride.u};if(NET.ride.di!=null&&NET.ride.di>=0)o.dr=[NET.ride.u,NET.ride.di];}
+  nwSpotCard(o);
+  if(v){const c=o.c={k:v.key,col:v.color,u:nwUid(v),l:v.lightsOn?1:0,al:v.alarm?1:0},dm=nwPartsMask(v.m.parts)&~(v.nwHd|0),fs=nwVehFlags(v),dn=(v.nwDl||[]).length,sn=Math.min(255,v.nwSn||0),gl=nwGlass(v);if(dm)c.dm=dm;if(fs)c.fs=fs;if(dn)c.dn=dn;if(sn)c.sn=sn;if(gl)c.gl=gl;if(v.nwFrom)c.fr=v.nwFrom;}
   else if(!NET.ride){if(ME.dead)o.d=1;if(ME.rag)o.rg=1;const N=it.g.userData.npc;let w=null;for(const sl of ['hand','long']){const ob=WP.obj&&WP.obj[sl];if(ob&&ob.m&&ob.m.parent===N.arms.L.wr)w=SAVE[sl];}if(w)o.wp=w;else if(MEL.on&&MEL.id)o.wp='m:'+MEL.id;
     if(COVER.on&&!wpAiming())o.cv=1;if(ROB.on&&ROB.a)o.rb=SHOP.atms.indexOf(ROB.a);if(WANT.surr&&WANT.surr.on)o.hu=1;}
   const pc=nwParkedMine();if(pc)o.pc=pc;
@@ -27741,7 +27814,7 @@ function netRemStep(dt){const seen=new Set(),aud=[],n=Math.max(1,NPCS.length),no
       if(!ok){v.node.position.set(smp[0],smp[1],smp[2]);v.node.rotation.set(v.rolT,smp[3],v.pitT,'YXZ');try{stepPanels(v.m,dt);}catch(e){}}
       Object.assign(ph,{alive:true,parked:false,acc:false,alpha:1,sim:'phys',vk:Math.abs(uf)});if(ph.spec)aud.push(ph);   // their engine, heard here
       // its alarm, its doors, tyres, wheels, glass and dents as they have them
-      try{if(c.al&&!v.alarm)alarmStart(v,30);else if(!c.al&&v.alarm)alarmStop(v);nwPartsSet(v.m.parts,c.dm|0,camera.position.distanceTo(v.node.position)<60,v);nwVehFlagsSet(v,c.fs);nwDentSync(v,p.id,{t:'v',u:c.u},c.dn|0,c.sn|0);nwGlassSet(v,c.gl);}catch(e){}
+      try{if(c.al&&!v.alarm)alarmStart(v,30);else if(!c.al&&v.alarm)alarmStop(v);nwPartsSet(v.m.parts,c.dm|nwDoorHeld(c.u),camera.position.distanceTo(v.node.position)<60,v);nwVehFlagsSet(v,c.fs);nwDentSync(v,p.id,{t:'v',u:c.u},c.dn|0,c.sn|0);nwGlassSet(v,c.gl);}catch(e){}
       R.node.visible=true;if(posing&&nwPoseSet(R,R.node,g,rt))R.posed=true;else{nwPoseOff(R,R.node,g);netSeat(R,v,'driver','drive');}netHold(R,null);continue;}
     if(R.car){R.left={v:R.car,key:R.carKey,t:now};R.car=null;R.carKey='';R.cu=null;}   // out of it: it stays where it is until it turns up among their parked cars
     // riding with someone (me, or another player)
@@ -27750,7 +27823,7 @@ function netRemStep(dt){const seen=new Set(),aud=[],n=Math.max(1,NPCS.length),no
     nwPoseOff(R,R.node,g);R.node.visible=true;if(smp){R.pos.set(smp[0],smp[1],smp[2]);R.psi=smp[3];}else{R.pos.set(pr.x,pr.y||0,pr.z);R.psi=pr.h||0;}R.node.position.copy(R.pos);R.node.rotation.set(0,R.psi,0);netPedO(R,R.pos.x,R.pos.y,R.pos.z,R.psi,pr.g||0,!pr.d&&!pr.rg);
     if(pr.d||pr.rg){if(!R.down){R.down=true;netHold(R,null);g.position.set(0,0.12,0);g.rotation.set(0,0,Math.PI/2);try{apply(g.userData.npc,PZ());}catch(e){}}continue;}
     R.down=false;g.position.set(0,0,0);g.rotation.set(0,0,0);netHold(R,pr.wp||null);npcPose(g,ME.t+R.ri,smp?smp[4]:pr.g||0,dt);netBodyStep(R,pr,dt);}
-  window.BAY_NETAUD=aud;
+  window.BAY_NETAUD=aud;nwDoorsMine();
   for(const R of NET.rem.values())if(R.left){if(now-R.left.t>4000){try{alarmStop(R.left.v);}catch(e){}scene.remove(R.left.v.node);R.left=null;}else try{stepPanels(R.left.v.m,dt);}catch(e){}}
   for(const [id,R] of NET.rem){if(seen.has(id))continue;R.lost=(R.lost||0)+dt;if(R.lost<0.4)continue;NC.say('gone',nwName(id)+' has left');try{nwLeaver(id,R);}catch(e){console.warn('leaver',e);}netRemDrop(R);NET.rem.delete(id);NC.peers.delete(id);if(NET.ride&&NET.ride.id===id&&!netCarBy(NET.ride.u))netRideOff(true);refreshExtra();}}
 // what they hold (a gun, a bat), where they aim, a punch or a swing, prying an ATM, hands up
@@ -27788,11 +27861,11 @@ function netCarNear(){if(!ME.it||ME.car)return null;const P=ME.it.pl;let best=nu
 function netFreeSeat(R){const taken=new Set([...NET.peers].filter(p=>p.pr&&p.pr.sit&&p.pr.sit.id===R.id).map(p=>p.pr.sit.s));const P=ME.it.pl;
   const L=(R.car.m.seats||[]).filter(s=>s.name!=='driver'&&!taken.has(s.name));let best=null,bd=1e9;
   for(const s of L){const w=s.obj.getWorldPosition(V3());const d=Math.hypot(w.x-P.x,w.z-P.z);if(d<bd){bd=d;best=s;}}return best;}
-function netRideOn(R){const S=netFreeSeat(R);if(!S){toast('No free seat');return;}if(WP.eq)wpSnapHolster();try{melStow();}catch(e){}
+function netRideOn(R){if(netSpd(R.car)>3){toast('That car is moving');return;}const S=netFreeSeat(R);if(!S){toast('No free seat');return;}if(WP.eq)wpSnapHolster();try{melStow();}catch(e){}
   NET.ride={id:R.id,u:R.car.nwU,seat:S.name,seq:netEnterSeq(R.car,S)};toast('Riding with '+(R.pr.n||'them')+' · F to get out');}
 /* ---- getting in: to the door, open it, in and sit, and pull it shut (the front passenger door; a back seat: to it and in) ---- */
 function netEnterSeq(v,S){const it=ME.it,P=it.pl;v.node.updateMatrixWorld(true);
-  const r=S.name==='passenger'?carRig(v,'R'):null,pos=toL(v,new THREE.Vector3(P.x,v.node.position.y,P.z));pos.y=0;
+  const r=carRig(v,'R',S.name==='passenger'?null:S),pos=toL(v,new THREE.Vector3(P.x,v.node.position.y,P.z));pos.y=0;
   const rot=wrapA(P.psi-v.node.rotation.y);let stand,door,sL;
   if(r&&!r.doorGone){const hL=toL(v,handleW(r));hL.y=0;sL=seatL(v,r);stand=new THREE.Vector3(hL.x-0.34,0,hL.z+r.sg*0.52);door=new THREE.Vector3(sL.x+0.04,0,hL.z+r.sg*0.36);}
   else{sL=seatLocal(v,S).clone();const sg=sL.z<0?-1:1;
@@ -27807,17 +27880,38 @@ function netEnterStep(Q,v,dt){const it=ME.it,g=it.g,r=Q.r;Q.t+=dt;const next=ph=
     Q.rot=Q.rot0+wrapA((u<0.75?face:end)-Q.rot0)*Math.min(1,u<0.75?u*4:1);npcPose(g,ME.t,u<0.92&&D>0.4?0.9:0,dt);bodyAt(it,v,Q.pos,Q.rot);
     if(u>=1){Q.rot=end;next(r?'open':'sit');}return;}
   if(Q.ph==='open'){const hW=handleW(r),hL=toL(v,hW);hL.y=0;Q.rot+=clamp(wrapA(faceTo(Q,hL)-Q.rot),-7*dt,7*dt);npcPose(g,ME.t,0,dt);bodyAt(it,v,Q.pos,Q.rot);
-    const wk=ezs(Q.t/0.3);if(!Q.pulled&&Q.t>=0.3){Q.pulled=true;togglePart(r.door,true);}
+    const wk=ezs(Q.t/0.3);if(!Q.pulled&&Q.t>=0.3){Q.pulled=true;netDoor(r,true);}
     const f=Q.pulled?doorFrac(r):0;armTo(g,r.hand,hW,f<0.7?wk:Math.max(0,1-(f-0.7)/0.12));
     if(f>0.82||Q.t>1.4)next('sit');return;}
   if(Q.ph==='sit'){const u=Math.min(1,Q.t/0.85);Q.pos.copy(bez(Q.from,Q.door,Q.sL,ezs(u)));Q.pos.y=lerp(0,Q.sL.y,ezs((u-0.35)/0.65));
     Q.rot=Q.rot0+wrapA(0-Q.rot0)*ezs(u/0.7);netSitPose(g,Q.S,1-ezs((u-0.2)/0.7));bodyAt(it,v,Q.pos,Q.rot);
     if(u>=1){Q.rot=0;if(r)next('reachIn');else return true;}return;}
   if(Q.ph==='reachIn'){Q.pos.copy(Q.sL);const u=Math.min(1,Q.t/0.3);netSitPose(g,Q.S,0);bodyAt(it,v,Q.pos,0);armTo(g,r.hand,pullW(r),ezs(u),armPole(r));
-    if(u>=1){togglePart(r.door,false);next('close');}return;}
+    if(u>=1){netDoor(r,false);next('close');}return;}
   if(Q.ph==='close'){Q.pos.copy(Q.sL);netSitPose(g,Q.S,0);bodyAt(it,v,Q.pos,0);const f=doorFrac(r);if(f>0.02)armTo(g,r.hand,pullW(r),1,armPole(r));
     if(f<=0.02||Q.t>1.4)return true;return;}
   return true;}
+// the door I have hold of (or have let go of)
+function netDoor(r,open){const q=NET.ride;if(q)q.di=open?r.v.m.parts.indexOf(r.door):null;togglePart(r.door,open);NW.cardT=0;}
+/* ---- getting out: a hand to the door, push it, out and up, and shut it behind you ---- */
+function netExitSeq(v,S){v.node.updateMatrixWorld(true);const r0=carRig(v,'R',S.name==='passenger'?null:S),r=r0&&!r0.doorGone&&!r0.door.gone?r0:null,sL=r?seatL(v,r):seatLocal(v,S).clone(),sg=sL.z<0?-1:1,hw=v.halfWid||0.95;
+  const Q={out:true,ph:'reach',t:0,pos:sL.clone(),from:sL.clone(),rot:0,rot0:0,r,S,sL,sg,face:0};
+  if(r){const hL=toL(v,handleW(r));Q.door=new THREE.Vector3(sL.x+0.04,0,hL.z+r.sg*0.36);}else{Q.ph='rise';Q.door=new THREE.Vector3(sL.x,0,sg*(hw+0.1));Q.to=new THREE.Vector3(sL.x-0.1,0,sg*(hw+0.65));Q.face=-sg*Math.PI/2;}
+  return Q;}
+function netExitStep(Q,v,dt){const it=ME.it,g=it.g,r=Q.r;Q.t+=dt;const next=ph=>{Q.ph=ph;Q.t=0;};if(r&&(r.doorGone||r.door.gone)&&Q.ph!=='rise')return Q.ph==='reach'||Q.ph==='push'?(Q.to=new THREE.Vector3(Q.sL.x-0.1,0,r.sg*((v.halfWid||0.95)+0.65)),Q.face=-r.sg*Math.PI/2,next('rise'),false):true;
+  if(Q.ph==='reach'){const u=Math.min(1,Q.t/0.28);Q.pos.copy(Q.sL);netSitPose(g,Q.S,0);bodyAt(it,v,Q.pos,0);armTo(g,r.hand,pullW(r),ezs(u),armPole(r));if(u>=1){netDoor(r,true);next('push');}return false;}
+  if(Q.ph==='push'){const f=doorFrac(r);Q.pos.copy(Q.sL);netSitPose(g,Q.S,0);bodyAt(it,v,Q.pos,0);armTo(g,r.hand,pullW(r),f<0.45?1:Math.max(0,1-(f-0.45)/0.22),armPole(r));
+    if(f>0.82||Q.t>1.2){const hO=handleOpenL(v,r),hg=toL(v,r.door.pivot.getWorldPosition(V3()));hg.y=0;const dd=V3().subVectors(hO,hg).normalize();Q.to=hO.clone().addScaledVector(dd,0.42).add(new THREE.Vector3(-0.12,0,0));Q.face=faceTo({pos:Q.to},hO);next('rise');}return false;}
+  if(Q.ph==='rise'){const u=Math.min(1,Q.t/0.85);Q.pos.copy(bez(Q.sL,Q.door,Q.to,ezs(u)));Q.pos.y=lerp(Q.sL.y,0,ezs(u/0.6));Q.rot=wrapA(Q.face)*ezs((u-0.3)/0.7);netSitPose(g,Q.S,ezs(u/0.7));bodyAt(it,v,Q.pos,Q.rot);if(u>=1){if(!r||r.door.gone)return true;next('grab');}return false;}
+  npcPose(g,ME.t,0,dt);bodyAt(it,v,Q.pos,Q.rot);
+  if(Q.ph==='grab'){const u=Math.min(1,Q.t/0.26);armTo(g,r.hand,handleW(r),ezs(u));if(u>=1){netDoor(r,false);Q.w=1;next('shut');}return false;}
+  const f=doorFrac(r),far=reach(g,r.hand,handleW(r));Q.w=Math.max(0,Math.min(Q.w,1-(far-0.52)/0.12));if(Q.w>0)armTo(g,r.hand,handleW(r),Q.w);return f<=0.001||Q.t>1.6;}
+// on my feet, right where I'm standing by the car
+function netRideDone(Q,v){NET.ride=null;const it=ME.it,P=it.pl,w=v.node.localToWorld(Q.pos.clone());P.x=w.x;P.z=w.z;P.psi=v.node.rotation.y+Q.rot;P.y=groundAt(P.x,P.z,v.node.position.y+0.6).y;P.vy=0;P.ride=null;it.g.position.set(0,0,0);it.g.rotation.set(0,0,0);npcState(it.g).v=0;it.node.visible=true;ME.yaw=P.psi;place();try{L.camReset();camBlend(0.5);}catch(e){}}
+function netSpd(v){return v&&v.ph?Math.hypot(v.ph.u||0,v.ph.v||0):0;}
+// F in their car: out through the door when it's standing (or nearly), a tumble when it isn't
+function netRideOut(){const r=NET.ride;if(!r)return;if(r.seq&&r.seq.out)return;const v=netCarBy(r.u);if(r.seq){if(['walk','open'].includes(r.seq.ph)&&v)netRideDone(r.seq,v);return;}
+  const S=v&&(v.m.seats||[]).find(q=>q.name===r.seat);if(!S||netSpd(v)>1.5){netRideOff();return;}try{r.seq=netExitSeq(v,S);L.camReset();camBlend(0.8);}catch(e){console.warn('exit',e);r.seq=null;netRideOff();}}
 // out of their car: beside your door (not in the car's way), and if it's going quickly, you tumble along the road
 function netRideOff(silent){const r=NET.ride;NET.ride=null;try{window.__rideEnd=(new Error()).stack.split('\n').slice(1,5).join(' | ');}catch(e){}if(!ME.it)return;const R=r&&NET.rem.get(r.id),P=ME.it.pl;ME.it.g.position.set(0,0,0);ME.it.g.rotation.set(0,0,0);let vel=null;
   const vR=R&&(R.car||(R.left&&R.left.v));if(vR){const v=vR,psi=v.node.rotation.y,S=(v.m.seats||[]).find(q=>q.name===r.seat),sl=S?seatLocal(v,S):null,s=sl?(sl.z<0?-1:1):(/L$|driver/.test(r.seat)?-1:1),
@@ -27835,12 +27929,17 @@ function netRidePlace(){const r=NET.ride;if(!r||r.seq)return false;const R=NET.r
 /* ---- riding along: the seat belongs to the car, whoever drives it ---- */
 function netRideStep(dt){const r=NET.ride;let R=NET.rem.get(r.id);
   if(!R||!R.car||R.car.nwU!==r.u)for(const Q of NET.rem.values())if(Q.car&&Q.car.nwU===r.u){r.id=Q.id;R=Q;NW.cardT=0;break;}
-  // their car gone from view for a moment (a late message, a pause): stay in the seat a little while before giving up
-  if(!R||!R.car||!R.pr||!R.pr.c){r.lostT=(r.lostT||0)+dt;if(r.lostT<(R&&R.pr&&!R.pr.c?0.9:4)&&!r.seq)return true;netRideOff(true);return false;}r.lostT=0;
+  // their car gone from view for a moment (a late message, a pause): stay in the seat a little while before giving up; the
+  // driver has got out and left it standing: out by my own door
+  let v=R&&R.car&&R.pr&&R.pr.c?R.car:r.seq?netCarBy(r.u):null;
+  if(!v){r.lostT=(r.lostT||0)+dt;if(r.lostT<(R&&R.pr&&!R.pr.c?0.9:4)&&!r.seq)return true;const c=r.seq?null:netCarBy(r.u);if(c&&c!==DRIVE&&netSpd(c)<1.5){netRideOut();if(NET.ride)return true;}netRideOff(true);return false;}r.lostT=0;
   // two for one seat: who joined first keeps it
   for(const p of NET.peers){const s=p.pr&&(p.pr.sit||p.pr.sitW);if(s&&s.u===r.u&&s.s===r.seat&&nwBeats({id:p.id,term:0,jt:+p.pr.jt||1e9},{id:NET.me,term:0,jt:NET.jt})){netRideOff(true);toast('Someone else took that seat');return false;}}
-  const v=R.car,S=(v.m.seats||[]).find(q=>q.name===r.seat);if(!S){netRideOff(true);return false;}
-  if(r.seq){let done=false;try{done=netEnterStep(r.seq,v,dt);}catch(e){console.warn('enter',e);done=true;}if(!done)return true;r.seq=null;try{L.camReset();camBlend(0.8);}catch(e){}}
+  const S=(v.m.seats||[]).find(q=>q.name===r.seat);if(!S){netRideOff(true);return false;}
+  // they pull away while I'm half in or half out
+  if(r.seq&&netSpd(v)>4&&(r.seq.out?['rise','grab','shut'].includes(r.seq.ph):['walk','open'].includes(r.seq.ph))){netRideDone(r.seq,v);return false;}
+  if(r.seq&&r.seq.out){let done=true;try{done=netExitStep(r.seq,v,dt);}catch(e){console.warn('exit',e);}if(done){netRideDone(r.seq,v);return false;}return true;}
+  if(r.seq){let done=false;try{done=netEnterStep(r.seq,v,dt);}catch(e){console.warn('enter',e);done=true;}if(!done)return true;r.seq=null;r.di=null;if(!R||!R.car)return true;try{L.camReset();camBlend(0.8);}catch(e){}}
   netRidePlace();return true;}
 /* ---- taking it: their game says yes (once: whoever asked first), they're pulled out, and the car is mine ---- */
 function netJack(R){if(!R||!R.car||!R.pr||!R.pr.c||NET.jk)return;NET.jk={to:R.id,u:R.car.nwU,t:3.5};nwEvent({k:'jk',o:R.id,u:R.car.nwU});toast('Pulling '+(R.pr.n||'them')+' out…');}
@@ -27858,7 +27957,7 @@ function netTakeCar(R,c,u){if(!ME.it||ME.dead||ME.car)return;let v=null;if(R&&R.
   NET.ride=null;ME.car=v;ME.it.node.visible=false;NW.tpn=(NW.tpn+1)&255;try{L.camReset();camBlend(0.9);}catch(e){}startDriving(v);acctDirty();}
 /* ---- F: tap for a seat, hold to take the car ---- */
 function netKeyF(down){if(!NET.on||!ME.it||ME.dead)return false;
-  if(down){if(NET.ride){netRideOff();return true;}if(ME.car)return false;const R=netCarNear();if(!R)return false;NET.fDown=performance.now();NET.fR=R;return true;}
+  if(down){if(NET.ride){netRideOut();return true;}if(ME.car)return false;const R=netCarNear();if(!R)return false;NET.fDown=performance.now();NET.fR=R;return true;}
   if(NET.fDown){const held=performance.now()-NET.fDown;NET.fDown=0;if(held<450&&NET.fR)netRideOn(NET.fR);return true;}return false;}
 function netHoldStep(){if(NET.fDown&&performance.now()-NET.fDown>650){NET.fDown=0;netJack(NET.fR);}}
 /* ---- names over heads (and their stars) ---- */
@@ -28965,15 +29064,16 @@ function heliAudio(H){if(!H.voice&&H.st!=='dead'){try{if(dac())heliVoice(H);}cat
   V.g.gain.setTargetAtTime(on?0.85*(H.rpm||1):0,t,0.1);V.lfo.frequency.setTargetAtTime(21*(H.st==='crash'?Math.max(0.5,1-H.t*0.08):1),t,0.2);
   const P=V.pan;if(P.positionX){P.positionX.setTargetAtTime(H.x,t,0.03);P.positionY.setTargetAtTime(H.y+2,t,0.03);P.positionZ.setTargetAtTime(H.z,t,0.03);}else P.setPosition(H.x,H.y+2,H.z);}
 /* ---- the searchlight at night: a beam on him from under the nose ---- */
-function heliSpots(L,dark){if(dark<=0.35)return;const me=wMe();if(!me)return;const cp=camera.position;
-  for(const H of HELI.list){if(H.st==='dead'||H.st==='crash'||H.st==='leave'||!H.crew.some(c=>c.role==='tfo'&&!c.dead))continue;
+function heliSpots(L,dark){if(dark<=0.35)return;const mine=wMe(),cp=camera.position;
+  for(const H of HELI.list.concat(NET.on?nwHelis():[])){if(H.st==='dead'||H.st==='crash'||H.st==='leave'||!H.crew.some(c=>c.role==='tfo'&&!c.dead))continue;
     const sl=H.o.searchlight,P=sl.getWorldPosition(V3());P.y-=0.3;
-    const tgt=H.sees?V3().set(me.x,(me.y||0)+0.6,me.z):(WANT.lkp?V3().set(WANT.lkp.x+Math.sin(H.t*0.7)*14,0,WANT.lkp.z+Math.cos(H.t*0.5)*14):null);if(!tgt)continue;
+    let me=mine,sees=H.sees,lkp=WANT.lkp;if(H.remote){if(H.gun)continue;const f=H.nwR&&H.nwR.from,q=(NET.peers.find(p=>p.id===f)||{}).pr;if(!q||!q.w)continue;me=nwPlPos(f);sees=!!q.hv;lkp=Array.isArray(q.sk)&&nwFin(q.sk[0],q.sk[1])?{x:q.sk[0],z:q.sk[1]}:null;}
+    const ht=NET.on?nwNow()/1000%100000:H.t,tgt=sees&&me?V3().set(me.x,(me.y||0)+0.6,me.z):(lkp?V3().set(lkp.x+Math.sin(ht*0.7)*14,0,lkp.z+Math.cos(ht*0.5)*14):null);if(!tgt)continue;
     const d=tgt.clone().sub(P),l=d.length()||1;d.divideScalar(l);
     // the lamp head follows the beam
     try{const head=sl.userData.head;if(head){const loc=H.node.worldToLocal(tgt.clone());}}catch(e){}
     L.unshift({x:P.x,y:P.y,z:P.z,dx:d.x,dy:d.y,dz:d.z,cos:0.9965,I:2400,R:Math.min(220,l+12),u:null,dc:Math.hypot(P.x-cp.x,P.z-cp.z),heli:H});}
-  if(L.length>4)L.length=4;}
+  if(L.length>PSPOT_N)L.length=PSPOT_N;}
 /* ---- who's sent, every frame ---- */
 function heliStep(dt){const me=wMe();
   const chase=WANT.stars>0&&(WANT.state==='pursuit'||WANT.state==='search'||WANT.state==='evade');
@@ -29466,7 +29566,34 @@ function wLookStep(p,dt){const cs=p.cs,L=cs.look;if(!L)return null;const w=L.pts
 /* ---------------------------------------------------------------- spotlights (and torches) at night */
 // a cone of light from the A-pillar (or an officer's torch): into the light-bar emitter slots (it lights what it falls on,
 // stopped by the first wall), a faint beam you can see, and whoever it lands on is seen
-const PSPOT=[];let SPOTM=null;
+const PSPOT=[],PSPOT_N=6;let SPOTM=null;
+/* the torch in an officer's hand (his free one): a real thing he holds out in front of him, the light coming out of its lens */
+const TORCH={body:null,ring:null,lens:null,g:null},_tqA=new THREE.Quaternion(),_tqB=new THREE.Quaternion(),_tvA=new THREE.Vector3(),_tvX=new THREE.Vector3(1,0,0);
+function torchMake(){const T=TORCH;if(!T.g){T.body=npcMat(0x0b0c0e,0.42,0.55);T.lens=new THREE.MeshBasicMaterial({color:0xfff6e2,toneMapped:false});const rz=q=>q.rotateZ(-Math.PI/2);
+    T.g=[rz(new THREE.CylinderGeometry(0.0165,0.0165,0.17,14)),rz(new THREE.CylinderGeometry(0.0265,0.0175,0.05,16)).translate(0.108,0,0),new THREE.CircleGeometry(0.0225,16).rotateY(Math.PI/2).translate(0.1335,0,0)];}
+  const o=new THREE.Group();T.g.forEach((q,i)=>{const m=new THREE.Mesh(q,i===2?T.lens:T.body);m.castShadow=i<2;o.add(m);});return o;}
+function torchOff(g){const o=g&&g.userData.torch;if(o){o.visible=false;g.userData.torchK=0;}}
+// on: is he using it; psi: the way he faces; arm: hold it out (a copy whose pose came with the message has its arm there already)
+function torchStep(g,on,psi,t,dt,arm){let k=g.userData.torchK||0;k=clamp(k+(on?1:-1)*dt*3.2,0,1);g.userData.torchK=k;let o=g.userData.torch;if(k<=0){if(o)o.visible=false;return;}
+  const N=g.userData.npc,wr=N.arms.R.wr;if(!o){o=g.userData.torch=torchMake();o.position.set(P_HG.x,P_HG.y,-P_HG.z);wr.add(o);}o.visible=k>0.35;g.updateMatrixWorld(true);
+  if(arm){armTo(g,'R',g.localToWorld(V3().set(0.43,1.34,-0.17)),ezs(k),V3().set(-0.25,-1,-0.7));wr.updateMatrixWorld(true);}
+  const ya=psi+0.16*Math.sin(t*1.25),pit=-0.15+0.05*Math.sin(t*0.8);_tvA.set(Math.cos(ya)*Math.cos(pit),Math.sin(pit),-Math.sin(ya)*Math.cos(pit));
+  o.quaternion.copy(wr.getWorldQuaternion(_tqA).invert()).multiply(_tqB.setFromUnitVectors(_tvX,_tvA));o.updateMatrixWorld(true);o.userData.d=[_tvA.x,_tvA.y,_tvA.z];}
+function torchSpot(g,x,y,z,psi,u,dc){const o=g&&g.userData.torch,on=o&&o.visible&&o.userData.d;let P,D;if(on){P=o.localToWorld(V3().set(0.14,0,0));D=o.userData.d;}else{P={x:x+Math.cos(psi)*0.45,y:y+1.35,z:z-Math.sin(psi)*0.45};const p=-0.15;D=[Math.cos(psi)*Math.cos(p),Math.sin(p),-Math.sin(psi)*Math.cos(p)];}
+  PSPOT.push({x:P.x,y:P.y,z:P.z,dx:D[0],dy:D[1],dz:D[2],cos:0.972,I:46,R:30,u,dc,torch:true});}
+// a car's spotlight: worked out the same way in every game (the shared clock, the car's own number), so all see it point the same way
+function spotCar(a,key,lkp,srch,S,dt,u){const cp=camera.position,dc=Math.hypot(a.x-cp.x,a.z-cp.z);if(dc>260)return;const t=(NET.on?nwNow()/1000%100000:ME.t)+(key%89)*1.7;
+  let yaw=(Math.floor(t/14)&1?1:-1)*(0.75+0.6*Math.sin(t*0.55))+0.25*Math.sin(t*1.7);
+  if(lkp&&srch&&Math.hypot(lkp.x-a.x,lkp.z-a.z)<45)yaw=wrapA(Math.atan2(-(lkp.z-a.z),lkp.x-a.x)-a.psi)+0.3*Math.sin(t*1.3);
+  if(S.yaw==null)S.yaw=yaw;S.yaw+=(yaw-S.yaw)*Math.min(1,dt*1.6);
+  const c=Math.cos(a.psi),s=Math.sin(a.psi),hl=a.halfLen||2.4,hw=a.halfWid||0.95,lx=hl*0.18,ll=hw+0.05,ya=a.psi+S.yaw,pit=-0.1;
+  PSPOT.push({x:a.x+c*lx-s*ll,y:(a.y||0)+1.42,z:a.z-s*lx-c*ll,dx:Math.cos(ya)*Math.cos(pit),dy:Math.sin(pit),dz:-Math.sin(ya)*Math.cos(pit),cos:0.989,I:170,R:62,u,dc});}
+// online: which of my police have their light out and where they last saw me, on my card; and everybody else's, from theirs
+function nwSpotCard(o){if(!WANT.stars)return;const L=NW.spL||[];if(L.length)o.sp=L.slice(0,8);const H=HELI.list.find(h=>h.st!=='dead'&&h.st!=='crash'&&h.st!=='leave');if(H&&H.sees)o.hv=1;if((L.length||H)&&WANT.lkp)o.sk=[Math.round(WANT.lkp.x),Math.round(WANT.lkp.z)];}
+function nwSpots(dt){if(!NET.on)return;const cp=camera.position;
+  for(const p of NET.peers){const q=p.pr;if(!q||!Array.isArray(q.sp))continue;const k=Array.isArray(q.sk)&&nwFin(q.sk[0],q.sk[1])?{x:q.sk[0],z:q.sk[1]}:null;
+    for(const id of q.sp.slice(0,8)){const R=NW.rtr.get(id>>>0),a=R&&R.from===p.id&&R.a;if(!a||!a.alive||!a.cops)continue;spotCar(a,id>>>0,k,q.ws===2,R.spot||(R.spot={}),dt,null);}}
+  for(const R of NW.rped.values()){if(!R.cop||!R.node||!R.g||!((R.fl|0)&64)||((R.fl|0)&3))continue;const dc=Math.hypot(R.x-cp.x,R.z-cp.z);if(dc<140)torchSpot(R.g,R.x,R.node.position.y,R.z,R.tpsi||0,null,dc);}}
 function spotGeo(){const N=18,pos=[],col=[],idx=[],T=[0,0.12,0.4,1],K=[0.2,0.1,0.035,0];for(let i=0;i<T.length;i++)for(let j=0;j<=N;j++){const a=j/N*TAU,r=Math.max(0.04,T[i]);pos.push(Math.cos(a)*r,T[i],Math.sin(a)*r);const k=K[i];col.push(k,k*0.97,k*0.9);}
   for(let i=0;i+1<T.length;i++)for(let j=0;j<N;j++){const a=i*(N+1)+j,b=a+1,c=a+N+1,d=c+1;idx.push(a,c,b,b,c,d);}
   const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.Float32BufferAttribute(pos,3));g.setAttribute('color',new THREE.Float32BufferAttribute(col,3));g.setIndex(idx);return g;}
@@ -29477,23 +29604,18 @@ function spotWarm(tmp){const m=spotMesh();m.position.set(camera.position.x,camer
 const _spQ=new THREE.Quaternion(),_spV=new THREE.Vector3(),_spU=new THREE.Vector3(0,1,0),_spS=new THREE.Vector3();
 // every frame: which cars (and officers) have a light out, where it points, what it lands on
 function spotStep(dt){PSPOT.length=0;const dark=wDark(),me=wMe();for(const u of TR.pd.units())u.spotHit=false;
-  const on=dark>0.35&&WANT.stars>0&&WANT.state!=='pursuit',cp=camera.position;
+  const on=dark>0.35&&WANT.stars>0&&WANT.state!=='pursuit',cp=camera.position,sp=[];
   if(on){
     for(const u of TR.pd.units()){const a=u.a,P=a.pd;if(!a.alive||!P||u.out||P.role==='dead'||uCrew(u)<1)continue;
       const srch=P.role==='search'||P.role==='patrol'||P.role==='trail'||(P.fs&&!u.foot)||(WANT.state==='reported'&&P.reached);if(!srch)continue;
-      const dc=Math.hypot(a.x-cp.x,a.z-cp.z);if(dc>260)continue;
+      if(NET.on&&a.nid)sp.push(a.nid);
       // the sweep: across one side of the street and then the other, out along the walls and back
-      const S=u.spot||(u.spot={t:Math.random()*20,side:Math.random()<0.5?1:-1,yaw:0});S.t+=dt;if(S.t%14<dt)S.side=-S.side;
-      let yaw=S.side*(0.75+0.6*Math.sin(S.t*0.55))+0.25*Math.sin(S.t*1.7);
-      if(WANT.lkp&&Math.hypot(WANT.lkp.x-a.x,WANT.lkp.z-a.z)<45&&WANT.state==='search'){yaw=wrapA(Math.atan2(-(WANT.lkp.z-a.z),WANT.lkp.x-a.x)-a.psi)+0.3*Math.sin(S.t*1.3);}
-      S.yaw+=(yaw-S.yaw)*Math.min(1,dt*1.6);
-      const c=Math.cos(a.psi),s=Math.sin(a.psi),hl=a.halfLen||2.4,hw=a.halfWid||0.95,lx=hl*0.18,ll=hw+0.05;
-      const x=a.x+c*lx-s*ll,z=a.z-s*lx-c*ll,y=(a.y||0)+1.42,ya=a.psi+S.yaw,pit=-0.1;
-      PSPOT.push({x,y,z,dx:Math.cos(ya)*Math.cos(pit),dy:Math.sin(pit),dz:-Math.sin(ya)*Math.cos(pit),cos:0.989,I:170,R:62,u,dc});}
-    // officers searching on foot: a torch
-    for(const p of WCOPS){if(p.dead||p.cs.st!=='look')continue;const dc=Math.hypot(p.x-cp.x,p.z-cp.z);if(dc>140)continue;
-      const ya=p.psi,pit=-0.2;PSPOT.push({x:p.x+Math.cos(ya)*0.35,y:p.y+1.3,z:p.z-Math.sin(ya)*0.35,dx:Math.cos(ya)*Math.cos(pit),dy:Math.sin(pit),dz:-Math.sin(ya)*Math.cos(pit),cos:0.975,I:22,R:26,u:p.unit,dc,torch:true});}
-    PSPOT.sort((p,q)=>p.dc-q.dc);if(PSPOT.length>4)PSPOT.length=4;}
+      spotCar(a,a.nid||(u.spotK||(u.spotK=1+Math.floor(Math.random()*1e6))),WANT.lkp,WANT.state==='search',u.spot||(u.spot={}),dt,u);}
+    // officers searching on foot: the torch in their hand
+    for(const p of WCOPS){if(p.dead||p.cs.st!=='look')continue;const dc=Math.hypot(p.x-cp.x,p.z-cp.z);if(dc<140)torchSpot(p.g,p.x,p.y,p.z,p.psi,p.unit,dc);}}
+  NW.spL=sp;for(const p of WCOPS)if(p.dead)torchOff(p.g);
+  try{nwSpots(dt);}catch(e){console.warn('spots',e);}
+  PSPOT.sort((p,q)=>p.dc-q.dc);if(PSPOT.length>PSPOT_N)PSPOT.length=PSPOT_N;
   try{heliSpots(PSPOT,dark);}catch(e){}
   // where each beam ends (a wall, the ground), and whether you're in it
   for(const L of PSPOT){const hd=Math.hypot(L.dx,L.dz),gr=L.dy<-0.01?(L.y-groundAt(L.x,L.z,L.y).y)/(-L.dy/hd):L.R;
@@ -29502,7 +29624,7 @@ function spotStep(dt){PSPOT.length=0;const dark=wDark(),me=wMe();for(const u of 
       if(d<L.len+2&&d>1&&(ox*L.dx+oy*L.dy+oz*L.dz)/d>L.cos-0.012&&wLOS(L.x,L.z,me.x,me.z)&&L.u){L.u.spotHit=true;L.u.spotD=Math.hypot(ox,oz);}}}
   // the beams you see
   const B=spotStep.m||(spotStep.m=[]);
-  for(let i=0;i<4;i++){let m=B[i];const L=PSPOT[i];
+  for(let i=0;i<PSPOT_N;i++){let m=B[i];const L=PSPOT[i];
     if(!L){if(m)m.visible=false;continue;}if(!m){m=B[i]=spotMesh();scene.add(m);}
     m.visible=true;const k=L.torch?0.5:1,len=Math.max(2,L.len),rad=len*Math.sqrt(1-L.cos*L.cos)/L.cos;
     _spV.set(L.dx,L.dy,L.dz).normalize();_spQ.setFromUnitVectors(_spU,_spV);_spS.set(rad,len,rad);m.matrix.compose(_spV.set(L.x,L.y,L.z),_spQ,_spS);m.matrixWorldNeedsUpdate=true;
@@ -29618,7 +29740,8 @@ function wSwapStep(u,dt){const S=u.swap,a=u.a;S.t+=dt;
     wRadio('swap','disp','Be advised, '+u.id.replace('B','Bravo ')+' has an officer down, its partner is continuing the pursuit.',6);}}
 function wUnitOut(u){const a=u.a;if(u.out)return;u.out=true;u.outT=0;wWinRig(u,false);a.pd={role:'dead',lights:true,siren:false};a.emerg=false;TR.pd.stop(a);
   wRadio('out','disp','All units, officers down, unit '+u.id.replace('B','Bravo ')+' is out of service.',4);}
-function wCopDied(u,byMe){if(byMe!==false){WANT.copKills++;const k=WANT.copKills;if(k>=10)wStars(6,'Ten officers down.');else if(k>=6)wStars(5,'Six officers down.');else if(k>=2)wStars(4,'Two officers down.');}
+function wCopKillUp(){WANT.copKills++;const k=WANT.copKills;if(k>=10)wStars(6,'Ten officers down.');else if(k>=6)wStars(5,'Six officers down.');else if(k>=2)wStars(4,'Two officers down.');}
+function wCopDied(u,byMe){if(byMe!==false)wCopKillUp();
   wRadio('down','disp','All units, officer down on '+wRoad(u.a.x,u.a.z)+'. Officer down.',5);if(uCrew(u)===0&&!u.foot)wUnitOut(u);}
 
 /* ---------------------------------------------------------------- shooting officers in their seats */
@@ -29627,8 +29750,8 @@ function wSeatShot(a,g,W){const u=a.unit;if(!u)return false;const seat=g.userDat
   if(seat==='passenger'){wWinRig(u,false);const m=(a.cops||[]).find(q=>q.userData.seat==='passenger'&&!q.userData.rig);if(m)slump(m,false);u.partnerDead=true;}
   else{if(u.win)wWinRig(u,false);const m=(a.cops||[]).find(q=>q.userData.seat==='driver');if(m)slump(m,true);
     if(uSeats(u).passenger.alive){u.swap={t:0,m};if(a.pd)a.pd.coastT=3.2;else{TR.pd.stop(a);}}}
-  wCopDied(u,true);return true;}
-function wPlayerHitCop(){crime('copShot');WANT.hostileT=30;}
+  if(NW.by)nwEvent({k:'kd',o:NW.by,x:_w1(a.x),z:_w1(a.z),c:1});wCopDied(u,!NW.by);return true;}
+function wPlayerHitCop(){if(NW.by)return;crime('copShot');WANT.hostileT=30;}
 
 /* ---------------------------------------------------------------- the partner shooting out of the window */
 function wWinRig(u,on){const a=u.a;
@@ -29656,7 +29779,7 @@ function copNew(u,seat,x,z,y,psi){const k=((u.crew&&u.crew[seat==='driver'?0:1])
   const p={id:++PEDT.id,g:b.g,node:b.node,ri:b.ri,k,x,z,y:groundAt(x,z,y+1.5).y,psi,mode:'cop',t:0,hp:120,brave:true,calm:true,gun:null,gait:1,voice:Math.random(),navT:0,turn:1,punch:null,cool:0,
     cop:true,unit:u,seat,cs:{st:'exit',t:0,mag:15,up:0,upT:0,fire:0.8,draw:0,taserT:0},sh:{draw:0,kick:0}};
   p.node.position.set(p.x,p.y,p.z);p.node.rotation.set(0,psi,0);PEDS.push(p);WCOPS.push(p);return p;}
-function copRemove(p){const i=WCOPS.indexOf(p);if(i>=0)WCOPS.splice(i,1);if(p.gobj&&p.gobj.m.parent)p.gobj.m.parent.remove(p.gobj.m);p.gobj=null;if(PEDS.indexOf(p)>=0)pedRemove(p);}
+function copRemove(p){torchOff(p.g);const i=WCOPS.indexOf(p);if(i>=0)WCOPS.splice(i,1);if(p.gobj&&p.gobj.m.parent)p.gobj.m.parent.remove(p.gobj.m);p.gobj=null;if(PEDS.indexOf(p)>=0)pedRemove(p);}
 // beside a front door, behind it when it's open (car frame: f along, l to the left)
 function wDoorLocal(a,seat){const hl=a.halfLen||2.4,hw=a.halfWid||0.95;return {f:hl*0.02-0.45,l:(seat==='driver'?1:-1)*(hw+0.55)};}
 function wDoorSpot(a,seat,inn){const q=wDoorLocal(a,seat);if(inn)q.l=Math.sign(q.l)*((a.halfWid||0.95)-inn);return fromCar(a,q);}
@@ -29696,7 +29819,7 @@ function wBoardAll(){for(const p of WCOPS)if(!p.dead&&p.cs.st!=='board'&&p.cs.st
 function wCopStep(p,dt,far){const me=wMe(),cs=p.cs,u=p.unit,a=u.a,g=p.g;cs.t+=dt;if(!me)return;
   const orphan=!a.alive||!!cs.solo;if(orphan&&cs.door)cs.door=null;if(orphan&&['board','exit','in'].includes(cs.st)){cs.st=WANT.stars>0?'stand':'leave';cs.t=0;}
   if(cs.st==='leave'){if(WANT.stars>0&&!WANT.busted){cs.st='stand';}
-    else{const dd=Math.hypot(me.x-p.x,me.z-p.z);if((dd>45&&!TR.seen(p.x,p.z,1.5))||cs.t>45){copRemove(p);return;}cs.leaveT=cs.leaveT||Math.atan2(-(p.z-me.z),p.x-me.x)+(Math.random()-0.5);}}
+    else{const dd=Math.hypot(me.x-p.x,me.z-p.z);if(((dd>45||cs.t>45)&&!TR.seen(p.x,p.z,1.5))||cs.t>150){copRemove(p);return;}cs.leaveT=cs.leaveT||Math.atan2(-(p.z-me.z),p.x-me.x)+(Math.random()-0.5);}}
   {const h=carHitting(p.x,p.z,p.y,0.28,true);if(h){pedCarHit(p,h);return;}}
   const dx=me.x-p.x,dz=me.z-p.z,d=Math.hypot(dx,dz),hostile=WANT.hostileT>0&&WANT.stars>0,S=WANT.surr;
   const door=cs.door?fromCar(a,cs.door):{x:p.x,z:p.z};let gait=0,tx=null,tz=null,stopR=0.3,aim=0,crouch=0,face=Math.atan2(-dz,dx);
@@ -29706,6 +29829,7 @@ function wCopStep(p,dt,far){const me=wMe(),cs=p.cs,u=p.unit,a=u.a,g=p.g;cs.t+=dt
   if(hostile&&(st==='chase'||st==='shoot')&&!cs.cov){const cv=wCoverSpot(p,me);if(cv){cs.cov=cv;cs.st='cover';cs.t=0;}}
   if(st==='exit'){if(!far)copSeatAnim(p,clamp(cs.t/1.15,0,1));else copSeatAnim(p,1);if(cs.t>=1.15){cs.t=0;cs.st=flee&&!S.on?'chase':(cs.after&&WANT.state!=='pursuit'?cs.after:'door');npcState(g).v=0;}return;}
   if(st==='in'){const k=1-clamp(cs.t/1.05,0,1);copSeatAnim(p,k);if(k<=0){copBoard(p);}return;}
+  else if(st==='door'&&!WANT.stars&&!orphan){cs.st='board';cs.t=0;}
   else if(st==='door'){tx=door.x;tz=door.z;gait=0.6;aim=1;
     // he's walking off (not running): after him at a walk, the gun on him, to keep him in range
     if(me.foot&&d>26&&!hostile){tx=me.x;tz=me.z;gait=1.15;stopR=17;}
@@ -29792,7 +29916,7 @@ function wCopStep(p,dt,far){const me=wMe(),cs=p.cs,u=p.unit,a=u.a,g=p.g;cs.t+=dt
   p.psi+=clamp(wrapA(face-p.psi),-7*dt,7*dt);
   const N=g.userData.npc;
   cs.ck=clamp((cs.ck||0)+((crouch&&!mv)?1:-1)*dt*4.5,0,1);
-  p.nwF=(aim?1:0)|(crouch&&!mv?2:0);   // online: the others see the gun up, the crouch
+  const tor=st==='look'&&cs.st==='look'&&wDark()>0.35;p.nwF=(aim?1:0)|(crouch&&!mv?2:0)|(tor?4:0);   // online: the others see the gun up, the crouch
   if(!far){npcPose(g,ME.t+p.voice*9,mv,dt);if(cs.ck>0.01)apply(N,lerpP(PZ(),crouchPose(N,0,0),ezs(cs.ck)));}else npcState(g).v=mv;
   const stt=npcState(g),spd=mv?(stt.v<=1?stt.v*1.4:1.4+(stt.v-1)*3.25):0;
   if(spd>0){const ox=p.x,oz=p.z,ma=mang!=null?mang:p.psi;p.x+=Math.cos(ma)*spd*dt;p.z-=Math.sin(ma)*spd*dt;if(insideBuilding(p.x,p.z)){p.x=ox;p.z=oz;}wallPush(p,0.3,p.y+0.9);if(heightAt(p.x,p.z)<WATER_Y-0.25&&groundAt(p.x,p.z,p.y+0.6).kind==='water'){p.x=ox;p.z=oz;cs.pgT=0;cs.detT=0;}
@@ -29800,7 +29924,8 @@ function wCopStep(p,dt,far){const me=wMe(),cs=p.cs,u=p.unit,a=u.a,g=p.g;cs.t+=dt
       if(Math.abs(q.f)<hl&&Math.abs(q.l)<hw){const pf=hl-Math.abs(q.f),pl=hw-Math.abs(q.l);if(pf<pl)q.f=Math.sign(q.f)*hl;else q.l=Math.sign(q.l||1)*hw;const w=fromCar(o,q);p.x=w.x;p.z=w.z;}}
     p.y=groundAt(p.x,p.z,p.y+0.6).y;}
   p.node.position.set(p.x,p.y,p.z);p.node.rotation.set(0,p.psi,0);
-  if(far)return;
+  if(far){torchOff(g);return;}
+  torchStep(g,tor,p.psi,ME.t+p.voice*9,dt,true);
   // the gun: drawn from the holster, on you, up over the door
   if(aim||cs.draw>0){cs.draw=Math.min(1.2,cs.draw+dt*(aim?1:-1.5));p.sh.draw=cs.draw;if(!p.gobj&&cs.draw>0.45){p.gobj=copGunMount('c10');N.arms.L.wr.add(p.gobj.m);p.gobj.m.position.copy(P_HG);p.gobj.m.quaternion.copy(Q_HG);sndDraw('hand','draw',p.node.position);}
     if(aim&&!crouch)copArms(p,me);else if(crouch&&p.gobj){g.updateMatrixWorld(true);armTo(g,'L',g.localToWorld(V3().set(0.32,lerp(1.15,0.72,cs.ck),0.12)),0.9);}}
@@ -30039,7 +30164,7 @@ function wTasedStep(dt){const T=WANT.tased;if(!T)return;T.t+=dt;if(!ME.rag&&!WAN
 function wPlayerShot(){if(!ME.it)return;const me=wMe();crime('shots',me.x,me.z);if(WANT.stars>0||wCopsNear(me,150))WANT.hostileT=30;}
 // someone was killed by the player
 function wPedKilled(p){try{nwKilled(p);}catch(e){}if(!ME.it||ME.dead)return;
-  if(p.cop){const u=p.unit;if(!p.copDeadCounted){p.copDeadCounted=true;const S=uSeats(u)[p.seat];if(S){S.alive=false;S.hp=0;}wPlayerHitCop();wCopDied(u,p.lastBy==='player'||p.lastBy==='carMe');}return;}
+  if(p.cop){const u=p.unit;if(!p.copDeadCounted){p.copDeadCounted=true;const S=uSeats(u)[p.seat];if(S){S.alive=false;S.hp=0;}if(p.lastBy!=='net')wPlayerHitCop();wCopDied(u,p.lastBy==='player'||p.lastBy==='carMe');}return;}
   if(p.lastBy==='player'||p.lastBy==='carMe'){WANT.kills++;crime('murder',p.x,p.z,{victim:p});}}
 function wCopHurt(p,byMe){if(byMe){wPlayerHitCop();}if(p.cs&&p.cs.st!=='cover')p.cs.st='cover';}
 function wCopPunched(p){crime('copAssault');if(p.cs){p.cs.st=WANT.hostileT>0?'cover':'chase';p.cs.taseOK=WANT.t+8;}}
@@ -30065,7 +30190,7 @@ function emWorld(near,dark){const P=window.BAY_EMP,D=window.BAY_EMD,C=window.BAY
   const kE=1.2+dark*5.6,U=window.BAY_EMU;if(U){U.uGain.value=15-dark*10;U.uOff.value=0.12+(1-dark)*0.88;}
   const cp=camera.position,cf=camera.getWorldDirection(_emF);
   const L=near.map(q=>{const a=q[1],dx=a.x-cp.x,dz=a.z-cp.z;return [q[0]*((dx*cf.x+dz*cf.z)>-12?1:1.8),a,q[0]];}).sort((p,q)=>p[0]-q[0]);
-  const cap=P.length-Math.min(PSPOT.length,4);
+  const cap=P.length-Math.min(PSPOT.length,PSPOT_N);
   for(const [,a,dc] of L){if(n>=cap)break;const E=a.tpl&&a.tpl.em,Lv=a.emL;if(!E||!Lv)continue;const fd=Math.min(1,Math.max(0,(165-dc)/45));if(fd<=0)continue;
     const c=Math.cos(a.psi),s=Math.sin(a.psi),y0=a.y||0;
     for(let k=0;k<6&&n<cap;k++){const I=Lv[k*4+3];if(!(I>0.004))continue;const e=E.E[k];
@@ -30082,23 +30207,28 @@ function wLights(dt){try{spotStep(dt);}catch(e){console.warn('spot',e);}const ca
     if((on||a._lon)&&dc<800){try{lv=TR.remoteCar.lights(a,on,cam,renderer,Math.max(0.12,dark));}catch(e){}a._lon=on;}if(on&&a.netS)sir.push(a);if(on&&lv&&dc<170)near.push([dc,a,lv]);}
   near.sort((p,q)=>p[0]-q[0]);emWorld(near,dark);
   TR.pd.sirens(TR.pd.units().map(u=>u.a).filter(a=>a.alive&&a.pd&&a.pd.lights&&a.pd.role!=='dead'&&a.pd.role!=='hold').concat((window.BAY_NETCOPS||[]).filter(a=>a.alive&&a.netS)));sirenAudio(sir,dt);}
-function sirenVoice(){const c=DAC;const o1=c.createOscillator(),o2=c.createOscillator(),sh=c.createWaveShaper(),bp=c.createBiquadFilter(),g=c.createGain(),pan=c.createPanner();
-  o1.type='sawtooth';o2.type='square';const cv=new Float32Array(256);for(let i=0;i<256;i++){const x=i/128-1;cv[i]=Math.tanh(x*2.2);}sh.curve=cv;
+/* a siren: two oscillators whose pitch is swept by slow oscillators inside the audio engine, so a slow frame can't make it
+   stutter or stick on a note. Each car has its own voice for as long as it's among the nearest; a voice only moves to
+   another car once it has faded right out. All go through one limiter, so several at once don't crackle. */
+function sirenBus(){if(SIREN.master)return SIREN.master;const c=DAC,m=c.createDynamicsCompressor();m.threshold.value=-16;m.knee.value=10;m.ratio.value=8;m.attack.value=0.004;m.release.value=0.2;m.connect(c.destination);return SIREN.master=m;}
+function sirenVoice(){const c=DAC,k=1+(Math.random()-0.5)*0.06;const o1=c.createOscillator(),o2=c.createOscillator(),sh=c.createWaveShaper(),bp=c.createBiquadFilter(),g=c.createGain(),pan=c.createPanner();
+  o1.type='sawtooth';o2.type='square';o1.frequency.value=o2.frequency.value=1020;o2.detune.value=13.8;const cv=new Float32Array(256);for(let i=0;i<256;i++){const x=i/128-1;cv[i]=Math.tanh(x*2.2);}sh.curve=cv;
   bp.type='lowpass';bp.frequency.value=3200;bp.Q.value=0.8;const g2=c.createGain();g2.gain.value=0.5;
+  const lw=c.createOscillator(),ly=c.createOscillator(),gw=c.createGain(),gy=c.createGain();lw.type='sine';lw.frequency.value=k/4.4;ly.type='triangle';ly.frequency.value=k/0.32;gw.gain.value=380;gy.gain.value=0;
+  lw.connect(gw);ly.connect(gy);for(const o of [o1,o2]){gw.connect(o.frequency);gy.connect(o.frequency);}
   pan.panningModel='equalpower';pan.distanceModel='inverse';pan.refDistance=16;pan.rolloffFactor=1.05;pan.maxDistance=3000;g.gain.value=0;
-  o1.connect(sh);o2.connect(g2);g2.connect(sh);sh.connect(bp);bp.connect(g);g.connect(pan);pan.connect(c.destination);o1.start();o2.start();
-  return {o1,o2,g,pan,a:null,t:Math.random()*5,mode:'wail'};}
-function sirenAudio(L,dt){if(!dac()||DAC.state!=='running'){return;}const off=muted||MODE!=='play';const cx=camera.position.x,cz=camera.position.z;
-  const pick=off?[]:L.map(a=>[Math.hypot(a.x-cx,a.z-cz),a]).filter(q=>q[0]<420).sort((p,q)=>p[0]-q[0]).slice(0,3).map(q=>q[1]);
-  for(const V of SIREN.v)if(V.a&&!pick.includes(V.a))V.a=null;
-  for(const a of pick){if(SIREN.v.some(V=>V.a===a))continue;let V=SIREN.v.find(V=>!V.a);if(!V&&SIREN.v.length<3){try{V=sirenVoice();SIREN.v.push(V);}catch(e){return;}}if(V){V.a=a;V.t=Math.random()*4;}}
-  const t=DAC.currentTime,me=wMe();
-  for(const V of SIREN.v){const a=V.a;if(!a){V.g.gain.setTargetAtTime(0,t,0.08);continue;}V.t+=dt||1/60;
-    const close=me&&Math.hypot(a.x-me.x,a.z-me.z)<70;V.mode=close?'yelp':'wail';
-    let f;if(V.mode==='wail'){f=640+760*(0.5-0.5*Math.cos(TAU*V.t/4.4));}else{const ph=(V.t/0.32)%1;f=650+900*(ph<0.5?ph*2:2-ph*2);}
-    V.o1.frequency.setTargetAtTime(f,t,0.012);V.o2.frequency.setTargetAtTime(f*1.008,t,0.012);V.g.gain.setTargetAtTime(0.16,t,0.05);
-    const P=V.pan;if(P.positionX){P.positionX.setTargetAtTime(a.x,t,0.03);P.positionY.setTargetAtTime((a.y||0)+1.6,t,0.03);P.positionZ.setTargetAtTime(a.z,t,0.03);}else P.setPosition(a.x,(a.y||0)+1.6,a.z);}}
-function sirensOff(){try{const t=DAC?DAC.currentTime:0;SIREN.v.forEach(V=>{V.a=null;V.g.gain.setTargetAtTime(0,t,0.05);});}catch(e){}}
+  o1.connect(sh);o2.connect(g2);g2.connect(sh);sh.connect(bp);bp.connect(g);g.connect(pan);pan.connect(sirenBus());const t=c.currentTime,ph=Math.random()*0.3;lw.start(t);ly.start(t+ph);o1.start();o2.start();
+  return {o1,o2,g,pan,gw,gy,a:null,on:0,off:-9,mode:'wail',mT:-9};}
+function sirenPan(V,a,t,now){const P=V.pan,y=(a.y||0)+1.6;if(!P.positionX){P.setPosition(a.x,y,a.z);return;}[[P.positionX,a.x],[P.positionY,y],[P.positionZ,a.z]].forEach(([q,x])=>{if(now){q.cancelScheduledValues(t);q.setValueAtTime(x,t);}else q.setTargetAtTime(x,t,0.05);});}
+function sirenGain(V,x,t){if(V.gT===x)return;V.gT=x;V.g.gain.cancelScheduledValues(t);V.g.gain.setTargetAtTime(x,t,x?0.09:0.07);}
+function sirenAudio(L,dt){if(!dac()||DAC.state!=='running'){return;}const off=muted||MODE!=='play';const cx=camera.position.x,cz=camera.position.z,t=DAC.currentTime,me=wMe(),held=a=>SIREN.v.some(V=>V.a===a);
+  // the nearest; one that has a voice keeps it until another is clearly nearer
+  const near=off?[]:L.map(a=>[Math.hypot(a.x-cx,a.z-cz)*(held(a)?0.7:1),a]).filter(q=>q[0]<420).sort((p,q)=>p[0]-q[0]).slice(0,4).map(q=>q[1]);
+  for(const V of SIREN.v){if(!V.a)continue;if(near.includes(V.a))V.seen=t;else if(off||!V.a.alive||t-(V.seen||0)>0.35){V.a=null;V.off=t;sirenGain(V,0,t);}}   // (a flicker of a third of a second in who has theirs on isn't heard)
+  for(const a of near){if(held(a))continue;let V=SIREN.v.find(V=>!V.a&&t-V.off>0.4);if(!V&&SIREN.v.length<4){try{V=sirenVoice();SIREN.v.push(V);}catch(e){return;}}if(!V)break;V.a=a;V.seen=t;sirenPan(V,a,t,true);sirenGain(V,0.16,t);}
+  for(const V of SIREN.v){const a=V.a;if(!a)continue;sirenPan(V,a,t,false);
+    const d=me?Math.hypot(a.x-me.x,a.z-me.z):1e9,want=d<60?'yelp':d>85?'wail':V.mode;if(want!==V.mode&&t-V.mT>2.5){V.mode=want;V.mT=t;const y=want==='yelp';V.gw.gain.setTargetAtTime(y?0:380,t,0.06);V.gy.gain.setTargetAtTime(y?450:0,t,0.06);for(const o of [V.o1,V.o2])o.frequency.setTargetAtTime(y?1100:1020,t,0.06);}}}
+function sirensOff(){try{const t=DAC?DAC.currentTime:0;SIREN.v.forEach(V=>{if(V.a)V.off=t;V.a=null;sirenGain(V,0,t);});}catch(e){}}
 
 /* ---------------------------------------------------------------- people phoning it in */
 function wCallerStep(p,dt,far){const g=p.g,c=p.call;
@@ -30110,7 +30240,7 @@ function wCallerStep(p,dt,far){const g=p.g,c=p.call;
   armTo(g,'R',g.localToWorld(V3().set(0.04,1.6,-0.15)),1,V3().set(-0.2,-1,-0.7));if(N.phone)N.phone.visible=true;
   N.joints.head.rotation.z+=0.12;N.joints.head.rotation.x-=0.12;}
 // our own people in the street loop (peds.js): officers and callers
-function wPedStep(p,dt){const far=camera.position.distanceTo(p.node.position)>110;if(p.cop)wCopStep(p,dt,far);else wCallerStep(p,dt,far);}
+function wPedStep(p,dt){const far=camera.position.distanceTo(p.node.position)>110&&!(NET.on&&NW.O&&NW.O.some(q=>Math.hypot(q[0]-p.x,q[1]-p.z)<110));if(p.cop)wCopStep(p,dt,far);else wCallerStep(p,dt,far);}
 
 /* ---------------------------------------------------------------- the HUD (top right, GTA style) */
 const STAR_SVG='<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.4l2.85 6.05 6.65.82-4.9 4.55 1.28 6.58L12 17.1l-5.88 3.3 1.28-6.58-4.9-4.55 6.65-.82z"/></svg>';
@@ -30212,7 +30342,8 @@ function wantedStep(dt){if(!ME.it||!liveMode())return;WANT.t+=dt;
   }catch(e){console.warn('wanted',e);}
   try{wLights(dt);}catch(e){console.warn('police lights',e);}
   try{wHud();}catch(e){console.warn('wanted hud',e);}}
-function wReset(){try{heliReset();}catch(e){}radioStop();sirensOff();WCOPS.slice().forEach(p=>{try{copRemove(p);}catch(e){}});WCOPS.length=0;
+function wReset(){const stay=!!(NW.keep&&NET.on&&NET.peers.length);if(stay){for(const H of HELI.list)if(H.st==='in'||H.st==='orbit')H.st='leave';HELI.used4=false;HELI.used6=false;HELI.second=0;for(const u of TR.pd.units())try{wRelease(u);}catch(e){}for(const p of WCOPS)if(!p.dead&&p.cs){p.cs.st='board';p.cs.t=0;p.cs.bT=0;}}
+  else try{heliReset();}catch(e){}radioStop();sirensOff();if(!stay){WCOPS.slice().forEach(p=>{try{copRemove(p);}catch(e){}});WCOPS.length=0;}
   Object.assign(WANT,{stars:0,state:'none',t:0,evid:{desc:false,veh:null,face:null,cloth:null,cctv:false},lkp:null,hot:null,seenT:0,lostT:0,clearT:0,chaseT:0,hostileT:0,copKills:0,kills:0,inc:null,calls:[],rq:[],sq:[],pres:null,stop:null,
     surr:{hold:0,on:false,t:0,inCar:false},busted:false,bustedScreen:false,tased:null,saw:false,appr:null,gpT:0,runT:0,scene:null,trkCar:null,aimT:0,lastShout:0,lastRadio:{},fsT:0,evadeT:0,hotK:1,canSurr:false});
   STAM.v=1;STAM.ex=false;if(window.BAY_EMERG)window.BAY_EMERG.length=0;
@@ -31129,7 +31260,7 @@ function step(dt){try{bgBuildStep(dt);}catch(e){console.warn('bg build',e);}if(M
     if(ME.car){if(ME.seq)carSeqStep(dt);else seatedStep(dt);}
     else if(ME.rag){const R=ME.rag,P=ME.it.pl;if(R.mode!=='up'){P.x=R.p[0].x;P.z=R.p[0].z;P.y=groundAt(P.x,P.z,R.p[0].y+0.5).y;}}
     else{// on foot: a car coming into you knocks you down
-      const P=ME.it.pl,riding=NET.ride&&!NET.ride.seq,h=!riding&&!ME.climb&&!ME.dead&&carHitting(P.x,P.z,P.y,0.3);if(h){ME.punch=null;WANT.surr.on=false;knockDown(h);carHitHurt(h);}else if((WANT.surr.on||WANT.busted)&&!ME.climb){wSurrPose(dt);}else{playStep(dt);playerFightStep(dt);}}t0=pfT('player',t0);
+      const P=ME.it.pl,riding=!!NET.ride,h=!riding&&!ME.climb&&!ME.dead&&carHitting(P.x,P.z,P.y,0.3);if(h){ME.punch=null;WANT.surr.on=false;knockDown(h);carHitHurt(h);}else if((WANT.surr.on||WANT.busted)&&!ME.climb){wSurrPose(dt);}else{playStep(dt);playerFightStep(dt);}}t0=pfT('player',t0);
     shopStep(dt);try{toolStep(dt);}catch(e){console.warn('tools',e);}try{clothStep(dt);}catch(e){console.warn('cloth',e);}try{gasStep(dt);}catch(e){console.warn('gas',e);}try{netStep(dt);}catch(e){console.warn('net',e);}if(NET.ride&&!NET.ride.seq)try{netRidePlace();}catch(e){}wpStep(dt);fxStep(dt);t0=pfT('guns',t0);
     if(NET.on&&!(DRIVE&&!ME.seq)&&!(NET.ride&&!NET.ride.seq))try{NET.pzC=nwPoseOut(ME.it.g);NET.pzT=ME.t;}catch(e){}
     if(!DRIVE&&!ME.car){const P=ME.it.pl;PED.x=P.x;PED.z=P.z;PED.y=P.y;}   // traffic must always know where you really are
