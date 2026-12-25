@@ -1,8 +1,16 @@
 {
- "version": "2026.12.25.0354",
+ "version": "2026.12.25.1319",
  "file": "bayshore-game.html",
- "sha256": "fca553a6e4ad7e368cfbd2104fa6346d94d19203877efd6779340fc76e101b3c",
+ "sha256": "5474be6f3345f93c09ba5f12a2ca4f46ead36980c61d1c9b9c5d5e724c7a4cf2",
  "assets": [
+  {
+   "path": "sounds/i4na.wav",
+   "sha256": "dd54869a015fdd5c61cfb72bbddd0ba5dfa161fd6178fd7e3e5fc1de8bf610eb"
+  },
+  {
+   "path": "sounds/i4turbo.wav",
+   "sha256": "884f032b6632e08d125230de4c4c5a85b29fa3465263c8f2fda6187573df46e6"
+  },
   {
    "path": "sounds/crownvic.wav",
    "sha256": "5f7a357c9b075dd221ca8d7144505826d1a1ae3b1fe1313ca6fd95d0b5f6b8de"
@@ -13,7 +21,7 @@
   },
   {
    "path": "sounds/index.json",
-   "sha256": "ed75a52f6cf1a8cbd0d40f7298e93eeaef9779d8d8fe7b8d07595352062467a6"
+   "sha256": "6dd805e8d822f441a559938b8228a443c540dd2c4426af8807321166d396039a"
   },
   {
    "path": "sounds/pentastar.wav",

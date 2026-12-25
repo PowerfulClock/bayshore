@@ -1170,6 +1170,10 @@ function sndPackFor(c){
     if(/\baudi\b/.test(nm)){if(/\br8\b/.test(nm))return 'r8v10';if(es==='v6'||es==='v6p')return 'audiv6';if(/^v8/.test(es))return 'audiv8';}
     if(/ferrari/.test(nm))return es==='v12'?'ferrari12':'ferrari8';
     if(/\bgr supra\b/.test(nm)&&es==='i6')return 'bmwb58';}                // the GR Supra 3.0 is BMW's B58
+  // four-cylinder cars: the recordings from Back Roads, one turbocharged and one not; everyday cars get the quieter, softer exhaust
+  if(c.engSound==='i4'){const nm=(c.name||'').toLowerCase();
+    if(!(IND[c.ind]||{}).boosted)return /mx-5|miata|\bs2000\b|\btype r\b|civic si|\bbrz\b|\bgr86\b/.test(nm)?'i4na':'i4naq';
+    return /volvo|mkz|camry|accord|\bc 300\b|explorer|infiniti|\btlx\b|\bg80\b|\bx3\b/.test(nm)?'i4turboq':'i4turbo';}
   // every V6 uses the recorded 3.6 Pentastar until a car gets its own recording
   if(c.engSound==='v6'||c.engSound==='v6p')return 'pentastar';
   // Ford Mustang V8s: supercharged Shelbys get the GT500 recording, the GT350 the louder
@@ -12860,19 +12864,21 @@ function polBrain(u,dt){const a=u.a;if(!a.alive){polRemoveUnit(u);return;}if(u.t
    its cars are parked out front, and one comes or goes now and then when you're near it. ---- */
 function polAmb(){return BPD.units.filter(u=>u.amb&&u.a.alive&&!u.a.pd&&!u.leaving&&!u.out);}
 // a road point rmin..rmax from (tx,tz), at least pmin from the player, out of sight, room round it
-function polSpot(tx,tz,rmin,rmax,pmin){const p=TP;if(!p)return null;
-  for(let tries=0;tries<60;tries++){const ang=Math.random()*Math.PI*2,r=rmin+Math.random()*(rmax-rmin);
+function polSpot(tx,tz,rmin,rmax,pmin,ah){const p=TP;if(!p)return null;
+  for(let tries=0;tries<(ah?110:60);tries++){const ang=ah?ah.a+(Math.random()*2-1)*ah.w:Math.random()*Math.PI*2,r=rmin+Math.random()*(rmax-rmin);
     const cx=tx+Math.cos(ang)*r,cz=tz+Math.sin(ang)*r,list=RN.cells.get(cellKey(Math.floor(cx/100),Math.floor(cz/100)));if(!list)continue;
     const c=list[Math.floor(Math.random()*list.length)],road=MAP.roads[c[0]],pt=road.pts[c[1]];if(road.noCiv)continue;
     const dp=netPlayerD(pt[0],pt[1]);if(dp<pmin)continue;
     if(MAP.nodes.some(n=>Math.hypot(n.x-pt[0],n.z-pt[1])<(n.R||12)+14))continue;
     if(TRAFFIC.cars.some(o=>o.alive&&Math.hypot(o.x-pt[0],o.z-pt[1])<30))continue;
     if(trSeen(pt[0],pt[1],6)&&dp<1000)continue;
-    const T=road.oneway?1:(Math.random()<0.5?1:-1),LL=trLanes(road,T);if(!LL.length)continue;
+    let T=road.oneway?1:(Math.random()<0.5?1:-1);
+    if(ah){const q0=road.pts[Math.max(0,c[1]-2)],q1=road.pts[Math.min(road.pts.length-1,c[1]+2)],to=(q1[0]-q0[0])*(ah.x-pt[0])+(q1[1]-q0[1])*(ah.z-pt[1]),of=Math.atan2(-(pt[1]-tz),pt[0]-tx);if(Math.abs(wrapPi(of-ah.a))>ah.w+0.15)continue;if(road.oneway){if(to<0)continue;}else T=to>=0?1:-1;}   // on its way toward him
+    const LL=trLanes(road,T);if(!LL.length)continue;
     if(!road.closed&&(T>0?c[1]>road.pts.length-6:c[1]<5))continue;
     return {ri:c[0],idx:c[1],T,off:LL[LL.length-1],x:pt[0],z:pt[1]};}
   return null;}
-function polSpawn(tx,tz,rmin,rmax,pmin){if(!BPD.st)return null;const q=polSpot(tx,tz,rmin,rmax,pmin);if(!q)return null;
+function polSpawn(tx,tz,rmin,rmax,pmin,ah){if(!BPD.st)return null;const q=polSpot(tx,tz,rmin,rmax,pmin,ah);if(!q)return null;
   const models=BPD_MODELS.filter(k=>TPL[k]);if(!models.length)return null;const key=models[Math.floor(Math.random()*models.length)],id='B'+polNextId();
   const a=trCreate(key,{ri:q.ri,idx:q.idx,T:q.T,off:q.off,instant:true,unitText:id});if(!a)return null;
   a.persist=true;a.pers.dv=1+Math.random()*2;a.pers.sigP=0.97;a.pers.rollP=0;a.pers.T=1.5;a.pers.lateP=0.05;
@@ -12965,7 +12971,7 @@ window.BAYTR={
     depart(u){if(u.st==='parked'&&u.bay&&u.a.alive){polDepart(u);return true;}return false;},
     crew(u,on){polCrew(u,on);},
     onDuty(){return polOnDuty();},
-    spawn:(tx,tz,rmin,rmax,pmin)=>polSpawn(tx,tz,rmin,rmax,pmin),watch:(x,z,psi,y)=>polWatch(x,z,psi,y),resume:u=>polResume(u),free:a=>trFree(a),amb:()=>polAmb(),leave:u=>polLeave(u),busy:(x,z)=>{try{return clamp(TRCITY(x,z),0,1);}catch(e){return 0.5;}},
+    spawn:(tx,tz,rmin,rmax,pmin,ah)=>polSpawn(tx,tz,rmin,rmax,pmin,ah),watch:(x,z,psi,y)=>polWatch(x,z,psi,y),resume:u=>polResume(u),free:a=>trFree(a),amb:()=>polAmb(),leave:u=>polLeave(u),busy:(x,z)=>{try{return clamp(TRCITY(x,z),0,1);}catch(e){return 0.5;}},
     // a kinematic track (far away, out of sight) along these points: [x,z,y]
     path(a,pts){polPathReset(a);a.gen={ri:0,idx:0,T:1,off:0,done:true};trPush(a,a.x,a.z,-1,0,0,0,a.y);for(const p of pts)trPush(a,p[0],p[1],-1,0,0,0,p[2]);a.mode='pd';a.parked=false;if(a.state==='P'||a.state==='R'){a.state='D';a.gear=0;}},
     phys(a){if(a.sim!=='phys')trToPhys(a);},
@@ -13998,43 +14004,63 @@ function gaDims(N){if(GA.ok||!N)return;try{const L=N.legs.L;GA.L1=L.kn.position.
 function gLeg(x,y){const L1=GA.L1,L2=GA.L2,d=Math.max(0.08,Math.min(Math.hypot(x,y),L1+L2-0.003)),al=Math.atan2(x,y),
   be=Math.acos(_cl((L1*L1+d*d-L2*L2)/(2*L1*d),-1,1)),ga=Math.acos(_cl((L1*L1+L2*L2-d*d)/(2*L1*L2),-1,1));return [al+be,-(Math.PI-ga)];}
 
-/* ---------------- walk and run ---------------- */
-// mv: {f: share of the movement that is forwards (-1 backwards), s: share sideways (+ toward the body's +z), c: 0..1 a
-// careful, knees-bent walk (gun up), sp: 0..1 sprinting}
-function gaitPose(ph,run,style,mv){const p=PZ(),fem=style==='fem',f=mv?mv.f:1,sd=mv?mv.s:0,cb=(mv&&mv.c)||0,sp=(mv&&mv.sp)||0;
-  const TAU=Math.PI*2,sw=Math.sin(ph),sh=1-cb*0.38;
-  const beta=run?0.30:0.62,xf=(run?0.30:0.30)*sh,xb=(run?0.52+sp*0.03:0.36)*sh,lift=run?0.26+sp*0.08:0.075,hr=run?0.15:0.085,tu=run?0.10:0.22,td=run?0.6:0.5;
+/* ---------------- walk, jog, run, sprint: one stride that changes with the speed ---------------- */
+// How a person really moves at each speed (m/s): steps get quicker and longer together, the foot spends less of each stride on
+// the ground, the knees come higher, the body leans in. The stride length is worked out from the speed, so a planted foot stays put.
+const GK_S=[0.35,1.4,3.0,4.8,6.6],GK={f:[0.58,1.0,1.38,1.62,1.9],b:[0.66,0.60,0.38,0.29,0.24],xf:[0.12,0.30,0.27,0.27,0.28],lift:[0.035,0.07,0.17,0.27,0.35],
+  hr:[0.03,0.085,0.12,0.15,0.16],td:[0.2,0.5,0.56,0.64,0.72],tu:[0.08,0.24,0.10,0.04,-0.04],lean:[0.0,-0.035,-0.10,-0.155,-0.23],as:[0.12,0.35,0.44,0.62,0.86],eb:[0.16,0.20,1.22,1.48,1.56]};
+function gkAt(a,s){if(s<=GK_S[0])return a[0];for(let i=1;i<5;i++)if(s<=GK_S[i]){const u=(s-GK_S[i-1])/(GK_S[i]-GK_S[i-1]);return a[i-1]+(a[i]-a[i-1])*u;}return a[4];}
+const gSpd=v=>v<=1?v*1.4:1.4+(v-1)*3.25;
+function gaitPose(ph,run,style,mv,s,mp){if(s==null)s=run?6.6:1.4;s=_cl(s,0.35,7);const p=PZ(),fem=style==='fem',f=mv?mv.f:1,sd=mv?mv.s:0,cb=(mv&&mv.c)||0,va=mp?mp.armSw:(mv&&mv.va)||1;
+  const TAU=Math.PI*2,sw=Math.sin(ph),sh=1-cb*0.32,r=sm(_c01((s-1.5)/1.3)),mx=(a,b)=>a+(b-a)*r;
+  const beta=gkAt(GK.b,s),C=s/(gkAt(GK.f,s)*(mp?mp.cad:1))*sh,S=beta*C,lift=gkAt(GK.lift,s),hr=gkAt(GK.hr,s)*(1-cb*0.3),td=gkAt(GK.td,s),tu=gkAt(GK.tu,s);
+  const roll=0.17*(1-Math.cos(td))+0.115*Math.sin(td),xf=gkAt(GK.xf,s)*sh,xb=S-xf-roll,ms=Math.min(0.42,C*(1-beta));
   const F=[],Lm=GA.L1+GA.L2-0.006;
   for(let i=0;i<2;i++){let q=(ph-Math.PI/2)/TAU+i*0.5;q-=Math.floor(q);let x,l,pt;
-    if(q<beta){const u=q/beta,e=sm(_c01((u-0.7)/0.3));x=xf-(xf+xb)*u;l=hr*e;pt=tu*(1-sm(_c01(u/0.2)))-td*e;}
-    else{const u=(q-beta)/(1-beta),e=u-Math.sin(TAU*u)/TAU;x=-xb+(xf+xb)*e;
-      l=hr*(1-sm(_c01(u/0.4)))+lift*Math.pow(Math.sin(Math.PI*Math.pow(u,run?0.7:0.85)),1.25);pt=-td*(1-sm(_c01(u/0.55)))+tu*sm(_c01((u-0.5)/0.5));}
+    if(q<beta){// planted: heel, flat, then the heel comes up and it rolls off the toes
+      const u=q/beta,e=sm(_c01((u-0.58)/0.42));x=xf-S*u+roll*e;l=hr*e;pt=tu*(1-sm(_c01(u/0.2)))-td*e;}
+    else{// swinging through: leaves and arrives at the speed of the ground under it
+      const u=(q-beta)/(1-beta),u2=u*u,u3=u2*u;x=(2*u3-3*u2+1)*-xb+(u3-2*u2+u)*-ms*0.6+(3*u2-2*u3)*xf+(u3-u2)*-ms;
+      l=hr*(1-sm(_c01(u/0.4)))+lift*Math.pow(Math.sin(Math.PI*Math.pow(u,mx(0.85,0.7))),1.25);pt=-td*(1-sm(_c01(u/0.55)))+tu*sm(_c01((u-0.5)/0.5));}
     F.push([x,l,pt]);}
-  // hip height: what the legs can reach (a lifted foot doesn't hold the hips down), eased where the weight changes feet
+  // hip height: what the legs can reach, eased where the weight changes feet; running, it falls into each step and rises between
   let hy;{const h=F.map(([x,l])=>Math.sqrt(Math.max(0.04,Lm*Lm-x*x*(f*f+sd*sd*0.6)))+l*3.2),k=38;hy=-Math.log(Math.exp(-k*h[0])+Math.exp(-k*h[1]))/k+GA.F-0.012;}
-  if(run)hy=Math.min(hy,0.905-0.03*Math.cos(2*(ph-Math.PI/2-beta*Math.PI)));
+  hy=mx(Math.min(hy,0.922),Math.min(hy,0.892-0.03*Math.cos(2*(ph-Math.PI/2-beta*Math.PI))));
   hy-=cb*0.03;p.hy=hy;
-  const base=fem?0.05:0;
+  const base=fem?0.045:0;
   for(let i=0;i<2;i++){const [x,l,pt]=F[i],a=gLeg(x*f,hy-GA.F-l);p.hp[i]=a[0];p.kn[i]=a[1];p.an[i]=-(a[0]+a[1])+pt;
     p.hpx[i]=base-cb*0.05+(i===0?-1:1)*(x*sd)/0.8;}
-  // pelvis: turns with the leading leg, dips on the side that's swinging, shifts over the standing foot
-  p.hry=sw*(run?0.11:0.085)*f;p.hrx=Math.sin(ph-0.9)*(fem?(run?0.045:0.075):0.03);p.hz=0.016*Math.cos(ph-(Math.PI/2+beta*Math.PI))*(run?0.6:1);
-  // chest turns the other way, the head stays on the road
-  p.cry=-sw*(run?0.2:0.14)*f;p.spz=run?-0.16-sp*0.07:-0.035-cb*0.06;p.hdz=run?0.12+sp*0.04:0.03;p.hdy=-(p.hry+p.cry)*0.75;
-  // arms: opposite the legs, a touch late, bending as they come forward
-  const AS=(run?0.62+sp*0.12:(fem?0.3:0.4))*Math.abs(f),bias=run?0.14:0.04,a0=-Math.sin(ph-0.22),eb=run?1.5:0.22,out=fem?0.0:0.07;
-  p.sh=[[bias+a0*AS,out,0],[bias-a0*AS,out,0]];
-  p.el=[[eb+Math.max(0,a0)*(run?0.28:0.34)-Math.max(0,-a0)*(run?0.18:0.06),run?0.3:0.08],[eb+Math.max(0,-a0)*(run?0.28:0.34)-Math.max(0,a0)*(run?0.18:0.06),run?0.3:0.08]];
-  if(fem&&!run)p.el=[[0.34+Math.max(0,a0)*0.3,0.25],[0.34+Math.max(0,-a0)*0.3,0.25]];
+  // pelvis: turns with the leading leg, drops on the side that's swinging, rides over the standing foot; the chest answers it
+  p.hry=sw*mx(0.085,0.13)*f;p.hrx=Math.sin(ph-0.9)*(fem?mx(0.075,0.045):mx(0.035,0.05));p.crx-=p.hrx*0.9;p.hz=0.018*Math.cos(ph-(Math.PI/2+beta*Math.PI))*mx(1,0.6);
+  p.cry=-sw*mx(0.14,0.24)*f*va;const bob=Math.cos(2*(ph-Math.PI/2-beta*Math.PI));
+  p.spz=gkAt(GK.lean,s)*(f>0?f:0.2)-cb*0.06-bob*mx(0.008,0.022);p.hdz=-p.spz*0.72;p.hdy=-(p.hry+p.cry)*0.78;p.hdx-=p.crx*0.5;
+  if(mp){p.hrx*=0.4+0.6*mp.hipSw;p.hz*=0.6+0.4*mp.hipSw;p.cry*=0.85+0.3*mp.shRoll;p.crx+=sw*0.02*mp.shRoll;p.spz-=mp.lean;p.hdz+=mp.headF;}
+  // arms: opposite the legs, a touch late; hanging and loose at a walk, bent and driving from the shoulder at a run
+  const AS=gkAt(GK.as,s)*(fem?mx(0.78,0.88):1)*va*Math.abs(f),bias=mx(0.03,0.10),a0=-Math.sin(ph-0.26),a1=-Math.sin(ph-0.62),eb=gkAt(GK.eb,s)+(fem?0.12*(1-r):0)+(mp?(mp.elb-0.2)*(1-r):0),out=(fem?mx(0.02,0.1):mx(0.08,0.13))+(mp?mp.armOut:0),in_=mx(0.08,0.36);
+  p.sh=[[bias+(a0>0?a0*0.9:a0*1.1)*AS,out,0],[bias-(a0<0?a0*0.9:a0*1.1)*AS,out,0]];
+  p.el=[[eb+Math.max(0,a1)*mx(0.20,0.34)-Math.max(0,-a1)*mx(0.06,0.42),in_+Math.max(0,a0)*r*0.18],[eb+Math.max(0,-a1)*mx(0.20,0.34)-Math.max(0,a1)*mx(0.06,0.42),in_+Math.max(0,-a0)*r*0.18]];
   if(style==='patrol'||style==='swagger'||style==='heavy'||style==='march'){
     p.hpx[0]-=0.06;p.hpx[1]-=0.06;p.sh[0][1]=0.24;p.sh[1][1]=0.24;}                                   // a wider stance, arms clear of the duty belt
-  if(!run){
-    if(style==='patrol'){p.sh[0]=[-0.05,0.36,0];p.el[0]=[1.2,1.35];p.sh[1][0]*=0.8;p.cry*=0.6;}          // gun hand stays on the belt
-    if(style==='swagger'){p.cry=-sw*0.28;p.hry=sw*0.06;p.sh[0][0]*=1.15;p.sh[1][0]*=1.15;p.hdy=-sw*0.08;p.hrx=sw*0.03;}
-    if(style==='march'){p.cry=0;p.hry=sw*0.03;p.spz=0.02;p.hdz=0.06;p.sh[0][0]*=0.7;p.sh[1][0]*=0.7;p.el=[[0.18,0],[0.18,0]];}
-    if(style==='heavy'){p.hrx=sw*0.06;p.hy-=0.008;p.cry=-sw*0.08;p.hpx[0]-=0.04;p.hpx[1]-=0.04;}
-  }
+  if(r<0.99&&style&&style!=='normal'&&!fem){const w=1-r,L=(a,b)=>a+(b-a)*w;
+    if(style==='patrol'){p.sh[0]=[L(p.sh[0][0],-0.05),L(p.sh[0][1],0.36),0];p.el[0]=[L(p.el[0][0],1.2),L(p.el[0][1],1.35)];p.sh[1][0]*=L(1,0.8);p.cry*=L(1,0.6);}          // gun hand stays on the belt
+    if(style==='swagger'){p.cry=L(p.cry,-sw*0.28);p.hry=L(p.hry,sw*0.06);p.sh[0][0]*=L(1,1.15);p.sh[1][0]*=L(1,1.15);p.hdy=L(p.hdy,-sw*0.08);p.hrx=L(p.hrx,sw*0.03);}
+    if(style==='march'){p.cry=L(p.cry,0);p.hry=L(p.hry,sw*0.03);p.spz=L(p.spz,0.02);p.hdz=L(p.hdz,0.06);p.sh[0][0]*=L(1,0.7);p.sh[1][0]*=L(1,0.7);p.el=[[L(p.el[0][0],0.18),L(p.el[0][1],0)],[L(p.el[1][0],0.18),L(p.el[1][1],0)]];}
+    if(style==='heavy'){p.hrx=L(p.hrx,sw*0.06);p.hy-=0.008*w;p.cry=L(p.cry,-sw*0.08);p.hpx[0]-=0.04*w;p.hpx[1]-=0.04*w;}}
   return p;}
+// the hips lowered by D and each foot put on its own ground (d0, d1: how far the ground under it is above the body's; sl: its slope)
+function legShift(p,D,d0,d1,sl){const d=[d0,d1];p.hy-=D;for(let i=0;i<2;i++){const h=p.hp[i],k=p.kn[i],x=GA.L1*Math.sin(h)+GA.L2*Math.sin(h+k),y=GA.L1*Math.cos(h)+GA.L2*Math.cos(h+k)-D-d[i],a=gLeg(x,Math.max(0.2,y));p.hp[i]=a[0];p.kn[i]=a[1];p.an[i]+=h+k-a[0]-a[1]+sl;}}
+// coming down from a jump (the legs take it, the body folds over them and comes back up), and each foot on its own ground
+function poseGround(st,p,dt){let D=0;if(st.land){const q=st.land;q.t+=dt;const e=q.t<0.07?q.t/0.07:Math.exp(-(q.t-0.07)*(7-q.k*7));if(q.t>1.1)st.land=null;else{D=q.k*e;p.spz-=D*1.1;p.hdz+=D*0.7;p.sh[0][0]+=D*0.9;p.sh[1][0]+=D*0.9;p.sh[0][1]+=D*0.8;p.sh[1][1]+=D*0.8;p.el[0][0]+=D*1.2;p.el[1][0]+=D*1.2;}}
+  const G=st.gnd;if(D>0.002||G){const d0=G?G[0]:0,d1=G?G[1]:0,m=Math.min(d0,d1,0);legShift(p,D-m,d0,d1,G?G[2]:0);}
+  if(G)for(let i=0;i<2;i++)G[3+i]=GA.L1*Math.sin(p.hp[i])+GA.L2*Math.sin(p.hp[i]+p.kn[i]);}
+// in the air: off one foot and reaching for the ground with the other, or tucked from standing; a long fall and the arms go out
+function leapPose(v,vy,side,t){const p=PZ(),k=_c01((v-0.4)/1.4),u=sm(_c01((3.2-vy)/6.4)),fall=sm(_c01((-vy-5)/5)),L=(a,b)=>a+(b-a)*u,M=(a,b)=>a+(b-a)*k,i=side?1:0,j=1-i;p.hy=0.95;
+  const A=gLeg(M(L(0.10,0.05),L(0.34,0.24)),M(L(0.60,0.79),L(0.50,0.76))),B=gLeg(M(L(-0.02,0.0),L(-0.46,-0.14)),M(L(0.70,0.80),L(0.60,0.66)));
+  p.hp[i]=A[0];p.kn[i]=A[1];p.an[i]=-(A[0]+A[1])+L(-0.35,0.12);p.hp[j]=B[0];p.kn[j]=B[1];p.an[j]=-(B[0]+B[1])+M(-0.4,-0.7);p.hpx=[-0.04-fall*0.12,-0.04-fall*0.12];
+  const w=Math.sin(t*11)*fall*0.35;p.sh[i]=[M(L(0.7,0.25),L(-0.75,-0.1))+w,L(0.25,0.55)+fall*0.6,0];p.sh[j]=[M(L(0.7,0.25),L(1.05,0.5))-w,L(0.25,0.55)+fall*0.6,0];p.el=[[M(0.7,1.1),0.2],[M(0.7,1.1),0.2]];
+  p.spz=M(L(-0.05,-0.22),L(-0.14,-0.26));p.hdz=-p.spz*0.6;p.cry=(i?1:-1)*0.16*k;return p;}
+
+
 
 /* ---------------- what's laid over a pose ---------------- */
 // fx.aim 0..1 (a gun up), fx.pitch (aiming up +, down -), fx.side (+1: gun in the +z hand), fx.look [yaw,pitch] the head
@@ -14071,24 +14097,34 @@ function npcPose(root,t,gait,dt){const N=root.userData.npc;if(!N)return;const R=
   if(dt==null){dt=st.lastT==null?0:Math.max(0,Math.min(0.1,t-st.lastT));}st.lastT=t;
   if(typeof gait==='string'){st.v=0;apply(N,seatPose(gait,t+(N.index||0)*1.7,R,N.seatFit));return;}
   const target=gait===true?1:gait||0;
-  // ease the speed toward the target: under half a second from standing to walking, a little longer up to a run
-  const rate=target>st.v?(st.v<1?2.4:1.9):2.3;st.v+=Math.sign(target-st.v)*Math.min(Math.abs(target-st.v),rate*dt);
-  const v=st.v,f=0.95+Math.max(0,v-1)*0.5+Math.max(0,v-2)*0.6;st.ph+=dt*2*Math.PI*f*Math.max(0.35,Math.min(1,v*1.5));
+  // ease the speed toward the target (you set yours yourself, st.ext): a couple of steps to get going, a step or two to stop
+  if(st.ext)st.ext=false;else{const rate=target>st.v?(st.v<1?2.8:2.1):(st.v>1?3.6:3.0);st.v+=Math.sign(target-st.v)*Math.min(Math.abs(target-st.v),rate*dt);}
+  const v=st.v;
+  // the speed they are really covering the ground at (pushed, blocked, or shown from another player's game): the feet go by that
+  let s=gSpd(v);{const now=window.ANIM_T||0,q=root.parent,gap=now-(st.mt==null?-9:st.mt);if(q&&gap>0){const x=q.position.x,z=q.position.z;if(gap<0.3){const m=Math.hypot(x-st.mx,z-st.mz)/gap;if(m<10)st.ms=(st.ms==null?m:st.ms+(m-st.ms)*Math.min(1,gap*9));}else st.ms=null;st.mx=x;st.mz=z;st.mt=now;}
+    if(v>0.02&&st.ms!=null)s=_cl(st.ms,s*0.55,s*1.25+0.1);}
   // how fast it's turning and speeding up, for the lean
   const yaw=((root.parent&&root.parent.rotation.y)||0)+root.rotation.y;
-  if(st.yaw!=null&&dt>0){st.yr=(st.yr||0)+(_cl(_wr(yaw-st.yaw)/dt,-7,7)-(st.yr||0))*Math.min(1,dt*6);st.ac=(st.ac||0)+(_cl((v-st.v0)/dt,-4,4)-(st.ac||0))*Math.min(1,dt*5);}
+  if(st.yaw!=null&&dt>0){st.yr=(st.yr||0)+(_cl(_wr(yaw-st.yaw)/dt,-7,7)-(st.yr||0))*Math.min(1,dt*7);st.ac=(st.ac||0)+(_cl((v-st.v0)/dt,-7,7)-(st.ac||0))*Math.min(1,dt*8);}
   st.yaw=yaw;st.v0=v;
+  // turning round on the spot is done with the feet
+  const tk=v<0.25?sm(_c01((Math.abs(st.yr||0)-0.7)/2.2))*(1-v*4):0;st.tk=(st.tk||0)+(tk-(st.tk||0))*Math.min(1,dt*10);
+  const m0=st.mv,cb=m0?m0.c||0:0,ss=_cl(s,0.35,7),fr=v>0.02?ss/(ss/gkAt(GK.f,ss)*(1-cb*0.32)):st.tk>0.05?1.15:0,ph0=st.ph;st.ph+=dt*2*Math.PI*fr;
+  // a foot coming down: the sound of it (and the dust) is somebody else's job
+  if(fr>0&&window.BAY_STEP&&dt>0)for(let i=0;i<2;i++){const a=(ph0-Math.PI/2)/(Math.PI*2)+i*0.5,b=(st.ph-Math.PI/2)/(Math.PI*2)+i*0.5;if(Math.floor(b)>Math.floor(a)&&(v>0.12||st.tk>0.4)){st.foot=i;window.BAY_STEP(root,i,v>0.12?s:0.4);}}
   const style=R.walk||(R.sex==='f'?'fem':'normal');
   const idleKey=R.idle||(R.police?IDLE_P:R.sex==='f'?IDLE_F:IDLE_M)[(N.index||0)%6];
-  const idle=IDLE[idleKey](PZ(),t+(N.index||0)*1.3);
-  const m0=st.mv,mv={f:m0?m0.f:1,s:m0?m0.s:0,c:m0?m0.c||0:0,sp:_c01(v-2)};
-  const walk=gaitPose(st.ph,false,style,mv),run=v>1?gaitPose(st.ph,true,style,mv):walk;
-  const p=v<=1?lerpP(idle,walk,sm(Math.min(1,v))):lerpP(walk,run,sm(Math.min(1,v-1)));
+  const mv={f:m0?m0.f:1,s:m0?m0.s:0,c:cb,va:0.9+((N.index||0)*0.37%1)*0.22};
+  let p;const wk=sm(Math.min(1,v*1.7));
+  if(wk>=1)p=gaitPose(st.ph,v>1,style,mv,ss);
+  else{p=IDLE[idleKey](PZ(),t+(N.index||0)*1.3);if(wk>0)p=lerpP(p,gaitPose(st.ph,false,style,mv,ss),wk);if(st.tk>0.02)p=lerpP(p,gaitPose(st.ph,false,style,{f:0.12,s:0,c:0},0.9),st.tk*0.75);}
   if(v>0.05){const k=Math.min(1,v),yr=st.yr||0,ac=st.ac||0;
-    p.hrx-=_cl(yr*0.02*Math.min(2.2,v),-0.16,0.16);p.crx-=_cl(yr*0.012*Math.min(2.2,v),-0.1,0.1);p.hdy+=_cl(yr*0.07,-0.4,0.4)*k;p.cry+=_cl(yr*0.03,-0.15,0.15)*k;
-    p.spz-=_cl(ac*0.045,-0.1,0.12);}
+    p.hrx-=_cl(yr*0.022*Math.min(2.4,v),-0.2,0.2);p.crx-=_cl(yr*0.014*Math.min(2.4,v),-0.12,0.12);p.hdy+=_cl(yr*0.08,-0.45,0.45)*k;p.cry+=_cl(yr*0.035,-0.18,0.18)*k;
+    p.spz-=_cl(ac*0.036,-0.2,0.17);p.hdz+=_cl(ac*0.02,-0.1,0.1);}
   animLayers(N,p,dt,v,t);
+  poseGround(st,p,dt);
   apply(N,p);}
+
 
 /* ---------------- blending between poses ---------------- */
 // how fast each part can honestly move (per second); a bigger change than that in one frame is a cut from one pose to
@@ -15820,7 +15856,7 @@ npcPose = function (root, t, gait, dt) {
   if (dt == null) { dt = st.lastT == null ? 0 : Math.max(0, Math.min(0.1, t - st.lastT)); } st.lastT = t;
   if (typeof gait === 'string') { st.v = 0; apply(N, seatPose(gait, t + (N.index || 0) * 1.7, R, N.seatFit)); pFaceStep(N, st, t, dt, mp, true); return; }
   const target = gait === true ? 1 : gait || 0;
-  const rate = target > st.v ? (st.v < 1 ? 2.2 : 1.9) : 2.1; st.v += Math.sign(target - st.v) * Math.min(Math.abs(target - st.v), rate * dt);
+  if (st.ext) st.ext = false; else { const rate = target > st.v ? (st.v < 1 ? 2.8 : 2.1) : st.v > 1 ? 3.6 : 3.0; st.v += Math.sign(target - st.v) * Math.min(Math.abs(target - st.v), rate * dt); }
   // how far from the camera: far people are posed less often
   let d = 0; try { if (typeof camera !== 'undefined' && root.parent) d = camera.position.distanceTo(root.parent.position); } catch (e) { }
   const every = d > 75 ? 3 : d > 38 ? 2 : 1; st.acc = (st.acc || 0) + dt; st.fr = ((st.fr || 0) + 1) % every;
@@ -15833,36 +15869,35 @@ npcPose = function (root, t, gait, dt) {
   st.yaw = yaw; st.v0 = st.v;
   if (st.fr !== 0 && every > 1) return;
   const dtp = st.acc; st.acc = 0;
-  const v = st.v, spdNom = v <= 1 ? v * 1.4 : 1.4 + (v - 1) * 3.25, spd = node ? Math.min(st.sm || 0, spdNom * 1.6 + 0.3) : spdNom;
+  const v=st.v,spdNom=gSpd(v),spd=node?Math.min(st.sm==null?0:st.sm,spdNom*1.25+0.2):spdNom;
   // a walk only goes on while the body is really moving (or turning on the spot: then small steps)
-  const turnK = _c01((Math.abs(st.yr || 0) - 0.6) / 1.4), moveK = node ? _c01(spd / 0.45) : 1, va = Math.min(v, Math.max(moveK * Math.max(v, 0.0), turnK * 0.55, v > 1 ? v : 0));
-  // cadence rises with speed; the stride is whatever covers the ground at that cadence
-  const fW = mp.cad * (0.55 + 0.27 * pCl(spd, 0.3, 2.2)), fR = mp.cad * (1.25 + 0.06 * pCl(spd, 2, 8.5)), f = va <= 1 ? fW : pLerp(fW, fR, sm(Math.min(1, va - 1)));
-  const betaW = 0.62, betaR = 0.31, need = spd * (va <= 1 ? betaW : betaR) / Math.max(0.4, f), base = va <= 1 ? 0.66 : 0.82;
-  const skT = pCl(turnK > moveK ? 0.22 : need / base * mp.stride, 0.18, 1.55); st.sk = (st.sk || skT) + (skT - (st.sk || skT)) * Math.min(1, dtp * 6);
+  const turnK=v<0.35?sm(_c01((Math.abs(st.yr||0)-0.7)/2.0)):0,moveK=node?_c01(spd/0.4):1,va=Math.max(Math.min(v,moveK*Math.max(v,0)),turnK*0.45);
+  const m0=st.mv,steps=!!m0&&(m0.f<0.94);
   // which way the body is going against where it faces: stepping sideways turns the hips (and legs) toward the step
   // while the chest and head stay on target; going backwards runs the step cycle backwards (a backpedal)
-  let dA = 0, bk = 0;
-  if (node && spd > 0.35 && st.vx != null) { const c = Math.cos(yaw), s = Math.sin(yaw), fw = st.vx * c - st.vz * s, lt = -st.vx * s - st.vz * c, a = Math.atan2(lt, fw);
-    if (Math.abs(a) > 1.95) { bk = 1; dA = _wr(a - Math.PI); } else dA = a;
-    // only a real side-step turns the hips: the small drift of someone running or walking at a target (corrections,
-    // turning, being pushed round things) is ignored, or a runner's body swings from side to side
-    const dz = va > 1 ? 0.9 : 0.55, m = Math.abs(dA); dA = m < dz ? 0 : Math.sign(dA) * Math.min(1.15, (m - dz) * 1.6) * (va > 1 ? 0.75 : 1); }
-  const kD = Math.min(1, dtp * 4); st.dA = (st.dA || 0) + (dA - (st.dA || 0)) * kD; st.bk = (st.bk || 0) + (bk - (st.bk || 0)) * kD;
-  st.ph += dtp * 2 * Math.PI * f * Math.max(0.35, Math.min(1, va * 1.5 + turnK * 0.6)) * (st.bk > 0.5 ? -0.85 : 1);
-  const style = R.walk || (R.sex === 'f' ? 'fem' : 'normal');
-  const m0 = st.mv, mv = { f: m0 ? m0.f : 1, s: m0 ? m0.s : 0, c: m0 ? m0.c || 0 : 0, sp: _c01(v - 2) };
-  const idle = R.idle || R.police ? IDLE[R.idle || IDLE_P[(N.index || 0) % 6]](PZ(), t + (N.index || 0) * 1.3) : pIdle(N, st, t, dtp, mp);
-  const walk = pGait(st.ph + mp.ph0, false, style, mv, mp, st.sk), run = va > 1 ? pGait(st.ph + mp.ph0, true, style, mv, mp, st.sk) : walk;
-  const p = va <= 1 ? lerpP(idle, walk, sm(Math.min(1, va))) : lerpP(walk, run, sm(Math.min(1, va - 1)));
+  let dA=0,bk=0;
+  if(node&&spd>0.35&&st.vx!=null&&!steps){const c=Math.cos(yaw),s=Math.sin(yaw),fw=st.vx*c-st.vz*s,lt=-st.vx*s-st.vz*c,a=Math.atan2(lt,fw);
+    if(Math.abs(a)>1.95){bk=1;dA=_wr(a-Math.PI);}else dA=a;
+    // only a real side-step turns the hips: the small drift of someone running or walking at a target is ignored
+    const dz=va>1?0.9:0.55,m=Math.abs(dA);dA=m<dz?0:Math.sign(dA)*Math.min(1.15,(m-dz)*1.6)*(va>1?0.75:1);}
+  const kD=Math.min(1,dtp*4);st.dA=(st.dA||0)+(dA-(st.dA||0))*kD;st.bk=(st.bk||0)+(bk-(st.bk||0))*kD;
+  const ss=turnK*0.5>va||spd<0.35&&turnK>0?0.7:_cl(spd,0.35,7.2),cb=m0?m0.c||0:0,fr=va>0.02?gkAt(GK.f,ss)*mp.cad/(1-cb*0.32):0,ph0=st.ph+mp.ph0;
+  st.ph+=dtp*2*Math.PI*fr*(st.bk>0.5?-1:1);const ph1=st.ph+mp.ph0;
+  // a foot coming down: the sound of it is somebody else's job
+  if(fr>0&&window.BAY_STEP&&dtp>0&&dtp<0.2&&va>0.12)for(let i=0;i<2;i++){const a=Math.floor((ph0-Math.PI/2)/(Math.PI*2)+i*0.5),b=Math.floor((ph1-Math.PI/2)/(Math.PI*2)+i*0.5);if(a!==b){st.foot=i;window.BAY_STEP(root,i,turnK*0.5>va?0.5:spd);}}
+  const style=R.walk||(R.sex==='f'?'fem':'normal');
+  const mv={f:m0?m0.f:1,s:m0?m0.s:0,c:cb},wk=sm(Math.min(1,va*1.7));
+  let p=wk<1?(R.idle||R.police?IDLE[R.idle||IDLE_P[(N.index||0)%6]](PZ(),t+(N.index||0)*1.3):pIdle(N,st,t,dtp,mp)):null;
+  if(wk>0){if(ss===0.7&&spd<0.35){mv.f=0.15;mv.s=0;}const g=gaitPose(ph1,ss>2.2,style,mv,ss,mp);p=p?lerpP(p,g,wk):g;}
   // leaning into turns and into speeding up and slowing down; the head leads a turn
-  if (v > 0.05) { const k = Math.min(1, v), yr = st.yr || 0, ac = st.ac || 0;
-    p.hrx -= _cl(yr * 0.02 * Math.min(2.2, v), -0.16, 0.16); p.crx -= _cl(yr * 0.012 * Math.min(2.2, v), -0.1, 0.1); p.hdy += _cl(yr * 0.09, -0.45, 0.45) * k; p.cry += _cl(yr * 0.03, -0.15, 0.15) * k;
-    p.spz -= _cl(ac * 0.05, -0.12, 0.13); }
+  if(v>0.05){const k=Math.min(1,v),yr=st.yr||0,ac=st.ac||0;
+    p.hrx-=_cl(yr*0.022*Math.min(2.4,v),-0.2,0.2);p.crx-=_cl(yr*0.014*Math.min(2.4,v),-0.12,0.12);p.hdy+=_cl(yr*0.08,-0.45,0.45)*k;p.cry+=_cl(yr*0.035,-0.18,0.18)*k;
+    p.spz-=_cl(ac*0.036,-0.2,0.17);p.hdz+=_cl(ac*0.02,-0.1,0.1);}
   // looking about (when nothing else is telling them where to look)
   if (d < 60) { const g = pGaze(N, st, t, dtp, mp, root, va > 0.3), fx = N.fx; if (!(fx && fx.look)) { p.hdy += g.y * 0.68; p.cry += g.y * 0.18; p.hdz -= g.p * 0.7; p.spz -= g.p * 0.05; } }
   if (Math.abs(st.dA || 0) > 0.01) { const q = st.dA * Math.min(1, va * 2); p.hry += q * 0.85; p.cry -= q * 0.6; p.hdy -= q * 0.25; }
   animLayers(N, p, dtp, v, t);
+  poseGround(st, p, dtp);
   apply(N, p);
   // toes turned out a little, every step
   if (N.legs) { N.legs.L.hp.rotation.y = mp.toe * 0.8; N.legs.R.hp.rotation.y = -mp.toe * 0.8; }
@@ -21380,8 +21415,8 @@ function tryClimb(){const it=ME.it,P=it.pl;if(ME.climb||P.vy||ME.rag||ME.swim)re
   for(const d of [0.4,0.6,0.8,1.0]){const x=P.x+cp*d,z=P.z-sp*d,s0=surfaceAt2(x,z,P.y+2.2);if(s0.h-P.y>0.3&&!insideBuilding(x,z)){
       const x2=P.x+cp*(d+0.35),z2=P.z-sp*(d+0.35),s2=surfaceAt2(x2,z2,P.y+2.2);const s=s2.h-P.y>0.3?s2:s0,tx=s===s2?x2:x,tz=s===s2?z2:z;
       tgt={x:tx,z:tz,h:s.h,car:s.car};break;}}
-  if(!tgt){P.vy=4.1;P.jump=true;return;}   // nothing to climb: jump
-  const rise=tgt.h-P.y;if(rise>CLIMB_MAX){P.vy=4.1;P.jump=true;return;}
+  if(!tgt){jumpGo(P);return;}   // nothing to climb: jump
+  const rise=tgt.h-P.y;if(rise>CLIMB_MAX){jumpGo(P);return;}
   const C={t:0,dur:0.5+rise*0.32,rise,y0:P.y,y1:tgt.h,car:tgt.car};
   if(tgt.car){C.a=toCar(tgt.car,P.x,P.z);C.b=toCar(tgt.car,tgt.x,tgt.z);}else{C.a={x:P.x,z:P.z};C.b={x:tgt.x,z:tgt.z};}
   ME.climb=C;npcState(it.g).v=0;}
@@ -21401,7 +21436,7 @@ function climbStep(dt){const it=ME.it,P=it.pl,C=ME.climb,g=it.g;C.t+=dt;const u=
   let ax,az,bx,bz;if(C.car&&C.car.alive){const A=fromCar(C.car,C.a),B=fromCar(C.car,C.b);ax=A.x;az=A.z;bx=B.x;bz=B.z;}else{ax=C.a.x;az=C.a.z;bx=C.b.x;bz=C.b.z;}
   P.x=lerp(ax,bx,over);P.z=lerp(az,bz,over);P.y=lerp(C.y0,C.y1,lift);
   apply(g.userData.npc,climbPose(u,C.rise));
-  if(u>=1){ME.climb=null;P.vy=0;if(C.car&&C.car.alive)P.ride={car:C.car,q:toCar(C.car,P.x,P.z),psi:C.car.psi,dy:P.y-(C.car.y||0)};}}
+  if(u>=1){ME.climb=null;P.vy=0;P.airT=0;stepSound(P.x,P.y,P.z,0,4,'land');if(C.car&&C.car.alive)P.ride={car:C.car,q:toCar(C.car,P.x,P.z),psi:C.car.psi,dy:P.y-(C.car.y||0)};}}
 function moveInput(){let f=(KEYS.KeyW||KEYS.ArrowUp?1:0)-(KEYS.KeyS||KEYS.ArrowDown?1:0),r=(KEYS.KeyD||KEYS.ArrowRight?1:0)-(KEYS.KeyA||KEYS.ArrowLeft?1:0);
   let run=!!(KEYS.ShiftLeft||KEYS.ShiftRight);
   if(PADS.on){const ax=PADS.lx,ay=PADS.ly;if(Math.hypot(ax,ay)>0.2){f=-ay;r=ax;run=run||Math.hypot(ax,ay)>0.92||PADS.run;}}
@@ -21479,6 +21514,73 @@ function swimStep(dt){const it=ME.it,P=it.pl,g=it.g,S=ME.swim;S.t+=dt;
   Object.assign(PED,{x:P.x,z:P.z,y:P.y,psi:P.psi,u:vx*cp-vz*sp,v:0});
   return true;}
 
+/* ---------------------------------------------------------------------------
+   You on foot: weight. A step to get going, a build-up to a sprint, a planted foot to turn hard round, a couple of steps to stop.
+--------------------------------------------------------------------------- */
+const FOOT={yr:0,gy:null,bob:0,sp:0,dip:0,dv:0};
+function footMove(dt,f,r,run,moving,aimH,air){const P=ME.it.pl,st=npcState(ME.it.g);let v=st.v,tg=0;const amt=moving?Math.min(1,Math.hypot(f,r)):0;
+  if(moving){const shift=run||STAM.ex&&!!(KEYS.ShiftLeft||KEYS.ShiftRight||PADS.run);tg=aimH?0.85*amt:run?2.6:shift?1.5:Math.max(0.35,amt);if(P.wade)tg=Math.min(tg,1.15);if(st.land&&st.land.k>0.2&&st.land.t<0.35)tg=Math.min(tg,0.7);}
+  if(aimH){P.psi=wrapA(P.psi+clamp(wrapA(ME.yaw-P.psi),-12*dt,12*dt));FOOT.yr=0;}
+  else if(moving){const d=wrapA(ME.yaw+Math.atan2(-r,f)-P.psi),a=Math.abs(d);
+    if(a>0.5)tg*=clamp(1.22-a/2.3,v>1.4?0.12:0.3,1);                                  // slower into a turn; right round at a run: brake on the outside foot first
+    const mx=air?1.6:lerp(11.5,5.6,clamp((v-0.9)/1.6,0,1));FOOT.yr+=(clamp(d*10,-mx,mx)-FOOT.yr)*(1-Math.exp(-dt*24));
+    let st1=FOOT.yr*dt;if(Math.sign(st1)===Math.sign(d)&&Math.abs(st1)>a)st1=d;P.psi=wrapA(P.psi+st1);}
+  else{FOOT.yr*=Math.exp(-dt*16);P.psi=wrapA(P.psi+FOOT.yr*dt);}
+  if(!air){const up=tg>v,rate=up?(v<1?5.2:2.5):(v>1?(tg<0.5?6.4:4.2):4.6);v+=Math.sign(tg-v)*Math.min(Math.abs(tg-v),rate*dt);}
+  st.v=v;st.ext=true;return gSpd(v);}
+// the ground under each foot (a curb, a step, a slope), smoothed; and its slope the way you face
+function footGround(dt,air,car){const g=ME.it.g,st=npcState(g),P=ME.it.pl;const G=st.gnd||(st.gnd=[0,0,0,0,0]),c=Math.cos(P.psi),s=Math.sin(P.psi),T=[0,0];let sl=0;
+  if(!air&&!car&&!P.wade){for(let i=0;i<2;i++){const x=G[3+i]+0.06,z=i?0.1:-0.1,y=groundAt(P.x+c*x+s*z,P.z-s*x+c*z,P.y+0.35).y-P.y;T[i]=Math.abs(y)<0.3?y:0;}
+    const a=groundAt(P.x+c*0.35,P.z-s*0.35,P.y+0.35).y,b=groundAt(P.x-c*0.35,P.z+s*0.35,P.y+0.35).y,d=(a-b)/0.7,m=Math.abs((a+b)/2-P.y);if(Math.abs(d)<0.6&&m<0.03)sl=Math.atan(d);}
+  const k=1-Math.exp(-dt*16);G[0]+=(T[0]-G[0])*k;G[1]+=(T[1]-G[1])*k;G[2]+=(sl-G[2])*k*0.6;}
+function footLand(vi){const P=ME.it.pl,st=npcState(ME.it.g);if(vi<1.2)return;st.land={t:0,k:clamp(0.02+vi*0.026,0.05,0.34)};FOOT.dv-=Math.min(2.2,vi*0.16);stepSound(P.x,P.y,P.z,0,vi>6?9:5.5,'land');if(vi>5.5)st.v*=0.45;
+  if(vi>9.6&&!window.__GOD){const c=Math.cos(P.psi),s=Math.sin(P.psi),sp=gSpd(st.v);playerHurt((vi-9.6)*11,c,-s);if(!ME.rag)knockDown({vx:c*(sp+1.5),vz:-s*(sp+1.5),spd:Math.min(6,vi*0.5)});}}
+function jumpGo(P){const st=npcState(ME.it.g);P.vy=4.1+Math.min(0.35,st.v*0.12);P.jump=true;P.lead=st.foot?0:1;stepSound(P.x,P.y,P.z,0,4.4,'push');}
+
+/* ---------------------------------------------------------------------------
+   Footsteps: every step anybody near takes, by what they step on and how fast they go. Each surface is built once from what it is
+   made of (the heel's thud, the sole's click, grit, blades of grass, ringing plate) in a handful of versions, so no two follow the same
+--------------------------------------------------------------------------- */
+const FS_M={ // t: thud [Hz, decay s, level]; h: hit; s: scuff (noise [Hz, Q, attack, decay, level]); g: grains [count, Hz, decay, spread, level]; r: rings [[Hz, decay, level]..]
+  asphalt:{t:[88,0.022,0.55],h:[1500,0.8,0.001,0.010,0.75],s:[2900,0.6,0.012,0.045,0.26],g:[26,3300,0.0024,0.075,0.075],v:0.95},
+  concrete:{t:[102,0.019,0.5],h:[2100,0.9,0.001,0.008,0.9],s:[3600,0.7,0.010,0.034,0.17],g:[12,4200,0.0018,0.06,0.06],r:[[410,0.02,0.10]],v:1},
+  tile:{t:[120,0.017,0.4],h:[2700,1.2,0.0008,0.007,1],s:[5200,0.8,0.010,0.022,0.09],r:[[640,0.03,0.14],[1180,0.022,0.09]],v:0.95},
+  wood:{t:[82,0.045,0.8],h:[900,1.0,0.001,0.013,0.7],s:[2300,0.7,0.012,0.03,0.12],r:[[172,0.06,0.42],[318,0.045,0.26],[545,0.03,0.12]],v:1},
+  metal:{t:[74,0.04,0.55],h:[2300,1.4,0.0008,0.010,0.6],s:[4200,1,0.008,0.03,0.10],r:[[236,0.12,0.28],[587,0.1,0.18],[1130,0.08,0.11],[1890,0.05,0.06]],v:0.95},
+  grass:{t:[66,0.03,0.6],h:[420,0.7,0.004,0.022,0.45],s:[4800,0.45,0.028,0.075,0.34],g:[38,5600,0.0028,0.13,0.10],v:0.72},
+  dirt:{t:[70,0.032,0.8],h:[560,0.7,0.002,0.022,0.65],s:[2100,0.5,0.018,0.055,0.26],g:[30,3000,0.003,0.10,0.14],v:0.85},
+  sand:{t:[58,0.035,0.5],h:[330,0.6,0.007,0.04,0.45],s:[2700,0.4,0.035,0.10,0.42],g:[60,4200,0.0018,0.15,0.05],v:0.72},
+  gravel:{t:[72,0.026,0.55],h:[1200,0.7,0.001,0.016,0.5],s:[2600,0.5,0.014,0.07,0.25],g:[58,2700,0.0046,0.13,0.38],v:1.05},
+  stone:{t:[96,0.02,0.5],h:[1800,0.9,0.001,0.010,0.8],s:[3000,0.6,0.012,0.04,0.2],g:[20,3900,0.0022,0.08,0.16],v:0.95},
+  water:{t:[70,0.05,0.45],h:[620,0.6,0.006,0.06,0.55],s:[1900,0.4,0.03,0.15,0.6],g:[46,2300,0.007,0.24,0.20],v:1.05}};
+const FS={ctx:null,b:{},last:{},n:0,t0:0,mk:0,count:0,log:null};
+function fsMake(c,mat,kind,seed){const M=FS_M[mat]||FS_M.concrete,sr=c.sampleRate,n=Math.floor(sr*(kind==='land'?0.42:0.36)),b=c.createBuffer(1,n,sr),d=b.getChannelData(0);let sd=seed*7919+13;const R=()=>(sd=(sd*16807)%2147483647)/2147483647;
+  const noise=(t0,f,q,at,de,lv)=>{const w=2*Math.PI*Math.min(f,sr*0.45)/sr,al=Math.sin(w)/(2*q),a0=1+al,b0=al/a0,a1=-2*Math.cos(w)/a0,a2=(1-al)/a0;let x1=0,x2=0,y1=0,y2=0;const i0=Math.floor(t0*sr),m=Math.min(n,i0+Math.floor((at+de*6)*sr));
+    for(let i=i0;i<m;i++){const x=R()*2-1,y=b0*(x-x2)-a1*y1-a2*y2;x2=x1;x1=x;y2=y1;y1=y;const t=(i-i0)/sr;d[i]+=y*lv*2.4*(t<at?t/at:Math.exp(-(t-at)/de));}};
+  const tone=(t0,f,de,lv,bend)=>{const i0=Math.floor(t0*sr),m=Math.min(n,i0+Math.floor(de*7*sr));let ph=R()*0.6;for(let i=i0;i<m;i++){const t=(i-i0)/sr;ph+=2*Math.PI*f*(1+(bend||0)*Math.exp(-t/0.012))/sr;d[i]+=Math.sin(ph)*lv*Math.exp(-t/de)*Math.min(1,t/0.0012);}};
+  const one=(t0,k,soft)=>{const j=0.9+R()*0.2;if(M.t)tone(t0,M.t[0]*j,M.t[1]*(kind==='land'?1.5:1),M.t[2]*k*(kind==='walk'?0.8:1.15),0.7);if(M.h)noise(t0,M.h[0]*j,M.h[1],M.h[2]*(soft?2.5:1),M.h[3]*(soft?1.5:1),M.h[4]*k*(soft?0.6:1));
+    for(const r of M.r||[])tone(t0,r[0]*(0.97+R()*0.06),r[1],r[2]*k,0);};
+  const run=kind!=='walk',toe=run?0.018+R()*0.012:0.075+R()*0.03;one(0.002,1,false);one(0.002+toe,run?0.55:0.42,true);
+  noise(0.004+toe*0.4,M.s[0]*(0.88+R()*0.24),M.s[1],M.s[2]*(run?0.7:1),M.s[3]*(kind==='land'?1.4:run?0.9:1.1),M.s[4]*(run?1.15:0.9));
+  if(M.g)for(let i=0;i<M.g[0]*(run?1.25:1);i++){const t=0.003+Math.pow(R(),1.7)*(M.g[3]+toe);tone(t,M.g[1]*(0.5+R()*1.1),M.g[2]*(0.6+R()*0.9),M.g[4]*(0.25+R()*0.9)*(1-t*2.2),0);}
+  let pk=0;for(let i=0;i<n;i++)pk=Math.max(pk,Math.abs(d[i]));const g=0.85*M.v/(pk||1),fo=Math.floor(sr*0.03);for(let i=0;i<n;i++)d[i]*=g*(i>n-fo?(n-i)/fo:1);return b;}
+function fsBuf(mat,kind){const c=DAC;if(FS.ctx!==c){FS.ctx=c;FS.b={};}const k=mat+kind,L=FS.b[k]||(FS.b[k]=[]);if(!L.length||L.length<6&&performance.now()-FS.mk>900){FS.mk=performance.now();const b=fsMake(c,mat,kind,L.length+1+mat.length*31+kind.length*7);L.push(b);FS.last[k]=L.length-1;return b;}
+  let i=(Math.random()*(L.length-1))|0;if(i>=FS.last[k])i++;if(i>=L.length)i=0;FS.last[k]=i;return L[i];}
+function footSurf(x,y,z){const g=surfaceAt2(x,z,y+0.45);if(g.car)return 'metal';const k=g.kind;if(k==='water')return 'water';if(k==='road'||k==='deck'||k==='lot')return 'asphalt';
+  if(k==='ground'){if(heightAt(x,z)<WATER_Y+0.02)return 'water';const m=matAt(x,z);return m===1?'sand':m===9?'stone':(m===6||m===7)?'gravel':(m===2||m===3)?'dirt':'grass';}
+  if(k==='plaza'&&insideBuilding(x,z))return 'tile';return /pier|dock|board/.test(k)?'wood':'concrete';}
+// s: how fast (m/s); kind: 'land', 'push' or nothing (a step)
+function stepSound(x,y,z,i,s,kind,who){const d=Math.hypot(x-camera.position.x,y+0.1-camera.position.y,z-camera.position.z);if(d>26||!sndOK())return;const me=!who,now=performance.now();if(now-FS.t0>60){FS.t0=now;FS.n=0;}if(!me&&(FS.n>=3||d>20&&s<2))return;FS.n++;FS.count++;
+  const mat=me&&ME.it.pl.wade?'water':footSurf(x,y,z);if(FS.log)FS.log.push([mat,+s.toFixed(1),i,kind||'step']);const B=gunBus();if(!B)return;const c=DAC,run=s>2.1,b=fsBuf(mat,kind==='land'?'land':run?'run':'walk'),src=c.createBufferSource(),g=c.createGain(),lp=c.createBiquadFilter();
+  src.buffer=b;src.playbackRate.value=(run?0.97:1.0)*(0.94+Math.random()*0.12)*(i?1.015:0.985);
+  const lv=(kind==='land'?0.62:kind==='push'?0.3:lerp(0.13,0.44,clamp((s-0.5)/5.5,0,1)))*(0.85+Math.random()*0.3)*(me?1:0.85)*Math.min(1.1,5/(d+1.6));g.gain.value=lv;lp.type='lowpass';lp.frequency.value=Math.max(1500,13000*Math.exp(-d/16));src.connect(lp);lp.connect(g);
+  if(!me&&c.createStereoPanner){const p=c.createStereoPanner(),r=_V().set(1,0,0).applyQuaternion(camera.quaternion);p.pan.value=clamp((r.x*(x-camera.position.x)+r.z*(z-camera.position.z))/(d+0.5)*0.8,-0.85,0.85);g.connect(p);p.connect(B.inp);}else g.connect(B.inp);
+  if(mat==='tile'){const q=c.createGain();q.gain.value=0.25;g.connect(q);q.connect(B.revIn);}src.start();
+  if((run||kind==='land')&&d<14&&FX.ok&&(mat==='sand'||mat==='dirt'||mat==='gravel'||mat==='water'))try{const w=mat==='water',col=w?0xe6f0f2:mat==='sand'?0xd8c290:0x8a7656;for(let q=0;q<(w?6:3);q++)fxPt(FX.bits,_V().set(x,y+0.04,z).clone(),new THREE.Vector3((Math.random()-0.5)*1.6,(w?1.4:0.7)+Math.random()*(w?1.2:0.8),(Math.random()-0.5)*1.6),0.45,col);}catch(e){}}
+window.BAY_STEP=(root,i,s)=>{const n=root.parent;if(!n||!ME.it)return;const me=n===ME.it.node;if(!me){const c=camera.position;if(Math.abs(n.position.x-c.x)>26||Math.abs(n.position.z-c.z)>26||!n.visible)return;}else if(ME.car||ME.swim||ME.rag)return;
+  const p=n.position,a=n.rotation.y,x=0.2,z=i?0.1:-0.1;stepSound(p.x+Math.cos(a)*x+Math.sin(a)*z,p.y,p.z-Math.sin(a)*x+Math.cos(a)*z,i,s,null,me?null:root);};
+
+
 function playStep(dt){const it=ME.it;if(!it)return;const P=it.pl,g=it.g;if(NET.ride&&netRideStep(dt))return;
   // riding on a car: move and turn with it
   if(P.ride&&P.ride.car.alive){const o=P.ride.car,w=fromCar(o,P.ride.q);P.x=w.x;P.z=w.z;P.y=(o.y||0)+P.ride.dy;P.psi+=o.psi-P.ride.psi;ME.yaw+=o.psi-P.ride.psi;P.ride.psi=o.psi;}
@@ -21488,20 +21590,17 @@ function playStep(dt){const it=ME.it;if(!it)return;const P=it.pl,g=it.g;if(NET.r
   if(ROB.on&&robStep(dt)){place();return;}
   if(ME.swim&&swimStep(dt))return;
   const {f,r,run}=moveInput(),moving=Math.abs(f)>0.05||Math.abs(r)>0.05;
-  let turnSlow=1;const aimH=wpAiming();
-  if(aimH){P.psi=wrapA(P.psi+clamp(wrapA(ME.yaw-P.psi),-12*dt,12*dt));}
-  else if(moving){const want=ME.yaw+Math.atan2(-r,f),d=wrapA(want-P.psi);P.psi=wrapA(P.psi+clamp(d,-11*dt,11*dt));turnSlow=clamp(1-Math.abs(d)/1.9,0.2,1);}
-  const air=P.vy!==0&&P.jump;
+  const aimH=wpAiming();
+  const air=P.vy!==0&&P.jump||(P.airT||0)>0.12;const spd=footMove(dt,f,r,run,moving,aimH,air);footGround(dt,air,!!P.ride);
   {const fx=animFx(g),st0=npcState(g);fx.aim=WP.eq&&!WP.seq?(WP.raise||0):0;fx.side=1;fx.pitch=WP.aimDir?Math.asin(clamp(WP.aimDir.y,-1,1)):0;fx.breath=typeof STAM!=='undefined'?clamp((1-STAM.v)*1.2+(STAM.ex?0.4:0),0,1):0;
     // moving with the gun up: the feet go the way you're going (sideways, backwards), the body stays on the target
     if(aimH&&moving){const d=wrapA(ME.yaw+Math.atan2(-r,f)-P.psi);st0.mv={f:Math.cos(d),s:-Math.sin(d),c:WP.raise||0};}else st0.mv={f:1,s:0,c:0};}
-  if(air){apply(g.userData.npc,airPose(clamp(P.vy<0?1:0.6,0,1)));}
-  else npcPose(g,ME.t,moving?(run&&!aimH?2.6:aimH?0.85:1):0,dt);
+  if(air){const st=npcState(g);st.ext=false;st.land=null;P.airA=(P.airA||0)+dt;apply(g.userData.npc,leapPose(st.v,P.vy,P.lead||0,P.airA));}
+  else{P.airA=0;npcPose(g,ME.t,0,dt);}
   if(COVER.k>0)coverAfterPose(dt);
-  const st=npcState(g),spd=st.v<=1?st.v*1.4:1.4+(st.v-1)*3.25,amt=moving?Math.min(1,Math.hypot(f,r)):1;
   const ox=P.x,oz=P.z,oy=P.y;
-  if(aimH&&moving){const ang=ME.yaw+Math.atan2(-r,f);P.x+=Math.cos(ang)*spd*amt*dt;P.z-=Math.sin(ang)*spd*amt*dt;}
-  else{P.x+=Math.cos(P.psi)*spd*turnSlow*amt*dt;P.z-=Math.sin(P.psi)*spd*turnSlow*amt*dt;}
+  if(aimH&&moving){const ang=ME.yaw+Math.atan2(-r,f);P.x+=Math.cos(ang)*spd*dt;P.z-=Math.sin(ang)*spd*dt;}
+  else{P.x+=Math.cos(P.psi)*spd*dt;P.z-=Math.sin(P.psi)*spd*dt;}
   // up on something: a part of it higher than a step blocks you (the windshield from the hood)
   {const s2=surfaceAt2(P.x,P.z,P.y+2.2);if(s2.h-P.y>0.45){P.x=ox;P.z=oz;}}
   // walls, posts, trunks; cars push you out of their way; you can't walk into the bay
@@ -21515,8 +21614,10 @@ function playStep(dt){const it=ME.it;if(!it)return;const P=it.pl,g=it.g;if(NET.r
   let wade=false;{const gw=groundAt(P.x,P.z,P.y+0.45);if(gw.kind==='water'){const dep=swimDepth(P.x,P.z);if(dep>=0.95){if(P.y<=WATER_Y+0.2){swimStart();place();return;}}else if(dep>0)wade=true;else{P.x=ox;P.z=oz;}}}
   // what's under your feet now: stand on it, step up a little, or fall off the edge
   const sup=surfaceAt2(P.x,P.z,P.y+0.45);
-  if(P.y>sup.h+0.02||P.vy>0){P.vy-=9.81*dt;P.y+=P.vy*dt;if(P.y<=sup.h){P.y=sup.h;P.vy=0;P.jump=false;}}
-  else{P.y=Math.abs(sup.h-P.y)<0.3?P.y+(sup.h-P.y)*Math.min(1,dt*18):sup.h;P.vy=0;P.jump=false;}
+  // (a curb or a stair is walked down, not fallen off)
+  if((P.y>sup.h+0.02||P.vy>0)&&!(P.vy===0&&!P.jump&&P.y-sup.h<0.45)){P.airT=(P.airT||0)+dt;P.vy-=9.81*(P.jump&&P.vy<0?1.18:1)*dt;P.y+=P.vy*dt;if(P.y<=sup.h){const vi=-P.vy;P.y=sup.h;P.vy=0;P.jump=false;P.airT=0;footLand(vi);if(ME.rag)return;}}
+  else{P.y=Math.abs(sup.h-P.y)<0.5?P.y+(sup.h-P.y)*Math.min(1,dt*15):sup.h;P.vy=0;P.jump=false;P.airT=0;}
+  P.wade=wade;
   if(wade&&P.vy<=0){const hw=heightAt(P.x,P.z);if(P.y<hw+0.02){P.y=hw;P.vy=0;P.jump=false;}}
   if(sup.car&&P.y-sup.h<0.05)P.ride={car:sup.car,q:toCar(sup.car,P.x,P.z),psi:sup.car.psi,dy:P.y-(sup.car.y||0)};else if(P.y-sup.h>0.05||!sup.car)P.ride=null;
   // as traffic sees you: where you are, which way, how fast
@@ -21525,10 +21626,12 @@ function playStep(dt){const it=ME.it;if(!it)return;const P=it.pl,g=it.g;if(NET.r
   place();}
 function place(){const it=ME.it,P=it.pl;it.node.position.set(P.x,P.y,P.z);it.node.rotation.set(0,P.psi,0);}
 /* over the shoulder: a little to the right of the head, looking where the camera faces; pulled in in front of walls */
-function playCam(dt,c){c=c||camera;const P=ME.it.pl,cy=Math.cos(ME.yaw),sy=Math.sin(ME.yaw),pe=Math.max(ME.pitch,-0.55),elev=Math.max(0,-0.55-ME.pitch),cp=Math.cos(pe),sp=Math.sin(pe);
+function playCam(dt,c){c=c||camera;const P0=ME.it.pl,fv=npcState(ME.it.g).v||0,ph=npcState(ME.it.g).ph;if(FOOT.gy==null||Math.abs(P0.y-FOOT.gy)>1.6)FOOT.gy=P0.y;FOOT.gy+=(P0.y-FOOT.gy)*(1-Math.exp(-dt*(P0.jump?16:11)));
+  FOOT.sp+=((ME.car||ME.rag?0:clamp((fv-1.2)/1.4,0,1))-FOOT.sp)*(1-Math.exp(-dt*3.2));FOOT.dv+=(-190*FOOT.dip-17*FOOT.dv)*dt;FOOT.dip=clamp(FOOT.dip+FOOT.dv*dt,-0.2,0.1);
+  const bb=ME.car||ME.rag?0:Math.min(1,fv)*(0.004+FOOT.sp*0.013)*(1-(WP.aimK||0)),P={x:P0.x+Math.cos(ph)*bb*0.7*Math.sin(ME.yaw),y:FOOT.gy+FOOT.dip-Math.cos(2*ph)*bb,z:P0.z+Math.cos(ph)*bb*0.7*Math.cos(ME.yaw)};const cy=Math.cos(ME.yaw),sy=Math.sin(ME.yaw),pe=Math.max(ME.pitch,-0.55),elev=Math.max(0,-0.55-ME.pitch),cp=Math.cos(pe),sp=Math.sin(pe);
   const ak=ezs(WP.aimK||0),side=lerp(0.38,0.62,ak);
   const rx=Math.sin(ME.yaw)*side,rz=Math.cos(ME.yaw)*side;
-  const ck=ezs(COVER.k||0),hx=P.x+rx,hy=P.y+lerp(1.55,1.62,ak)-ck*0.42,hz=P.z+rz;let dist=lerp(ME.dist,WP.eq==='long'?1.35:1.55,ak);
+  const ck=ezs(COVER.k||0),hx=P.x+rx,hy=P.y+lerp(1.55,1.62,ak)-ck*0.42,hz=P.z+rz;let dist=lerp(ME.dist+FOOT.sp*0.22,WP.eq==='long'?1.35:1.55,ak);
   // a wall or building between the head and the camera: the camera comes in front of it
   for(let k=1;k<=10;k++){const t=k/10*dist,cx=hx-cy*t*cp,cz=hz+sy*t*cp;const sc=shopCam(P.x,P.z,cx,hy+t*sp,cz);if(insideBuilding(cx,cz)||(sc&&sc.block)){dist=Math.max(0.6,t-0.5);break;}}
   {const ex=hx-cy*dist*cp,ez=hz+sy*dist*cp,sc=shopCam(P.x,P.z,ex,hy+dist*sp,ez);if(sc&&sc.t!=null&&sc.t<1)dist=Math.max(0.5,dist*sc.t);}
@@ -21538,7 +21641,7 @@ function playCam(dt,c){c=c||camera;const P=ME.it.pl,cy=Math.cos(ME.yaw),sy=Math.
   c.position.copy(ME.cam);const gy=groundAt(c.position.x,c.position.z,c.position.y).y;if(c.position.y<gy+0.3)c.position.y=gy+0.3;
   {const sc=shopCam(P.x,P.z,c.position.x,c.position.y,c.position.z);if(sc&&sc.yMax&&c.position.y>sc.yMax)c.position.y=sc.yMax;}
   c.lookAt(P.x+cy*2+rx,P.y+lerp(1.45,1.6,ak)-ck*0.38-0.5*ex+(dist*cp*kd+2)*Math.tan(Math.min(1.2,elev)),P.z-sy*2+rz);
-  const fov=(+CFG.gfx.fov||56)*lerp(1,WP.eq==='long'?0.72:0.8,ak);if(Math.abs(c.fov-fov)>0.01){c.fov=fov;c.updateProjectionMatrix();}}
+  const fov=(+CFG.gfx.fov||56)*lerp(1+FOOT.sp*0.055,WP.eq==='long'?0.72:0.8,ak);if(Math.abs(c.fov-fov)>0.01){c.fov=fov;c.updateProjectionMatrix();}}
 
 /* ---------------------------------------------------------------------------
    Input: keyboard, mouse (pointer lock or drag), controller
@@ -22042,8 +22145,8 @@ function syncVehicle(v,dt){const ph=v.ph,m=v.m,HS=v.hdOn&&ph.hds&&ph.hds.ready&&
   else{const j=v.y-(v.ypr==null?v.y:v.ypr);if(Math.abs(j)>Math.max(0.12,3*dt))v.yo-=j;v.yo*=Math.exp(-dt*6);v.vy_=v.y+v.yo;
     const k=Math.min(1,dt*18);v.pit+=((v.pitT||0)-v.pit)*k;v.rol=(v.rol||0)+((v.rolT||0)-(v.rol||0))*k;}
   v.ypr=v.y;
-  if(v.B&&v.B.free){const P=bodyPose(v);v.node.position.set(P.x+rx-ph.x,P.y+v.B.vy*xt,P.z+rz-ph.z);v.node.rotation.set(P.roll,rpsi,P.pitch,'YXZ');}
-  else{v.node.position.set(rx,v.vy_,rz);v.node.rotation.set(v.rol||0,rpsi,v.pit,'YXZ');}
+  if(v.B&&v.B.free){const P=bodyPose(v,xt);v.node.position.set(P.x+rx-ph.x,P.y+(v.B.rest>0.6?0:v.B.vy*xt),P.z+rz-ph.z);v.node.rotation.order='YZX';v.node.quaternion.copy(_cbQ);v.rolT=v.rol=v.B.roll;v.pitT=v.pit=v.B.pitch;}
+  else{v.node.position.set(rx,v.vy_,rz);v.node.rotation.set(v.rol||0,rpsi,v.pit,'YZX');}
   Object.assign(v,{x:ph.x,z:ph.z,psi:ph.psi,u:ph.u});
   if(HS){const s=ph.susp;s.f=s.r=0;s.vf=s.vr=s.vroll=0;s.roll=clamp(HS.R-HS.rg,-0.34,0.34);}else if(dt&&!v.hdOn)L.physSusp(ph,Math.max(dt,0.001));else if(dt&&ph.susp){const s=ph.susp;s.f=s.r=0;s.roll*=Math.exp(-dt*8);}
   const s=ph.susp,sh=m.shell,b=sh.userData.base,wx=(m.S&&m.S.wx)||45;sh.rotation.order='YXZ';
@@ -22556,7 +22659,7 @@ function dentVehicle(v,P,D,mag,from){if(!v||mag<3||(CFG.gfx&&CFG.gfx.dents===fal
   dpT('dents',t0);}
 // a hard landing (or rolling onto the roof): the bodywork that met the ground goes in
 function bodyLandHit(v,h){const B=v.B;if(!B)return;const ph=v.ph;
-  const E=new THREE.Euler(B.roll,ph.psi,B.pitch,'YXZ'),Q=new THREE.Quaternion().setFromEuler(E);let low=null,ly=1e9;
+  const E=new THREE.Euler(B.roll,ph.psi,B.pitch,'YZX'),Q=B.on?B.Q.clone():new THREE.Quaternion().setFromEuler(E);let low=null,ly=1e9;
   for(const o of B.body){const r=o.clone().applyQuaternion(Q);if(r.y<ly){ly=r.y;low=r;}}if(!low)return;
   const P=new THREE.Vector3(ph.x+low.x,B.y+low.y,ph.z+low.z);
   // only the body points (a landing on the wheels is soaked up by the springs)
@@ -26965,11 +27068,11 @@ function mergeGroupsFix(root){root.traverse(o=>{if(o.isMesh&&!o.isInstancedMesh&
    - the cornering force acts at the road, below the centre of mass, so it rolls the body: a car can't roll on dry
      tarmac (the tyres slide first), but one sliding sideways into grass or dirt digs in and trips, and a car that
      lands on one side or hits a ramp with one wheel goes over;
-   - on its side or its roof it slides on the bodywork; steer to rock it, and with enough of a rock it rolls back.
+   - on its side or its roof it slides on the bodywork, and it stays there.
 --------------------------------------------------------------------------- */
 const CB_G=9.81,_cbQ=new THREE.Quaternion(),_cbQi=new THREE.Quaternion(),_cbE=new THREE.Euler(0,0,0,'YXZ'),_cbR=new THREE.Vector3(),_cbT=new THREE.Vector3(),_cbAx=new THREE.Vector3(),_cbAz=new THREE.Vector3();
 function bodyInit(v){const ph=v.ph;
-  let H=1.45;try{const o=v.m&&v.m.shell?v.m.shell:v.node;o.updateMatrixWorld(true);const bb=new THREE.Box3().setFromObject(o);if(isFinite(bb.max.y))H=clamp(bb.max.y-bb.min.y,1.05,3.4);}catch(e){}
+  let H=1.45;try{const o=v.m&&v.m.shell?v.m.shell:v.node,q0=v.node.quaternion.clone();v.node.quaternion.set(0,0,0,1);v.node.updateMatrixWorld(true);const bb=new THREE.Box3().setFromObject(o);v.node.quaternion.copy(q0);v.node.updateMatrixWorld(true);if(isFinite(bb.max.y))H=clamp(bb.max.y-bb.min.y,1.05,3.4);}catch(e){}
   const hl=v.halfLen||2.3,hw=v.halfWid||0.9,fa=v.axF||1.4,ra=v.axR||1.4,tw=Math.max(0.6,hw*0.85),m=ph.m||1500;
   // centre of mass: about a third of the way up a car, higher in a van or truck
   const hcg=clamp(0.16+H*0.27,0.42,1.05);
@@ -27063,9 +27166,9 @@ function carCollideHD(o){const rad=o.halfWid,half=o.halfLen,y=(o.y||0)+0.6,c=_CC
 function bodyStepHD(v,h){const ph=v.ph,B=v.B||bodyInit(v),S=ph.hds,Q=ph.HQ;
   if(B.free){bodyFree(v,h);const ng=v.wGone?v.wGone[0]+v.wGone[1]+v.wGone[2]+v.wGone[3]:0;let back=false;
     if(B.wc+ng>=4&&(ng>0||B.bc===0)&&B.y-B.hcg>S.gm-0.14&&Math.abs(wrapA(B.roll-S.rg))<0.13&&Math.abs(B.pitch-S.pg)<0.13&&Math.abs(B.p)<0.9&&Math.abs(B.q)<0.9&&Math.abs(B.vy)<1.1){B.okT+=h;back=B.okT>0.10;}else B.okT=0;
-    if(back){B.free=false;B.okT=0;ph.hdAir=false;L.hdReset(ph,clamp(B.y-B.hcg,S.gm-0.13,S.gm+0.3),B.pitch,B.roll,B.vy);S.vP=B.q;S.vR=B.p;v.vy_=null;}
+    if(back){B.free=false;B.okT=0;ph.hdAir=false;L.hdReset(ph,clamp(B.y-B.hcg,S.gm-0.13,S.gm+0.3),B.pitch,wrapA(B.roll),B.vy);S.vP=B.q;S.vR=B.p;v.vy_=null;}
     return;}
-  B.y=S.y+B.hcg;B.roll=S.R;B.pitch=S.P;B.vy=S.vy;B.p=S.vR;B.q=S.vP;B.wc=4;B.bc=0;B.gy=S.gm;B.gy0=S.gm;
+  B.y=S.y+B.hcg;B.roll=S.R;B.pitch=S.P;B.vy=S.vy;B.p=S.vR;B.q=S.vP;B.wc=4;B.bc=0;B.on=false;B.gy=S.gm;B.gy0=S.gm;
   const go=()=>{B.free=true;B.okT=0;ph.hdAir=true;};
   // every wheel hanging clear of the road: flying
   let up=1e9;for(let i=0;i<4;i++)up=Math.min(up,S.y+S.P*S.gx[i]+S.R*S.gl[i]-S.g[i]);
@@ -27091,7 +27194,7 @@ function bodyStep(v,h){if(v.ph.hd){bodyStepHD(v,h);return;}const ph=v.ph,B=v.B||
   B.gq+=(((g.pitch-(B.gpi==null?g.pitch:B.gpi))/h)-B.gq)*Math.min(1,h/0.08);B.gpi=g.pitch;
   // a ballistic copy of the car: on the ground it rides it; when the ground falls away faster than it can fall, it flies
   B.vyb-=CB_G*h;B.yb+=B.vyb*h;if(B.yb<=g.y){B.yb=g.y;B.vyb=Math.max(B.vyb,B.vg);}
-  B.y=g.y+B.hcg;B.roll=g.roll;B.pitch=g.pitch;B.vy=B.vg;B.p=0;B.q=0;B.wc=4;B.bc=0;B.gy=g.y;
+  B.y=g.y+B.hcg;B.roll=g.roll;B.pitch=g.pitch;B.vy=B.vg;B.p=0;B.q=0;B.wc=4;B.bc=0;B.on=false;B.gy=g.y;
   if(sp>6&&B.yb-g.y>0.14){B.free=true;B.y=B.yb+B.hcg;B.vy=B.vyb;B.q=clamp(B.gq*0.6,-1.5,1.5);B.okT=0;return;}
   // tripping: sliding sideways into grass or dirt (or over a kerb) faster than the car's width can take
   if(Math.abs(ph.v)>4.5){const gk=groundAt(ph.x,ph.z,g.y+1).kind,v0=gk==='ground'?7:9;if((gk==='ground'||gk==='island'||gk==='walk')&&Math.abs(ph.v)>v0){const dv=Math.abs(ph.v)-v0,trip=Math.min(26,dv*(gk==='ground'?3.2:1.6));
@@ -27102,47 +27205,56 @@ function bodyStep(v,h){if(v.ph.hd){bodyStepHD(v,h);return;}const ph=v.ph,B=v.B||
 function bodyGround(v){const ph=v.ph,B=v.B,cp=Math.cos(ph.psi),sp=Math.sin(ph.psi),fa=B.fa,ra=B.ra,tw=B.tw;
   const at=(lx,lz)=>carY(ph.x+cp*lx+sp*lz,ph.z-sp*lx+cp*lz,B.gy);const fl=at(fa,-tw)-wheelDrop(v,0),fr=at(fa,tw)-wheelDrop(v,1),rl=at(-ra,-tw)-wheelDrop(v,2),rr=at(-ra,tw)-wheelDrop(v,3);
   return {y:(fl+fr+rl+rr)/4,pitch:Math.atan2((fl+fr)-(rl+rr),2*(fa+ra)),roll:Math.atan2((fl+rl)-(fr+rr),4*tw)};}
+/* A car off its wheels is one solid thing turning in space: which way it points is kept as a single rotation, not as three angles
+   added up one by one (those trip over each other when a car is on its side, and it twitched and spun). It falls, lands on whatever
+   part of it is lowest, scrapes, rolls on and comes to rest. Its tyres only count while they face the road: nothing you do at the
+   wheel turns a car on its side or its roof back over. */
+const _bQ=new THREE.Quaternion(),_bE=new THREE.Euler(0,0,0,'YZX'),_bW=new THREE.Vector3(),_bV=new THREE.Vector3(),_bU=new THREE.Vector3();
+function bodyTurn(Q,w,h){const l=w.length();if(l>1e-7)Q.premultiply(_bQ.setFromAxisAngle(_bV.copy(w).multiplyScalar(1/l),l*h));return Q;}
 function bodyFree(v,h){const ph=v.ph,B=v.B,gY=ph.hd?(x,z,p)=>wheelGround(x,z,p).y:carY;
   // teleported (respawn, a car moved by the game): start again from the ground
-  const gc=gY(ph.x,ph.z,B.gy);if(Math.abs(gc-(B.y-B.hcg))>6&&B.wc>0){B.y=gc+B.hcg;B.vy=0;B.p=B.q=0;B.roll=B.pitch=0;}B.gy=gc;
-  // at rest: no need to work it out every step
-  const sp=Math.hypot(ph.u,ph.v);
-  if(DRIVE!==v&&sp<0.05&&B.wc===4&&Math.abs(B.vy)<0.02&&Math.abs(B.p)<0.02&&Math.abs(B.q)<0.02){if(++B.sleep>30)return;}else B.sleep=0;
-  _cbE.set(B.roll,ph.psi,B.pitch,'YXZ');_cbQ.setFromEuler(_cbE);
-  _cbAx.set(1,0,0).applyQuaternion(_cbQ);_cbAz.set(0,0,1).applyQuaternion(_cbQ);
-  const wx=_cbAx.x*B.p+_cbAz.x*B.q,wy=ph.yr+_cbAx.y*B.p+_cbAz.y*B.q,wz=_cbAx.z*B.p+_cbAz.z*B.q;   // angular velocity (world)
-  const c=Math.cos(ph.psi),s=Math.sin(ph.psi),vxw=ph.u*c-ph.v*s,vzw=-ph.u*s-ph.v*c;
+  const gc=gY(ph.x,ph.z,B.gy);if(Math.abs(gc-(B.y-B.hcg))>6&&B.wc>0){B.y=gc+B.hcg;B.vy=0;B.p=B.q=0;B.roll=B.pitch=0;B.on=false;}B.gy=gc;
+  if(!B.Q){B.Q=new THREE.Quaternion();B.w=new THREE.Vector3();}const Q=B.Q,w=B.w,sp=Math.hypot(ph.u,ph.v);
+  if(!B.on){Q.setFromEuler(_bE.set(B.roll,ph.psi,B.pitch,'YZX'));_cbAx.set(1,0,0).applyQuaternion(Q);_cbAz.set(0,0,1).applyQuaternion(Q);w.set(0,ph.yr,0).addScaledVector(_cbAx,B.p).addScaledVector(_cbAz,B.q);B.on=true;B.psiO=ph.psi;B.yrO=ph.yr;B.rest=0;}
+  else{// a blow turned it, or the game moved it
+    if(B.rest>0.6){if(sp<0.35&&Math.abs(ph.yr)<0.35){ph.u=ph.v=ph.yr=0;ph.psi=B.psiO;return;}B.rest=0;}
+    w.y+=ph.yr-B.yrO;const d=wrapA(ph.psi-B.psiO-ph.yr*h);if(Math.abs(d)>0.15)Q.premultiply(_bQ.setFromAxisAngle(_bV.set(0,1,0),d));else ph.psi=B.psiO+ph.yr*h*(B.wc/4);}
+  // at rest on its wheels: no need to work it out every step
+  if(DRIVE!==v&&sp<0.05&&B.wc===4&&Math.abs(B.vy)<0.02&&w.length()<0.03){if(++B.sleep>30){B.psiO=ph.psi;B.yrO=ph.yr;return;}}else B.sleep=0;
+  const wx=w.x,wy=w.y,wz=w.z,c=Math.cos(ph.psi),s=Math.sin(ph.psi);let vxw=ph.u*c-ph.v*s,vzw=-ph.u*s-ph.v*c;
+  const up=_bU.set(0,1,0).applyQuaternion(Q).y,tyre=clamp((up-0.45)/0.35,0,1);   // 1 on its wheels, 0 once it's tipped past about 60 degrees
   let Fy=0,tx=0,ty=0,tz=0,ax=0,az=0,wc=0,bc=0,hardest=0;
-  const touch=(o,k,cd,fric)=>{_cbR.copy(o).applyQuaternion(_cbQ);const px=ph.x+_cbR.x,pz=ph.z+_cbR.z,py=B.y+_cbR.y,g=gY(px,pz,B.gy),pen=g-py;if(pen<=0)return false;
+  const touch=(o,k,cd,fric)=>{_cbR.copy(o).applyQuaternion(Q);const px=ph.x+_cbR.x,pz=ph.z+_cbR.z,py=B.y+_cbR.y,pen=gY(px,pz,B.gy)-py;if(pen<=0)return false;
     const vpy=B.vy+(wz*_cbR.x-wx*_cbR.z);if(-vpy>hardest)hardest=-vpy;
-    let F=Math.max(0,k*pen-cd*vpy);if(F<=0)return true;F=Math.min(F,60);Fy+=F;tx+=-_cbR.z*F;tz+=_cbR.x*F;
+    let F=Math.max(0,k*Math.min(pen,0.5)-cd*vpy);if(F<=0)return true;F=Math.min(F,60);Fy+=F;tx+=-_cbR.z*F;tz+=_cbR.x*F;
     if(fric){// the bodywork scraping along: friction against how that point moves over the ground
       const cvx=vxw+(wy*_cbR.z-wz*_cbR.y),cvz=vzw+(wx*_cbR.y-wy*_cbR.x),cv=Math.hypot(cvx,cvz);
-      if(cv>0.02){const f=Math.min(0.55*F,cv/h*0.15),fx=-cvx/cv*f,fz=-cvz/cv*f;ax+=fx;az+=fz;tx+=_cbR.y*fz;ty+=_cbR.z*fx-_cbR.x*fz;tz+=-_cbR.y*fx;}}
+      if(cv>0.02){const f=Math.min(0.55*F,cv/h*0.08),fx=-cvx/cv*f,fz=-cvz/cv*f;ax+=fx;az+=fz;tx+=_cbR.y*fz;ty+=_cbR.z*fx-_cbR.x*fz;tz+=-_cbR.y*fx;}}
     return true;};
-  B.wheels.forEach((o,i)=>{if(wheelDrop(v,v.wm?v.wm[i]:i))return;if(touch(o,B.kW,B.cW,false))wc++;});
+  for(let i=0;i<4;i++){if(wheelDrop(v,v.wm?v.wm[i]:i))continue;if(tyre>0){if(touch(B.wheels[i],B.kW,B.cW,false))wc++;}else if(touch(B.wheels[i],90,9,true))bc++;}
   // the body only when it's tipped, or in the air (a landing on the nose)
-  if(Math.abs(B.roll)>0.3||Math.abs(B.pitch)>0.3||wc<4){for(const o of B.body)if(touch(o,110,9,true))bc++;}
-  B.wc=wc;B.bc=bc;
+  if(up<0.955||wc<4)for(const o of B.body)if(touch(o,110,11,true))bc++;
+  B.wc=wc*tyre;B.bc=bc;
   // the tyres' cornering force acts at the road: it rolls the body (toward the outside of the turn)
-  if(wc>0){const k=wc/4,nd=CB_G*B.tw/B.hcg,lat=clamp(ph.ay||0,-nd*0.8,nd*0.8);let trip=0;
+  if(wc>0){const k=wc/4*tyre,nd=CB_G*B.tw/B.hcg,lat=clamp(ph.ay||0,-nd*0.8,nd*0.8);let trip=0;
     // sliding sideways off the tarmac: the tyres dig in, a big sideways force low down (that's what rolls cars over)
-    if(Math.abs(ph.v)>7&&Math.abs(B.roll)<1.2){const gk=groundAt(ph.x,ph.z,B.y).kind,v0=gk==='ground'?7:9;if((gk==='ground'||gk==='island'||gk==='walk')&&Math.abs(ph.v)>v0){const dv=Math.abs(ph.v)-v0;trip=-Math.sign(ph.v)*Math.min(26,dv*(gk==='ground'?3.2:1.6));
-        ph.v-=Math.sign(ph.v)*Math.min(Math.abs(ph.v),Math.abs(trip)*h*0.6);}}
-    // in the body frame: lateral force along -z (the car's left), at the contact patch hcg below the centre
-    _cbT.set(B.hcg*(lat+trip)*k,0,0).applyQuaternion(_cbQ);tx+=_cbT.x;ty+=_cbT.y;tz+=_cbT.z;}
-  // rocking it back over: steer while it's on its side or roof
-  if(false&&DRIVE===v&&wc===0&&bc>0&&sp<3&&Math.abs(ph.steer||0)>0.05){_cbT.set(-Math.sign(ph.steer)*Math.sign(Math.cos(B.roll)||1)*9,0,0).applyQuaternion(_cbQ);tx+=_cbT.x;ty+=_cbT.y;tz+=_cbT.z;}
-  // into the body frame, then the turning
-  _cbQi.copy(_cbQ).invert();_cbT.set(tx,ty,tz).applyQuaternion(_cbQi);
-  B.p+=(_cbT.x/B.Ix)*h;B.q+=(_cbT.z/B.Iz)*h;if(bc>0)ph.yr+=(_cbT.y/B.Iy)*h;
-  const dmp=Math.exp(-(wc>0?1.2:0.15)*h);B.p*=dmp;B.q*=dmp;
-  B.vy+=(Fy-CB_G)*h;B.y+=B.vy*h;
-  B.roll=wrapA(B.roll+B.p*h);B.pitch=clamp(B.pitch+B.q*h,-1.55,1.55);if(Math.abs(B.pitch)>=1.55)B.q*=-0.3;
-  // the scraping slows the car
-  if(ax||az){ph.u+=(ax*c-az*s)*h;ph.v+=(-ax*s-az*c)*h;if(wc===0)ph.yr*=Math.exp(-1.5*h);}
+    if(Math.abs(ph.v)>7){const gk=groundAt(ph.x,ph.z,B.y).kind,v0=gk==='ground'?7:9;if((gk==='ground'||gk==='island'||gk==='walk')&&Math.abs(ph.v)>v0){const dv=Math.abs(ph.v)-v0;trip=-Math.sign(ph.v)*Math.min(26,dv*(gk==='ground'?3.2:1.6));
+        const cut=Math.sign(ph.v)*Math.min(Math.abs(ph.v),Math.abs(trip)*h*0.6);vxw+=cut*s;vzw+=cut*c;}}
+    _cbT.set(B.hcg*(lat+trip)*k,0,0).applyQuaternion(Q);tx+=_cbT.x;ty+=_cbT.y;tz+=_cbT.z;}
+  // what the forces do to the turning, about the car's own axes
+  _cbQi.copy(Q).invert();_cbT.set(tx,ty,tz).applyQuaternion(_cbQi);_cbT.set(_cbT.x/B.Ix*h,bc>0?_cbT.y/B.Iy*h:0,_cbT.z/B.Iz*h).applyQuaternion(Q);w.add(_cbT);
+  if(bc>0)w.multiplyScalar(Math.exp(-0.9*h));else{const e=Math.exp(-(wc>0?1.2:0.12)*h);w.x*=e;w.z*=e;}
+  const wl=w.length();if(wl>9)w.multiplyScalar(9/wl);
+  B.vy+=(Fy-CB_G)*h;vxw+=ax*h;vzw+=az*h;
+  // on its side or its roof and all but still: it stays there
+  if(wc===0&&bc>=2&&Math.hypot(vxw,vzw)<0.35&&w.length()<0.3&&Math.abs(B.vy)<0.25){B.rest+=h;const e=Math.exp(-7*h);vxw*=e;vzw*=e;w.multiplyScalar(e);}else B.rest=0;
+  B.y+=B.vy*h;bodyTurn(Q,w,h).normalize();
+  // which way that has it pointing, its tilt and its lean, for everything else; it keeps moving the way it was moving
+  _cbAx.set(1,0,0).applyQuaternion(Q);_cbAz.set(0,0,1).applyQuaternion(Q);if(Math.hypot(_cbAx.x,_cbAx.z)>0.3)ph.psi+=wrapA(Math.atan2(-_cbAx.z,_cbAx.x)-ph.psi);
+  _bE.setFromQuaternion(Q,'YZX');B.roll+=wrapA(_bE.x-B.roll);B.pitch=_bE.z;B.p=w.dot(_cbAx);B.q=w.dot(_cbAz);
+  const c1=Math.cos(ph.psi),s1=Math.sin(ph.psi);ph.u=vxw*c1-vzw*s1;ph.v=-vxw*s1-vzw*c1;ph.yr=w.y;B.psiO=ph.psi;B.yrO=ph.yr;
   // a hard landing: the jolt (and the damage it does)
-  if(hardest>5&&B.land<=0){B.land=0.4;B.hit={mag:hardest,roof:Math.cos(B.roll)<0.3};}B.land-=h;
+  if(hardest>5&&B.land<=0){B.land=0.4;B.hit={mag:hardest,roof:up<0.3};}B.land-=h;
   // never through the ground (a big step in the ground data)
   if(B.y-B.hcg*0.3<gc-1.5){B.y=gc+B.hcg;B.vy=Math.max(0,B.vy);}}
 // the tyres don't grip what they don't touch: undo that much of what the flat physics did this step
@@ -27152,9 +27264,9 @@ function bodyGripFix(ph,s0,f,h){if(f>=0.999)return;const k=f;
     const d=Math.exp(-0.02*h);ph.u*=d;ph.v*=d;}
   ph.psi=s0.psi+ph.yr*h;const c=Math.cos(s0.psi),s=Math.sin(s0.psi);ph.x=s0.x+(ph.u*c-ph.v*s)*h;ph.z=s0.z+(-ph.u*s-ph.v*c)*h;}
 // the model on the body: positioned at its centre of mass, turned by pitch and roll
-function bodyPose(v){const B=v.B,ph=v.ph;_cbE.set(B.roll,ph.psi,B.pitch,'YXZ');_cbQ.setFromEuler(_cbE);_cbR.set(0,-B.hcg,0).applyQuaternion(_cbQ);
+function bodyPose(v,xt){const B=v.B,ph=v.ph;if(B.on){_cbQ.copy(B.Q);if(xt&&!(B.rest>0.6))bodyTurn(_cbQ,B.w,xt);}else _cbQ.setFromEuler(_cbE.set(B.roll,ph.psi,B.pitch,'YZX'));_cbR.set(0,-B.hcg,0).applyQuaternion(_cbQ);
   return {x:ph.x+_cbR.x,y:B.y+_cbR.y,z:ph.z+_cbR.z,roll:B.roll,pitch:B.pitch};}
-const bodyUpset=v=>!!(v&&v.B&&(Math.cos(v.B.roll)<0.5||Math.abs(v.B.pitch)>1.0));
+const bodyUpset=v=>!!(v&&v.B&&(Math.cos(v.B.roll)*Math.cos(v.B.pitch)<0.5||Math.abs(v.B.pitch)>1.0));
 
 /* ===========================================================================
    ONLINE: one server, up to four players, one world. The players' games talk over two free public MQTT relays (HiveMQ
@@ -27457,7 +27569,7 @@ function netVeh(){const L=[];if(!NET.on)return L;for(const R of NET.rem.values()
 /* ---- what a body is doing, as a name and the moment it began (the server's clock), so it can be picked up at the right
    place by anyone, whenever they hear of it; the joints themselves are sent too wherever the exact pose matters ---- */
 const NW_AN=['idle','walk','run','air','climb','swim','getting in','getting out','driving','riding','aiming','reloading','punch','swing','hit','falling','getting up','dead','cover','prying','hands up','talking','listening','phone','fleeing','cowering','fighting','calling','shooting','police','window','switching'];
-const nwAnI=n=>NW_AN.indexOf(n);
+const nwAnI=n=>NW_AN.indexOf(n),NW_AN_AIR=NW_AN.indexOf('air');
 function nwAnimMe(){const it=ME.it;if(!it)return 0;const g=npcState(it.g).v||0;let n='idle';
   if(ME.dead)n='dead';else if(ME.rag)n=ME.rag.mode==='up'?'getting up':'falling';else if(ME.seq)n=ME.seq.kind==='out'?'getting out':'getting in';else if(NET.ride)n=NET.ride.seq?(NET.ride.seq.out?'getting out':'getting in'):'riding';else if(DRIVE||ME.car)n='driving';
   else if(ME.climb)n='climb';else if(ME.swim)n='swim';else if(ME.punch)n=ME.punch.mel?'swing':'punch';else if(WANT.surr&&WANT.surr.on)n='hands up';else if(ROB.on)n='prying';
@@ -28238,6 +28350,10 @@ const _nq=new THREE.Vector3();
 function netCarBy(u,id){if(DRIVE&&(u?DRIVE.uid===u:id===NET.me))return DRIVE;for(const R of NET.rem.values())if(R.car&&(u?R.car.nwU===u:R.id===id))return R.car;if(u){for(const v of CARS)if(v.alive&&v.uid===u)return v;for(const Q of NW.rpc.values())if(Q.v.nwU===u)return Q.v;for(const R of NET.rem.values())if(R.left&&R.left.v.nwU===u)return R.left.v;}return null;}
 // someone on foot, for the drivers (they stop for them) and for whoever else has to get round them
 function netPedO(R,x,y,z,psi,g,on){R.pedOn=on;if(!on)return;const o=R.pedO||(R.pedO={ped:true,remote:true,alive:true,halfLen:PED.halfLen||0.35,halfWid:PED.halfWid||0.35,m:80,Iz:20,u:0,v:0});o.x=x;o.y=y;o.z=z;o.psi=psi;o.u=g<=0.02?0:g<=1?g*1.4:1.4+(g-1)*3.25;}
+// another player's footsteps, read off the legs you see: a step is where the leg that has swung forward starts back
+function netSteps(R,g,pr){const N=g.userData.npc,s=pr.g||0;if(!N||!N.legs)return;const air=pr.an===NW_AN_AIR;if(R.wasAir&&!air&&!pr.d&&!pr.rg)stepSound(R.pos.x,R.pos.y,R.pos.z,0,5,'land',g);R.wasAir=air;
+  if(s<0.12||air||pr.d||pr.rg||pr.sit){R.sd0=null;return;}const d=N.legs.L.hp.rotation.z-N.legs.R.hp.rotation.z;
+  if(R.sd0!=null){const v=d-R.sd0;if(Math.abs(v)>0.002){const sg=Math.sign(v);if(R.sdS&&sg!==R.sdS&&Math.abs(d)>0.22&&Math.sign(d)===R.sdS&&d*(R.sdP||-d)<0){R.sdP=d;window.BAY_STEP(g,d>0?0:1,gSpd(s));}R.sdS=sg;}}R.sd0=d;}
 function netRemStep(dt){const seen=new Set(),aud=[],n=Math.max(1,NPCS.length),now=performance.now();
   for(const p of NET.peers){const pr=nwPr(p);if(!pr)continue;seen.add(p.id);const R=netRem(p.id);R.pr=pr;R.lost=0;netRemBody(R,(((pr.ri|0)%n)+n)%n,pr.of);const g=R.g,rt=nwRt(p.id),car=!!pr.c,kind=car?'c':'f';
     if(R.kind0!==kind){R.kind0=kind;R.ps=null;R.po=null;}const posing=!!(pr.pz||(R.zT&&rt<R.zT)),vel=car?nwVelPl:nwVelPed;let smp=R.kind===kind?nwEaseOut(R,nwInterp(R.pb,rt,vel,car),dt,vel):null;
@@ -28245,7 +28361,7 @@ function netRemStep(dt){const seen=new Set(),aud=[],n=Math.max(1,NPCS.length),no
       Object.assign(ph,{x:smp[0],z:smp[2],psi:smp[3],u:uf,v:-vx*sp-vz*cp,yr:c.yr||0,omega:uf/(ph.r||0.33),steer:c.st||0,brk:Math.min(1,c.b||0),hand:c.b>=1?1:0,rpm:c.rpm||900,load:c.ld||0,y:smp[1]});ph.omegaF=ph.omega;
       v.y=smp[1];v.vy_=null;v.pitT=smp[7]||0;v.rolT=smp[6]||0;v.pit=v.pitT;v.rol=v.rolT;v.lightsOn=!!c.l;let ok=false;
       if(!far)try{syncVehicle(v,dt);ok=true;}catch(e){}
-      if(!ok){v.node.position.set(smp[0],smp[1],smp[2]);v.node.rotation.set(v.rolT,smp[3],v.pitT,'YXZ');try{stepPanels(v.m,dt);}catch(e){}}
+      if(!ok){v.node.position.set(smp[0],smp[1],smp[2]);v.node.rotation.set(v.rolT,smp[3],v.pitT,'YZX');try{stepPanels(v.m,dt);}catch(e){}}
       Object.assign(ph,{alive:true,parked:false,acc:false,alpha:1,sim:'phys',vk:Math.abs(uf)});if(ph.spec)aud.push(ph);   // their engine, heard here
       // its alarm, its doors, tyres, wheels, glass and dents as they have them
       try{if(c.al&&!v.alarm)alarmStart(v,30);else if(!c.al&&v.alarm)alarmStop(v);nwPartsSet(v.m.parts,c.dm|nwDoorHeld(c.u),camera.position.distanceTo(v.node.position)<60,v);nwVehFlagsSet(v,c.fs);nwDentSync(v,p.id,{t:'v',u:c.u},c.dn|0,c.sn|0);nwGlassSet(v,c.gl);}catch(e){}
@@ -28253,7 +28369,7 @@ function netRemStep(dt){const seen=new Set(),aud=[],n=Math.max(1,NPCS.length),no
     if(R.car){R.left={v:R.car,key:R.carKey,t:now};R.car=null;R.carKey='';R.cu=null;}   // out of it: it stays where it is until it turns up among their parked cars
     // riding with someone (me, or another player)
     if(pr.sit&&!posing){const h=netCarBy(pr.sit.u,pr.sit.id);if(h){R.pedOn=false;nwPoseOff(R,R.node,g);netSeat(R,h,pr.sit.s,'sit');netHold(R,null);continue;}}
-    if(posing&&nwPoseSet(R,R.node,g,rt)){R.posed=true;R.node.visible=true;R.pos.copy(R.node.position);R.down=false;netHold(R,pr.wp||null);netPry(R,pr,dt);netPedO(R,R.pos.x,R.pos.y,R.pos.z,smp?smp[3]:0,pr.g||0,!pr.d&&!pr.rg);continue;}
+    if(posing&&nwPoseSet(R,R.node,g,rt)){R.posed=true;R.node.visible=true;R.pos.copy(R.node.position);R.down=false;netHold(R,pr.wp||null);netPry(R,pr,dt);netPedO(R,R.pos.x,R.pos.y,R.pos.z,smp?smp[3]:0,pr.g||0,!pr.d&&!pr.rg);try{netSteps(R,g,pr);}catch(e){}continue;}
     nwPoseOff(R,R.node,g);R.node.visible=true;if(smp){R.pos.set(smp[0],smp[1],smp[2]);R.psi=smp[3];}else{R.pos.set(pr.x,pr.y||0,pr.z);R.psi=pr.h||0;}R.node.position.copy(R.pos);R.node.rotation.set(0,R.psi,0);netPedO(R,R.pos.x,R.pos.y,R.pos.z,R.psi,pr.g||0,!pr.d&&!pr.rg);
     if(pr.d||pr.rg){if(!R.down){R.down=true;netHold(R,null);g.position.set(0,0.12,0);g.rotation.set(0,0,Math.PI/2);try{apply(g.userData.npc,PZ());}catch(e){}}continue;}
     R.down=false;g.position.set(0,0,0);g.rotation.set(0,0,0);netHold(R,pr.wp||null);npcPose(g,ME.t+R.ri,smp?smp[4]:pr.g||0,dt);netBodyStep(R,pr,dt);}
@@ -28817,6 +28933,18 @@ function wQueueStep(){const Q=WANT.sq;if(!Q||!Q.length)return;const me=wMe();if(
     const r0=Math.max(380,Math.min(700,D));const u=TR.pd.spawn(tgt.x,tgt.z,r0,r0+120,380);
     if(!u){e.next=WANT.t+2;continue;}
     pdTake(u);Q.splice(i,1);i--;}}
+/* Left behind in a chase: a car that has dropped well back and that nobody can see drops out, and another one comes in from
+   somewhere ahead or off to the side of where he's heading, far enough off (and out of sight) that it drives into the chase like
+   any other. Only while they know where he is; one car at a time; the number of cars after him stays the same. */
+function wRefresh(){const me=wMe();if(!me||!WANT.stars||WANT.state!=='pursuit'||WANT.stop)return;const sp=Math.hypot(me.vx||0,me.vz||0),moving=sp>7;
+  let worst=null;for(const u of TR.pd.units()){const a=u.a,P=a.pd;if(!P)continue;const dx=a.x-me.x,dz=a.z-me.z,d=Math.hypot(dx,dz);
+    const ok=moving&&a.alive&&!u.out&&!u.foot&&!u.swap&&!u.hold&&!P.wait&&!P.held&&!P.slot&&(P.role==='pursue'||P.role==='trail'||P.role==='respond')&&d>210&&(dx*me.vx+dz*me.vz<0.25*d*sp||d>620)&&(P.lagD==null||d>P.lagD-(d>420?20:6))&&!WCOPS.some(p=>p.unit===u);
+    P.lagN=ok?(P.lagN||0)+1:0;P.lagD=d;if(P.lagN>=3&&(!worst||d>worst.d))worst={u,a,d};}
+  if(!worst||WANT.t<(WANT.freshT||0)||TR.pd.seen(worst.a.x,worst.a.z,6))return;
+  const hd=Math.atan2(-me.vz,me.vx),lead=clamp(sp*4,30,130),x=me.x+me.vx/sp*lead,z=me.z+me.vz/sp*lead;
+  const n=TR.pd.spawn(x,z,230,430,250,{a:hd,w:1.75,x,z});if(!n){WANT.freshT=WANT.t+1;return;}
+  if(!pdTake(n)){TR.pd.replace(n);return;}
+  WANT.freshT=WANT.t+5;WANT.fresh=(WANT.fresh||0)+1;wWinRig(worst.u,false);TR.pd.replace(worst.u);}
 function wDispatch(n,urgent){const me=wMe();if(!me)return;const tgt=WANT.state==='reported'&&WANT.inc?WANT.inc:me;
   let have=TR.pd.units().filter(u=>u.a.pd&&!u.out&&u.a.pd.role!=='dead').length+((WANT.sq&&WANT.sq.length)||0);if(have>=n)return;
   // online: another game's patrol cars close by come first (handed over to this game)
@@ -30827,7 +30955,7 @@ function wantedStep(dt){if(!ME.it||!liveMode())return;WANT.t+=dt;
     WANT.eyeT-=dt;if(WANT.eyeT<=0){WANT.eyeT=0.25;wEyes();wLOSflush();}
     wState(dt);
     WANT.brainT-=dt;if(WANT.brainT<=0){WANT.brainT=0.25;for(const u of TR.pd.units())pdBrain(u);pdRanks();}
-    WANT.dispT-=dt;if(WANT.dispT<=0){WANT.dispT=1.5;if(WANT.stars>0&&WANT.state!=='reported')wDispatch(W_MIN[WANT.stars]);try{wQueueStep();}catch(e){console.warn('dispatch',e);}}
+    WANT.dispT-=dt;if(WANT.dispT<=0){WANT.dispT=1.5;if(WANT.stars>0&&WANT.state!=='reported')wDispatch(W_MIN[WANT.stars]);try{wQueueStep();}catch(e){console.warn('dispatch',e);}try{wRefresh();}catch(e){console.warn('refresh',e);}}
     WANT.presT=(WANT.presT||0)-dt;if(WANT.presT<=0){WANT.presT=2;if(!nwIdle())try{wPresence();if(NET.on)for(const f of NW.view)wPresence(f);}catch(e){console.warn('presence',e);}if(!nwIdle())try{wSpotsStep();}catch(e){console.warn('spots',e);}}
     WANT.spdCk=(WANT.spdCk||0)-dt;if(WANT.spdCk<=0){WANT.spdCk=0.5;try{wSpeedStep();}catch(e){console.warn('speed',e);}}
     try{tsStep(dt);}catch(e){console.warn('tstop',e);}try{heliStep(dt);}catch(e){console.warn('heli',e);}try{spikeStep(dt);}catch(e){console.warn('spikes',e);}try{rbStep(dt);}catch(e){console.warn('roadblock',e);}
