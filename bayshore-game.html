@@ -819,6 +819,8 @@ html body #gphoto kbd{color:var(--mango)}
   const O = THREE.Object3D.prototype, u0 = O.updateMatrixWorld; let inScene = false;
   O.updateMatrixWorld = function (force) {
     if (this._skipHid === true) { if (!this.visible) { if (inScene) { this._stale = true; return; } } else if (this._stale) { this._stale = false; force = true; } }
+    // a car that's out of sight: where it is, but not where each of its parts is (they are the moment it shows again)
+    else if (this._ownOnly === true && (this._stale === true || !this.visible)) { if (!this.visible && inScene) { this._stale = true; if (this.matrixAutoUpdate) this.updateMatrix(); if (this.matrixWorldNeedsUpdate || force) { if (this.parent === null) this.matrixWorld.copy(this.matrix); else this.matrixWorld.multiplyMatrices(this.parent.matrixWorld, this.matrix); this.matrixWorldNeedsUpdate = false; } return; } if (this.visible) this._stale = false; force = true; }
     if (this.isScene && !inScene) { inScene = true; try { return u0.call(this, force); } finally { inScene = false; } }
     return u0.call(this, force);
   };
@@ -9353,7 +9355,7 @@ function trLivery(A,T){const LT=[['s',performance.now()]],lt=n=>LT.push([n,perfo
     // antennas
     [[roofX-0.45,0.25],[bb.min.x+0.45,-0.2]].forEach(([ax,az])=>{const y=roofAt(ax,az);
       const a=new TH.Mesh(new TH.CylinderGeometry(0.004,0.006,0.55,5),black);a.position.set(ax,y+0.27,az);a.userData.noProxy=true;liv.add(a);});}
-  lt('bar+roof');if(A.bp&&A.bp.ghSec)trSpotlightBP(liv,A.bp);else trSpotlight(liv,body,xR,xF);lt('spot');
+  lt('bar+roof');if(A.bp&&A.bp.ghSec)trSpotlightBP(liv,A.bp);else trSpotlight(liv,body,xR,xF,T.key+'|'+T.dept);lt('spot');
 }
 /* Pillar spotlight placed on the A-pillar surface itself (driver's side), from the body's greenhouse section:
    a flat mounting plate on the pillar skin, a short shaft out along the surface normal, a knuckle, and the lamp. */
@@ -9387,7 +9389,8 @@ function trSpotlightBP(liv,bp){
   const ln=L(new TH.CircleGeometry(0.051,24),lens,0.058,0,0);ln.rotation.y=Math.PI/2;
   L(new TH.CylinderGeometry(0.009,0.009,0.05,8),chrome,0,-0.05,0);                          // post down to the knuckle
 }
-function trSpotlight(liv,body,xR,xF){
+const SPOTAT=new Map(),LIVCUT=new Map();   // by model: worked out for the first one built (while loading), the same for every one after it
+function trSpotlight(liv,body,xR,xF,id){let W=SPOTAT.get(id);if(!W){
   // find the driver's mirror (the part that sticks out past the doors), then mount on the pillar just above it
   const rc=new TH.Raycaster();rc.far=8;const hit=(x,y)=>{rc.set(new TH.Vector3(x,y,-4),new TH.Vector3(0,0,1));const h=rc.intersectObjects(body,false);return h.length?h[0].point.z:null;};
   let door=0;for(let x=xR;x<=xF;x+=0.2){const z=hit(x,0.72);if(z!=null)door=Math.min(door,z);}
@@ -9395,7 +9398,8 @@ function trSpotlight(liv,body,xR,xF){
   let bx,by;
   if(mir.length){bx=Math.max(...mir.map(p=>p[0]))-0.02;by=Math.max(...mir.map(p=>p[1]))+0.07;}else{bx=lerp(xR,xF,0.78);by=1.08;}
   let zs=hit(bx,by);if(zs==null||zs<door-0.05)zs=door+0.08;
-  const best={x:bx,z:zs},Y=by;
+  SPOTAT.set(id,W={x:bx,y:by,z:zs});}
+  const best={x:W.x,z:W.z},Y=W.y;
   const chrome=new TH.MeshStandardMaterial({color:0xd4d8dc,roughness:0.18,metalness:0.92}),dark=new TH.MeshStandardMaterial({color:0x17181a,roughness:0.55,metalness:0.4});
   const lens=new TH.MeshStandardMaterial({color:0xeef3f8,emissive:0xfff6e0,emissiveIntensity:0.06,roughness:0.04,metalness:0.1});
   const g=new TH.Group();g.position.set(best.x,Y,best.z);liv.add(g);
@@ -9866,12 +9870,18 @@ function rbxCovers(R,G){if(!R.lampCells){const S=R.lampCells={head:new Set(),tai
 // the livery is laid over the finished body: cut it along the door and trunk edges and hang each piece on the panel it
 // lies on, so it opens (and tears off) with it. A ray at the body behind each triangle says which panel that is;
 // triangles across an edge are split down to a few millimetres, and what hangs over an open seam is dropped.
-function rbxLiveryCut(A){A.grp.updateMatrixWorld(true);const dec=[],groups=[[null,[]]];A.parts.forEach(p=>groups.push([p,[]]));
+function rbxLiveryCut(A,id){A.grp.updateMatrixWorld(true);const dec=[],groups=[[null,[]]];A.parts.forEach(p=>groups.push([p,[]]));
   A.shell.traverse(m=>{if(!m.isMesh)return;const mt=m.material;if(mt&&!Array.isArray(mt)&&mt.transparent&&mt.polygonOffset&&mt.map&&!mt.vertexColors){dec.push(m);return;}
     if(Array.isArray(mt)||!mt.vertexColors&&mt!==A.paintM)return;let p=null;for(let q=m;q&&!p;q=q.parent)p=A.parts.find(x=>x.pivot===q)||null;groups.find(g=>g[0]===p)[1].push(m);});
+  // (cut before for a car of this model, with the same pieces: the same cuts)
+  const sg=dec.map(m=>{const P=m.geometry.attributes.position.array;let h=P.length;for(const q of [P,m.matrixWorld.elements])for(let i=0;i<q.length;i++)h=(h*31+Math.round(q[i]*1e4))|0;return h;}).join(),K=LIVCUT.get(id);
+  const hang=(m,part,p,n,u)=>{const par=part?part.pivot:m.parent,ng=new TH.BufferGeometry();ng.setAttribute('position',new TH.BufferAttribute(p,3));ng.setAttribute('normal',new TH.BufferAttribute(n,3));ng.setAttribute('uv',new TH.BufferAttribute(u,2));ng.computeBoundingSphere();
+    const nm=new TH.Mesh(ng,m.material);nm.userData=Object.assign({},m.userData);nm.renderOrder=m.renderOrder;par.add(nm);if(part)part.meshes.push(nm);};
+  if(K&&K.sg===sg&&K.parts===A.parts.length){dec.forEach((m,i)=>{if(!K.L[i])return;K.L[i].forEach(([j,p,n,u])=>hang(m,j<0?null:A.parts[j],p.slice(),n.slice(),u.slice()));m.parent.remove(m);});return;}
+  const keep={sg,parts:A.parts.length,L:[]};
   const cs=groups.filter(g=>g[1].length).map(g=>[g[0],axisCaster(g[1])]),O=new TH.Vector3(),D=new TH.Vector3();
   const on=(p,n)=>{O.copy(p).addScaledVector(n,0.03);D.copy(n).negate();let b=1e9,r;for(const [k,c] of cs){const h=c.hit(O,D);if(h!==null&&h<b-1e-5){b=h;r=k;}}return b<0.08?r:undefined;};
-  dec.forEach(m=>{const g=m.geometry.index?m.geometry.toNonIndexed():m.geometry,P=g.attributes.position,N=g.attributes.normal,T=g.attributes.uv,out=new Map();
+  dec.forEach((m,mi)=>{const g=m.geometry.index?m.geometry.toNonIndexed():m.geometry,P=g.attributes.position,N=g.attributes.normal,T=g.attributes.uv,out=new Map();
     const vert=i=>({p:new TH.Vector3().fromBufferAttribute(P,i).applyMatrix4(m.matrixWorld),n:new TH.Vector3().fromBufferAttribute(N,i).transformDirection(m.matrixWorld),u:T.getX(i),v:T.getY(i)});
     const mid=(a,b)=>({p:a.p.clone().lerp(b.p,0.5),n:a.n.clone().lerp(b.n,0.5).normalize(),u:(a.u+b.u)/2,v:(a.v+b.v)/2});
     const put=(a,b,c,ax,d)=>{const ks=[a,b,c].map(q=>on(q.p,ax)),k=on(a.p.clone().add(b.p).add(c.p).divideScalar(3),ax);
@@ -9880,11 +9890,11 @@ function rbxLiveryCut(A){A.grp.updateMatrixWorld(true);const dec=[],groups=[[nul
     for(let i=0;i<P.count;i+=3){const a=vert(i),b=vert(i+1),c=vert(i+2),f=b.p.clone().sub(a.p).cross(c.p.clone().sub(a.p)),x=Math.abs(f.x),y=Math.abs(f.y),z=Math.abs(f.z);if(!(x+y+z>0))continue;
       const ax=z>=x&&z>=y?new TH.Vector3(0,0,Math.sign(f.z)):x>=y?new TH.Vector3(Math.sign(f.x),0,0):new TH.Vector3(0,Math.sign(f.y),0);put(a,b,c,ax,0);}
     if(![...out.keys()].some(k=>k))return;   // nothing of it on a panel: leave it as it is
+    const kept=keep.L[mi]=[];
     out.forEach((L0,part)=>{const par=part?part.pivot:m.parent,inv=new TH.Matrix4().copy(par.matrixWorld).invert(),p=[],n=[],u=[],w=new TH.Vector3();
       L0.forEach(q=>{w.copy(q.p).applyMatrix4(inv);p.push(w.x,w.y,w.z);w.copy(q.n).transformDirection(inv);n.push(w.x,w.y,w.z);u.push(q.u,q.v);});
-      const ng=new TH.BufferGeometry();ng.setAttribute('position',new TH.Float32BufferAttribute(p,3));ng.setAttribute('normal',new TH.Float32BufferAttribute(n,3));ng.setAttribute('uv',new TH.Float32BufferAttribute(u,2));ng.computeBoundingSphere();
-      const nm=new TH.Mesh(ng,m.material);nm.userData=Object.assign({},m.userData);nm.renderOrder=m.renderOrder;par.add(nm);if(part)part.meshes.push(nm);});
-    m.parent.remove(m);});}
+      const q=[new Float32Array(p),new Float32Array(n),new Float32Array(u)];kept.push([part?A.parts.indexOf(part):-1,...q]);hang(m,part,...q.map(x=>x.slice()));});
+    m.parent.remove(m);});LIVCUT.set(id,keep);}
 function rbxTex(R){if(R.tex)return R.tex;const t=new TH.Texture(R.img);t.encoding=TH.sRGBEncoding;t.anisotropy=8;t.needsUpdate=true;return R.tex=t;}
 // the light a lamp gives off: the lamp's own picture, softened and lifted, so the whole lens glows when it's on
 function rbxGlowTex(R){if(R.glowTex)return R.glowTex;const c=document.createElement('canvas');c.width=c.height=512;const x=c.getContext('2d');x.fillStyle='#fff';x.fillRect(0,0,512,512);x.globalAlpha=0.45;x.drawImage(R.img,0,0,512,512);
@@ -10105,9 +10115,30 @@ function emBuild(A,T,root,parts,pb,key){
   const under=(o,L)=>{for(let q=o;q;q=q.parent)if(L.includes(q))return true;return false;};
   const meshes=[];root.traverse(o=>{if(o.isMesh&&!o.isInstancedMesh&&o.geometry&&o.geometry.attributes.position&&!under(o,W))meshes.push(o);});
   const rc=new TH.Raycaster(),mt=h=>Array.isArray(h.object.material)?h.object.material[h.face.materialIndex]:h.object.material;
+  // what a ray along an axis hits, nearest first: the same tests three.js makes, on the triangles in the ray's own 4 cm column only
+  // (every ray here runs along an axis; all the car's triangles for each of some 2700 rays took 5-6 seconds)
+  let TRI=null;const GR=[null,null,null],MS=[];
+  const triAll=()=>{TRI={k:[],a:[],b:[],c:[],mi:[],w:[]};const v=V(0,0,0);meshes.forEach((m,k)=>{const g=m.geometry,P=g.attributes.position,I=g.index,dr=g.drawRange,end=dr.start+dr.count;
+      if(!g.boundingSphere)g.computeBoundingSphere();const X=new Float64Array(P.count*3);for(let i=0;i<P.count;i++){v.fromBufferAttribute(P,i).applyMatrix4(m.matrixWorld);X[i*3]=v.x;X[i*3+1]=v.y;X[i*3+2]=v.z;}
+      const s=g.boundingSphere.clone().applyMatrix4(m.matrixWorld);MS.push({m,P,inv:m.matrixWorld.clone().invert(),s,bb:g.boundingBox,ray:new TH.Ray(),at:0,ok:false});
+      const add=(i0,i1,mi)=>{for(let i=i0;i+2<i1;i+=3){const a=I?I.getX(i):i,b=I?I.getX(i+1):i+1,c=I?I.getX(i+2):i+2;TRI.k.push(k);TRI.a.push(a);TRI.b.push(b);TRI.c.push(c);TRI.mi.push(mi);
+        for(const q of [a,b,c])TRI.w.push(X[q*3],X[q*3+1],X[q*3+2]);}},n=I?I.count:P.count;
+      if(Array.isArray(m.material))for(const q of g.groups){if(m.material[q.materialIndex])add(Math.max(q.start,dr.start),Math.min(q.start+q.count,end,n),q.materialIndex);}else add(Math.max(0,dr.start),Math.min(n,end),0);});};
+  const column=ax=>{if(GR[ax])return GR[ax];if(!TRI)triAll();const G=GR[ax]=new Map(),u=(ax+1)%3,w=(ax+2)%3,X=TRI.w,cs=0.04,e=1e-5;
+    for(let t=0;t<TRI.k.length;t++){const q=t*9,u0=Math.floor((Math.min(X[q+u],X[q+3+u],X[q+6+u])-e)/cs),u1=Math.floor((Math.max(X[q+u],X[q+3+u],X[q+6+u])+e)/cs),w0=Math.floor((Math.min(X[q+w],X[q+3+w],X[q+6+w])-e)/cs),w1=Math.floor((Math.max(X[q+w],X[q+3+w],X[q+6+w])+e)/cs);
+      for(let i=u0;i<=u1;i++)for(let j=w0;j<=w1;j++){const key=i*100003+j,l=G.get(key);if(l)l.push(t);else G.set(key,[t]);}}
+    return G;};
+  let rayN=0;const pA=V(0,0,0),pB=V(0,0,0),pC=V(0,0,0),at=V(0,0,0);
+  const hitsOf=()=>{const R=rc.ray,D=[R.direction.x,R.direction.y,R.direction.z],O=[R.origin.x,R.origin.y,R.origin.z],ax=D.findIndex(q=>Math.abs(q)===1);if(ax<0)return rc.intersectObjects(meshes,false);
+    const l=column(ax).get(Math.floor(O[(ax+1)%3]/0.04)*100003+Math.floor(O[(ax+2)%3]/0.04)),out=[];if(!l)return out;rayN++;
+    for(const t of l){const M=MS[TRI.k[t]],m=M.m;if(M.at!==rayN){M.at=rayN;M.ok=R.intersectsSphere(M.s);if(M.ok){M.ray.copy(R).applyMatrix4(M.inv);if(M.bb&&!M.ray.intersectsBox(M.bb))M.ok=false;}}if(!M.ok)continue;
+      const mi=TRI.mi[t],mat=Array.isArray(m.material)?m.material[mi]:m.material;pA.fromBufferAttribute(M.P,TRI.a[t]);pB.fromBufferAttribute(M.P,TRI.b[t]);pC.fromBufferAttribute(M.P,TRI.c[t]);
+      if((mat.side===TH.BackSide?M.ray.intersectTriangle(pC,pB,pA,true,at):M.ray.intersectTriangle(pA,pB,pC,mat.side!==TH.DoubleSide,at))===null)continue;
+      const point=at.clone().applyMatrix4(m.matrixWorld),distance=R.origin.distanceTo(point);if(distance<rc.near||distance>rc.far)continue;out.push({distance,point,object:m,face:{normal:TH.Triangle.getNormal(pA,pB,pC,V(0,0,0)),materialIndex:mi}});}
+    return out.sort((a,b)=>a.distance-b.distance);};
   // the first surface along a ray that passes the test (hidden parts never; glass only when asked for)
   const cast0=(o,d,ok,glass)=>{rc.set(o,d.clone().normalize());rc.far=9;
-    for(const h of rc.intersectObjects(meshes,false)){const m=mt(h);if(!m||m.visible===false)continue;const gl=!!(m.transparent&&m.opacity<0.97);
+    for(const h of hitsOf()){const m=mt(h);if(!m||m.visible===false)continue;const gl=!!(m.transparent&&m.opacity<0.97);
       if(gl&&!glass)continue;if(ok&&!ok(h.point,gl,m))continue;const n=h.face?h.face.normal.clone().transformDirection(h.object.matrixWorld):d.clone().negate();return {p:h.point.clone(),n,gl,m};}
     return null;};
   // the rays are the slow part of building a cruiser (seconds): the first of each model casts them, the rest reuse what
@@ -10119,8 +10150,8 @@ function emBuild(A,T,root,parts,pb,key){
       const sv=BAKE.get(memo.bk);if(sv&&typeof sv==='string'){const V=(a,i)=>new TH.Vector3(a[i],a[i+1],a[i+2]);
         memo.list=JSON.parse(sv).map(e=>({o:V(e,0),d:V(e,3),g:!!e[6],r:e[7]?{p:V(e[7],0),n:V(e[7],3),gl:!!e[7][6],mi:e[7][7]}:null}));memo.done=true;memo.baked=true;}}catch(e){console.warn('em bake read',e);}}
   const cast=(o,d,ok,glass)=>{const i=ci++;const ol=o.clone().applyMatrix4(mInv),dl=d.clone().normalize().transformDirection(mInv);
-    if(memo&&memo.done){const q=memo.list[i];if(q&&q.o.distanceToSquared(ol)<1e-8&&q.d.distanceToSquared(dl)<1e-8&&q.g===!!glass){if(!q.r)return null;const m=mats[q.r.mi];
-        if(m)return {p:q.r.p.clone().applyMatrix4(RW),n:q.r.n.clone().transformDirection(RW),gl:q.r.gl,m};}}
+    if(memo&&memo.done){const q=memo.list[i];if(q&&q.o.distanceToSquared(ol)<1e-8&&q.d.distanceToSquared(dl)<1e-8&&q.g===!!glass){if(!q.r)return null;const m=mats[q.r.mi];   // (a lens on a material of its own is not in the list: nothing here asks for it)
+        return {p:q.r.p.clone().applyMatrix4(RW),n:q.r.n.clone().transformDirection(RW),gl:q.r.gl,m};}}
     const r=cast0(o,d,ok,glass);
     if(memo&&!memo.done)memo.list[i]={o:ol,d:dl,g:!!glass,r:r?{p:r.p.clone().applyMatrix4(mInv),n:r.n.clone().transformDirection(mInv),gl:r.gl,mi:mats.indexOf(r.m)}:null};
     return r;};
@@ -10319,7 +10350,7 @@ function buildCruiser(key,unitText,dep){
   trUnitMats();
   if(unitText)TRAFFIC.unitMats.unshift(trUnitMat(unitText));
   trLivery(A,T);tk('livery');
-  if(A.rbx)try{rbxLiveryCut(A);}catch(e){console.warn('livery cut '+key,e);}const parts=A.rbx?A.parts:cutPanels(A,T);tk('panels');
+  if(A.rbx)try{rbxLiveryCut(A,key+'|'+dept);}catch(e){console.warn('livery cut '+key,e);}const parts=A.rbx?A.parts:cutPanels(A,T);tk('panels');
   if(unitText)TRAFFIC.unitMats.shift();
   if(key==='crownvic_p71'&&!A.rbx)TPL.crownvic_p71={barMats:T.barMats};
   // the car's root, like a traffic car's root in the game (scale 1, metres); the model group sits inside it
@@ -12497,7 +12528,7 @@ function trVisual(a,paintHex){
   a.glow={head:[sp(G.head,F.x+0.05,F.y,-F.z+0.18,0.9),sp(G.head,F.x+0.05,F.y,F.z-0.18,0.9)],tail:[sp(G.tail,Rr.x-0.05,Rr.y,-Rr.z+0.15,0.5),sp(G.tail,Rr.x-0.05,Rr.y,Rr.z-0.15,0.5)],
     amb:[sp(G.amber,F.x+0.02,F.y-0.02,-F.z,0.45),sp(G.amber,F.x+0.02,F.y-0.02,F.z,0.45),sp(G.amber,Rr.x-0.03,Rr.y,-Rr.z,0.45),sp(G.amber,Rr.x-0.03,Rr.y,Rr.z,0.45)]};
   const pool=new TH.Mesh(G.poolGeo,G.pool);pool.position.set(F.x+0.6,0.05,0);pool.scale.set(16,1,6.5);pool.visible=false;pool.renderOrder=2;lodMat(G.pool);pool.lodD=[140,195];root.add(pool);a.glow.pool=pool;
-  a.root=root;a.mats=mats;a.full._skipHid=true;prox._skipHid=true;
+  a.root=root;a.mats=mats;a.full._skipHid=true;prox._skipHid=true;root._ownOnly=true;
 }
 function trSync(a,dt,force){
   const root=a.root,cx=TRCAM.position.x,cz=TRCAM.position.z,dc=Math.hypot(a.x-cx,a.z-cz);
@@ -15917,7 +15948,7 @@ function lodMat(m){if(m&&!Array.isArray(m)&&!(m.defines&&m.defines.LODF)){m.defi
 const _lodDM={};function lodDepth(skinned){const k=skinned?1:0;return _lodDM[k]||(_lodDM[k]=lodMat(new THREE.MeshDepthMaterial({depthPacking:THREE.RGBADepthPacking,skinning:!!skinned})));}
 function lodHook(R){const gl=R.getContext(),lp=gl.linkProgram,z=()=>gl.vertexAttrib4f(15,0,0,0,0);
   gl.linkProgram=function(p){gl.bindAttribLocation(p,15,'aFade');return lp.call(gl,p);};z();R.domElement.addEventListener('webglcontextrestored',z);
-  const r0=R.renderBufferDirect;R.renderBufferDirect=function(cam,sc,geo,mat,o,grp){if(o.isInstancedMesh&&instHidden(cam,o,sc===null))return;const sh=sc===null,A=sh?o.lodSh:o.lodA,D=sh?null:o.lodD;if(!A&&!D)return r0(cam,sc,geo,mat,o,grp);
+  const r0=R.renderBufferDirect;R.renderBufferDirect=function(cam,sc,geo,mat,o,grp){if(o.isInstancedMesh&&!FW.in&&instHidden(cam,o,sc===null))return;const sh=sc===null,A=sh?o.lodSh:o.lodA,D=sh?null:o.lodD;if(!A&&!D)return r0(cam,sc,geo,mat,o,grp);
     gl.vertexAttrib4f(15,A||0,D?D[0]:0,D?D[1]:0,0);r0(cam,sc,geo,mat,o,grp);z();};}
 /* three never culls an InstancedMesh (it doesn't know where the copies are), so every batch of trees, benches, bins and lamps
    was drawn in every pass: also into the shadow map of a street lamp that reaches 24 m. Here each batch gets one sphere round
@@ -15944,19 +15975,127 @@ function instHidden(cam,o,shadow){if(!ICULL.on||!o.count)return false;const ud=o
   return true;}
 /* a street lamp's or headlight's shadow map only looks at what could be in its light: the cars and people near it, and of the
    city the parts that reach it (kept while the light stays about where it is) */
-function shadowNear(R){const SM=R.shadowMap,s0=SM.render,kept=new WeakMap(),v=new THREE.Vector3();
+function shadowNear(R){let SM,s0;const kept=new WeakMap(),v=new THREE.Vector3();
   const reach=(g,p,far)=>g.children.filter(o=>{if(!o.isMesh||o.children.length||!o.geometry)return true;
     if(o.isInstancedMesh){if(o.userData.vegNear||o.instanceMatrix.usage!==THREE.StaticDrawUsage||!o.geometry.attributes.position)return true;const A=o.instanceMatrix.array,r=instGeoR(o.geometry);
       for(let i=0,q=0;i<o.count;i++,q+=16){const x=A[q+12]-p.x,y=A[q+13]-p.y,z=A[q+14]-p.z,d=far+r*instScale(A,q);if(!(x*x+y*y+z*z>d*d))return true;}return false;}
     if(!o.frustumCulled)return true;const G=o.geometry;if(!G.boundingSphere)G.computeBoundingSphere();v.copy(G.boundingSphere.center).applyMatrix4(o.matrixWorld);return !(v.distanceTo(p)>far+G.boundingSphere.radius*o.matrixWorld.getMaxScaleOnAxis());});
   const fixed=g=>{if(g.isMesh||g.children.length<100)return false;const E=g.matrixWorld.elements;for(let i=0;i<16;i++)if(E[i]!==(i%5?0:1))return false;return true;};
   const near=(l,sc)=>{const p=v.setFromMatrixPosition(l.matrixWorld).clone(),far=l.shadow.camera.far,out=[];let K=kept.get(l);if(!K||K.p.distanceToSquared(p)>9||performance.now()-K.t>4000)kept.set(l,K={p,t:performance.now(),g:new Map()});
-    for(const c of sc.children){if(!c.visible)continue;if(c._shR){const q=c.position;if(Math.hypot(q.x-p.x,q.y-p.y,q.z-p.z)>far+c._shR)continue;}
+    for(const c of sc.children){if(!c.visible||c===FW.box)continue;if(c._shR){const q=c.position;if(Math.hypot(q.x-p.x,q.y-p.y,q.z-p.z)>far+c._shR)continue;}
       else if(fixed(c)){let k=K.g.get(c);if(!k||k.n!==c.children.length)K.g.set(c,k={n:c.children.length,visible:true,layers:c.layers,children:reach(c,K.p,far+3.5)});out.push(k);continue;}
       out.push(c);}
     return {visible:true,layers:sc.layers,children:out};};
-  SM.render=function(L,sc,cm){if(!ICULL.on||!SM.enabled||sc!==scene||(!SM.autoUpdate&&!SM.needsUpdate))return s0.call(SM,L,sc,cm);const nu=SM.needsUpdate;
-    for(const l of L){if(!l.shadow.autoUpdate&&!l.shadow.needsUpdate)continue;SM.needsUpdate=nu;s0.call(SM,[l],l.isSpotLight?near(l,sc):sc,cm);}SM.needsUpdate=false;};}
+  // (three.js makes this part anew after the graphics card is reset)
+  const hook=()=>{SM=R.shadowMap;s0=SM.render;SM.render=function(L,sc,cm){if(!ICULL.on||!SM.enabled||sc!==scene||(!SM.autoUpdate&&!SM.needsUpdate))return s0.call(SM,L,sc,cm);const nu=SM.needsUpdate;
+    for(const l of L){if(!l.shadow.autoUpdate&&!l.shadow.needsUpdate)continue;SM.needsUpdate=nu;let q,H=null;if(FW.act){q={visible:true,layers:sc.layers,children:[]};H=fwShade(l,cm,q.children);}else q=l.isSpotLight?near(l,sc):sc;
+      s0.call(SM,[l],q,cm);if(H)for(const o of H)o._fwS=null;}SM.needsUpdate=false;};};hook();R.domElement.addEventListener('webglcontextrestored',hook);}
+/* THE FIXED WORLD. The city, the land and the plants never move, yet three.js prepares every piece of them from scratch for
+   every pass of every frame (where it is, its state, all its vertex arrays): that was more than half of a frame. Here they
+   are kept in a flat list. Each pass picks out what its camera or light can see; of the pieces that share a material the
+   first goes through three.js as usual, which sets everything up, and the rest are drawn straight after it with only their
+   own vertex arrays. The picture is the same. What doesn't fit (see-through pieces, lines, grass) is drawn the usual way. */
+const FW={on:true,ready:false,act:false,in:false,E:[],rest:[],G:[],sum:-1,V:[],T:[],box:new THREE.Object3D(),none:[],ep:0,ps:0,solo:{n:0},B:new Map(),S:new Map(),own:new WeakMap(),
+  pl:new Float64Array(24),fr:new THREE.Frustum(),m:new THREE.Matrix4(),mv:new Float32Array(16),mw:new Float32Array([1,0,0,0,0,1,0,0,0,0,1,0,0,0,0,1]),raw:0,gl:null,A:[],M:[],nm:0,turn:0,nb:1,wet:false,wetCam:null,hides:null};
+function fwFit(o){const m=o.material,g=o.geometry,O=THREE.Object3D.prototype;
+  if(!o.isMesh||o.isSkinnedMesh||o.children.length||!m||Array.isArray(m)||m.transparent||m.wireframe||m.isShaderMaterial||m.skinning||m.morphTargets||m.transmission>0||!g||!g.isBufferGeometry||g.isInstancedBufferGeometry||!g.attributes.position)return false;
+  if(o.onBeforeRender!==O.onBeforeRender||o.onAfterRender!==O.onAfterRender)return false;
+  const M=o.matrixWorld.elements;for(let i=0;i<12;i++)if(M[i]!==(i%5?0:1))return false;return !(o.isInstancedMesh&&(M[12]||M[13]||M[14]));}
+function fwBucket(M,k){let b=M.get(k);if(!b)M.set(k,b={L:[],n:0,ps:0});return b;}
+// what a piece is: again when its mesh, material or shadow material is swapped (the land's detail levels)
+function fwSet(e){const o=e.o,m=o.material;let g=o.geometry;
+  // every group of copies needs vertex arrays of its own: those that share a mesh get their own cover for it (same data)
+  if(e.inst&&FW.own.get(g)!==o){if(FW.own.has(g)){const h=new THREE.BufferGeometry();h.index=g.index;h.attributes=Object.assign({},g.attributes);h.groups=g.groups;h.drawRange=g.drawRange;h.boundingSphere=g.boundingSphere;h.boundingBox=g.boundingBox;h.userData=g.userData;ICULL.gr.set(h,instGeoR(g));o.geometry=g=h;}FW.own.set(g,o);}
+  e.geo=g;e.mat=m;e.rs=o.receiveShadow;e.cd=o.customDepthMaterial;e.up=false;const M=o.matrixWorld.elements;e.tx=M[12];e.ty=M[13];e.tz=M[14];e.pv=g.attributes.position.version;
+  if(!e.inst){if(!g.boundingSphere)g.computeBoundingSphere();const s=g.boundingSphere,c=s.center;e.x=c.x+e.tx;e.y=c.y+e.ty;e.z=c.z+e.tz;e.r=s.radius;}
+  const f=(e.inst?1:0)+(e.inst&&o.instanceColor?2:0)+(e.rs?4:0)+(g.attributes.color&&g.attributes.color.itemSize===4?8:0),side=m.shadowSide!=null?m.shadowSide:m.side===0?1:m.side===1?0:2;
+  e.b=fwBucket(FW.B,m.uuid+f+'|'+o.renderOrder);e.s=fwBucket(FW.S,(e.cd?e.cd.uuid:'')+(f&3)+'|'+side);}
+// where each copy is, and how far it reaches
+function fwCopies(e){const o=e.o,A=o.instanceMatrix.array,n=o.count,gr=instGeoR(e.geo);let C=e.C;if(!C||C.length<n*4)C=e.C=new Float32Array(n*4+(e.geo.attributes.position&&o.userData.vegNear?256:0));
+  let x0=1e9,y0=1e9,z0=1e9,x1=-1e9,y1=-1e9,z1=-1e9,ms=0;for(let i=0,p=0,q=0;i<n;i++,p+=16,q+=4){const x=A[p+12],y=A[p+13],z=A[p+14],r=gr*instScale(A,p);C[q]=x;C[q+1]=y;C[q+2]=z;C[q+3]=r;
+    if(x<x0)x0=x;if(x>x1)x1=x;if(y<y0)y0=y;if(y>y1)y1=y;if(z<z0)z0=z;if(z>z1)z1=z;if(r>ms)ms=r;}
+  e.n=n;e.iv=o.instanceMatrix.version;e.up=false;e.x=(x0+x1)/2;e.y=(y0+y1)/2;e.z=(z0+z1)/2;e.r=Math.hypot(x1-x0,y1-y0,z1-z0)/2+ms;const ud=o.userData;e.nc=!!ud.fx||(o.instanceMatrix.usage!==THREE.StaticDrawUsage&&!ud.vegNear)||!isFinite(e.r);}
+function fwScan(){const F=FW,E=[];ROOT.updateMatrixWorld(true);F.G.length=0;F.rest.length=0;let sum=0;
+  const walk=(g,par)=>{const gi=F.G.length;F.G.push({g,par,v:true});sum+=g.children.length;for(const o of g.children){if(!o.isMesh&&!o.isLine&&!o.isPoints&&o.children.length){walk(o,gi);continue;}
+      let e=o._fwE;if(e===undefined){if(fwFit(o)){e={o,gi,inst:!!o.isInstancedMesh,geo:null,mat:null,rs:false,cd:undefined,up:false,b:null,s:null,x:0,y:0,z:0,r:0,tx:0,ty:0,tz:0,C:null,n:-1,iv:-1,cv:-1,pv:0,nc:false};fwSet(e);}else e=null;o._fwE=e;}
+      if(e){e.gi=gi;E.push(e);}else F.rest.push(o,gi);}};
+  walk(ROOT,-1);F.E=E;F.sum=sum;}
+// at the start of a picture: which groups and pieces are showing, and what has been swapped since the last one
+function fwBegin(){const F=FW,G=F.G;let sum=0;for(let i=0;i<G.length;i++)sum+=G[i].g.children.length;if(sum!==F.sum)fwScan();
+  for(let i=0;i<G.length;i++){const q=G[i];q.v=q.g.visible&&(q.par<0||G[q.par].v);}
+  const V=F.V,E=F.E;let n=0;for(let i=0;i<E.length;i++){const e=E[i],o=e.o;if(!o.visible||!G[e.gi].v)continue;if(o.parent!==G[e.gi].g){F.sum=-1;continue;}
+    if(o.geometry!==e.geo||o.material!==e.mat||o.receiveShadow!==e.rs||o.customDepthMaterial!==e.cd||e.mat.transparent){if(!fwFit(o)){o._fwE=null;F.sum=-1;continue;}fwSet(e);}
+    if(e.inst){if(o.instanceMatrix.version!==e.iv||o.count!==e.n)fwCopies(e);const c=o.instanceColor;if(c&&c.version!==e.cv){e.cv=c.version;e.up=false;}if(!e.n)continue;}
+    else if(e.geo.attributes.position.version!==e.pv){e.pv=e.geo.attributes.position.version;e.up=false;}
+    V[n++]=e;}
+  F.nv=n;}
+const fwIn=(P,x,y,z,r)=>{for(let i=0;i<24;i+=4)if(P[i]*x+P[i+1]*y+P[i+2]*z+P[i+3]<-r)return false;return true;};
+function fwAny(e,P,lx,ly,lz,far,small){const C=e.C,wet=FW.wet;for(let q=0,N=e.n*4;q<N;q+=4){const x=C[q],y=C[q+1],z=C[q+2],r=C[q+3],dx=x-lx,dy=y-ly,dz=z-lz,R=small?far+r:far;if(dx*dx+dy*dy+dz*dz<=R*R&&fwIn(P,x,y,z,r)&&!(wet&&FW.hides(x,z,r)))return true;}return false;}
+// what one camera or light sees of it: the objects to hand to three.js (one for each material), each with its followers
+function fwPick(cam,fr,mask,shadow,H){const F=FW,V=F.V,P=F.pl,T=F.T,wet=F.wet=!shadow&&F.wetCam===cam&&!F.nohide;let nt=0;F.ps++;for(let i=0;i<6;i++){const q=fr.planes[i];P[i*4]=q.normal.x;P[i*4+1]=q.normal.y;P[i*4+2]=q.normal.z;P[i*4+3]=q.constant;}
+  const W=cam.matrixWorld.elements,lx=W[12],ly=W[13],lz=W[14],small=shadow&&cam.isPerspectiveCamera&&cam.far<=120;
+  for(let i=0;i<F.nv;i++){const e=V[i],o=e.o;if(!(o.layers.mask&mask)||(shadow&&!o.castShadow)||!e.mat.visible)continue;
+    if(e.inst){if(!e.nc){if(!fwIn(P,e.x,e.y,e.z,e.r)||wet&&F.hides(e.x,e.z,e.r))continue;const D=shadow?null:o.lodD;if((small||e.n<=500)&&!fwAny(e,P,lx,ly,lz,small?cam.far:D?D[1]:1e9,small))continue;}}
+    else if(o.frustumCulled&&(!fwIn(P,e.x,e.y,e.z,e.r)||wet&&F.hides(e.x,e.z,e.r)))continue;
+    if(!e.up){if(shadow)o._fwS=F.solo;else o._fwM=F.solo;H.push(o);continue;}
+    const b=shadow?e.s:e.b;if(b.ps!==F.ps){b.ps=F.ps;b.n=0;T[nt++]=b;}b.L[b.n++]=e;}
+  for(let i=0;i<nt;i++){const b=T[i],o=b.L[0].o;if(shadow)o._fwS=b;else o._fwM=b;H.push(o);}
+  return H;}
+/* the things that move (cars, people, props): their parts are gone over once a picture and what can be drawn is kept in one
+   list, instead of the camera and each light walking every hinge, wheel and bone of every car again */
+const fwDraws=o=>{let d=o._fwD;if(d===undefined)d=o._fwD=!!(o.isMesh||o.isLine||o.isPoints||o.isSprite||o.isLight||o.isLOD||o.isImmediateRenderObject);return d||(o.renderOrder!==0&&o.isGroup===true);};
+function fwParts(o,A,n){const c=o.children;for(let i=0;i<c.length;i++){const q=c[i];if(q.visible===false)continue;if(fwDraws(q))A[n++]=q;else if(q.children.length)n=fwParts(q,A,n);}return n;}
+const FWP=[];   // (what a thing that's out of the picture is made of, for its shadow)
+// whether something of this could be in what the planes P take in. Cars, people and helicopters say how far they reach; the shops'
+// insides and other big props are measured now and then (one a picture)
+function fwFar(c,P){let r=c._vwR;if(r===undefined)r=c._fwB;return r>0&&(!fwIn(P,c.position.x,c.position.y,c.position.z,r)||FW.wet&&FW.hides(c.position.x,c.position.z,r));}
+function fwSize(c){const M=c.matrixWorld.elements,X=M[12],Y=M[13],Z=M[14],v=ICULL.v;let r=0,n=0;const at=(x,y,z,m,q)=>{v.set(x,y,z).applyMatrix4(m);r=Math.max(r,Math.hypot(v.x-X,v.y-Y,v.z-Z)+q);};
+  const go=o=>{if(!o.visible||r>1e9)return;n++;if(o.isLight||o.isSprite||o.isPoints||o.isLine||o._skipHid)r=1e12;else if(o.isMesh&&o.geometry){const g=o.geometry,W=o.matrixWorld,ws=W.getMaxScaleOnAxis();if(!g.attributes.position||(!o.frustumCulled&&o.material.isShaderMaterial))r=1e12;
+      else if(o.isInstancedMesh){const A=o.instanceMatrix.array,q=instGeoR(g)*ws;for(let i=0,p=0;i<o.count;i++,p+=16)at(A[p+12],A[p+13],A[p+14],W,q*instScale(A,p));}
+      else{if(!g.boundingSphere)g.computeBoundingSphere();const s=g.boundingSphere;at(s.center.x,s.center.y,s.center.z,W,s.radius*ws);}}for(const q of o.children)go(q);};go(c);c._fwB=n>7&&r<1e9?r+3:0;return n>7;}
+function fwMoving(ch){const F=FW,A=F.A,M=F.M,P=F.pl;let n=0,k=0,big=0;const turn=(F.turn=(F.turn+1)%960)%F.nb;for(let i=0;i<ch.length;i++){const c=ch[i];if(c.visible===false)continue;if(c===F.box){A[n++]=c;continue;}
+    if(c._vwR===undefined&&c.children.length){if(c._fwB===undefined)c._fwC=fwSize(c);if(c._fwC&&big++===turn)fwSize(c);}
+    if(fwFar(c,P)){const m=M[k]||(M[k]={c:null,n:-1,L:[]});m.c=c;m.n=-1;k++;continue;}
+    const a=n;if(fwDraws(c))A[n++]=c;else if(c.children.length)n=fwParts(c,A,n);if(n===a)continue;
+    const m=M[k]||(M[k]={c:null,n:-1,L:[]}),L=m.L;let nc=0;for(let j=a;j<n;j++){const o=A[j];if(o.castShadow&&!o.isLight||o.children.length)L[nc++]=o;}
+    if(L.length>nc)L.length=nc;if(nc){m.c=c;m.n=nc;k++;}}
+  F.nb=Math.max(1,big);A.length=n;F.nm=k;for(let j=k;j<M.length;j++){M[j].c=null;M[j].L.length=0;}return A;}
+// what of it throws a shadow (worked out only when a light needs it)
+function fwCasts(m){const c=m.c,A=FWP,L=m.L;let n=0,nc=0;if(fwDraws(c))A[n++]=c;else if(c.children.length)n=fwParts(c,A,0);for(let j=0;j<n;j++){const o=A[j];if(o.castShadow&&!o.isLight||o.children.length)L[nc++]=o;A[j]=null;}if(L.length>nc)L.length=nc;m.n=nc;return nc;}
+function fwGone(ev){ev.target._fwv=null;}
+function fwRec(g,pid){const gl=FW.gl;let V=g._fwv;if(!V||V.ep!==FW.ep){if(V===undefined)g.addEventListener('dispose',fwGone);V=g._fwv={ep:FW.ep,m:{}};}
+  const ix=g.index,d=g.drawRange,c=ix?ix.count:g.attributes.position.count,s=Math.max(0,d.start),n=Math.max(0,Math.min(c,d.start+d.count)-s);
+  return V.m[pid]={vao:gl.getParameter(gl.VERTEX_ARRAY_BINDING),ix,po:g.attributes.position,t:ix?ix.array instanceof Uint32Array?gl.UNSIGNED_INT:gl.UNSIGNED_SHORT:0,s:ix?s*ix.array.BYTES_PER_ELEMENT:s,n};}
+const fwGet=(g,pid)=>{const V=g._fwv;if(!V||V.ep!==FW.ep)return null;const r=V.m[pid];return r&&r.ix===g.index&&r.po===g.attributes.position?r:null;};
+function fwHook(R){const F=FW,gl=F.gl=R.getContext(),r1=R.renderBufferDirect,rr=R.render;let I=R.info.render;R.domElement.addEventListener('webglcontextrestored',()=>{I=R.info.render;F.ep++;for(const e of F.E)e.up=false;});
+  R.renderBufferDirect=function(cam,sc,geo,mat,o,grp){const sh=sc===null,b=sh?o._fwS:o._fwM;if(!b){r1(cam,sc,geo,mat,o,grp);return;}
+    F.in=true;r1(cam,sc,geo,mat,o,grp);const P=R.properties.get(mat).currentProgram,pid=P.id,h=o._fwE;h.up=true;let tv=(fwGet(geo,pid)||fwRec(geo,pid)).vao;const N=b.n;
+    if(N>1){let U=null,cx=h.tx,cy=h.ty,cz=h.tz,moved=false,fade=false,bv=tv;const L=b.L;
+      for(let i=1;i<N;i++){const e=L[i],q=e.o,g=e.geo,r=fwGet(g,pid);
+        if(!r){// the first time with this shader: the long way, and its vertex arrays are remembered
+          if(moved){U.modelViewMatrix.cache[0]=NaN;if(U.modelMatrix)U.modelMatrix.cache[0]=NaN;moved=false;}if(bv!==tv){gl.bindVertexArray(tv);bv=tv;}
+          q.modelViewMatrix.multiplyMatrices(cam.matrixWorldInverse,q.matrixWorld);q.normalMatrix.getNormalMatrix(q.modelViewMatrix);r1(cam,sc,g,mat,q,grp);bv=tv=fwRec(g,pid).vao;cx=e.tx;cy=e.ty;cz=e.tz;fade=false;continue;}
+        if(r.n<=0)continue;
+        if(e.tx!==cx||e.ty!==cy||e.tz!==cz){cx=e.tx;cy=e.ty;cz=e.tz;moved=true;if(!U)U=P.getUniforms().map;const v=cam.matrixWorldInverse.elements,m=F.mv,w=F.mw;m.set(v);m[12]=v[0]*cx+v[4]*cy+v[8]*cz+v[12];m[13]=v[1]*cx+v[5]*cy+v[9]*cz+v[13];m[14]=v[2]*cx+v[6]*cy+v[10]*cz+v[14];
+          gl.uniformMatrix4fv(U.modelViewMatrix.addr,false,m);if(U.modelMatrix){w[12]=cx;w[13]=cy;w[14]=cz;gl.uniformMatrix4fv(U.modelMatrix.addr,false,w);}}
+        const A=sh?q.lodSh:q.lodA,D=sh?null:q.lodD;if(A||D){gl.vertexAttrib4f(15,A||0,D?D[0]:0,D?D[1]:0,0);fade=true;}else if(fade){gl.vertexAttrib4f(15,0,0,0,0);fade=false;}
+        if(bv!==r.vao){gl.bindVertexArray(r.vao);bv=r.vao;}
+        if(e.inst){const c=q.count;if(r.ix)gl.drawElementsInstanced(4,r.n,r.t,r.s,c);else gl.drawArraysInstanced(4,r.s,r.n,c);I.triangles+=r.n/3*c;}
+        else{if(r.ix)gl.drawElements(4,r.n,r.t,r.s);else gl.drawArrays(4,r.s,r.n);I.triangles+=r.n/3;}
+        I.calls++;F.raw++;}
+      if(fade)gl.vertexAttrib4f(15,0,0,0,0);if(bv!==tv)gl.bindVertexArray(tv);   // (as three.js left it)
+      if(moved){U.modelViewMatrix.cache[0]=NaN;if(U.modelMatrix)U.modelMatrix.cache[0]=NaN;}}
+    F.in=false;};
+  R.render=function(sc,cm,x,y){if(!F.on||!F.ready||F.act||sc!==scene)return rr.call(R,sc,cm,x,y);
+    fwBegin();if(cm.parent===null)cm.updateMatrixWorld();F.m.multiplyMatrices(cm.projectionMatrix,cm.matrixWorldInverse);F.fr.setFromProjectionMatrix(F.m);
+    const H=fwPick(cm,F.fr,cm.layers.mask,false,[]),hn=H.length,Q=F.rest,G=F.G;for(let i=0;i<Q.length;i+=2)if(Q[i].visible&&G[Q[i+1]].v)H.push(Q[i]);
+    const v=ROOT.visible,bx=F.box,au=sc.autoUpdate;if(bx.parent!==sc)sc.add(bx);const ch=sc.children;ROOT.visible=false;bx.visible=v;bx.children=H;F.act=true;
+    try{if(au)sc.updateMatrixWorld();sc.autoUpdate=false;sc.children=fwMoving(ch);return rr.call(R,sc,cm,x,y);}
+    finally{F.act=false;sc.children=ch;sc.autoUpdate=au;ROOT.visible=v;ROOT._stale=false;bx.children=F.none;bx.visible=false;for(let i=0;i<hn;i++)H[i]._fwM=null;}};}
+// the same for a light's shadow map: what of the fixed world is in its light, and the things that move
+function fwShade(l,cm,out){const F=FW,H=[],P=F.pl;l.shadow.updateMatrices(l);if(F.box.visible)fwPick(l.shadow.camera,l.shadow.getFrustum(),cm.layers.mask,true,H);else l.shadow.getFrustum().planes.forEach((q,i)=>{P[i*4]=q.normal.x;P[i*4+1]=q.normal.y;P[i*4+2]=q.normal.z;P[i*4+3]=q.constant;});
+  for(let i=0;i<F.nm;i++){const m=F.M[i],c=m.c,r=c._shR;if(r?!fwIn(P,c.position.x,c.position.y,c.position.z,r):r===undefined&&fwFar(c,P))continue;const n=m.n<0?fwCasts(m):m.n,L=m.L;for(let j=0;j<n;j++)out.push(L[j]);}
+  for(let i=0;i<H.length;i++)out.push(H[i]);return H;}
 window.BAY_SHD=[new THREE.Vector4(0,0,0,0)];   // x: how far the sun's shadows reach
 { const SC = THREE.ShaderChunk, copy = THREE.MeshStandardMaterial.prototype.copy;
   THREE.MeshStandardMaterial.prototype.copy = function (m) { copy.call(this, m); if (m.defines && m.defines.LODF) this.defines.LODF = 1; return this; };
@@ -15996,6 +16135,60 @@ window.BAY_SHD=[new THREE.Vector4(0,0,0,0)];   // x: how far the sun's shadows r
     if (!SC.lights_fragment_begin.includes(a)) console.warn('shadow edge: no match');
     SC.lights_fragment_begin = SC.lights_fragment_begin.replace(a, 'bayShEdge( ' + a + ', vDirectionalShadowCoord[ i ], length( vViewPosition ) )'); }
   ['standard', 'physical', 'phong', 'toon'].forEach(k => { const S = THREE.ShaderLib[k]; if (S) S.uniforms.bayShD = { value: window.BAY_SHD }; }); }
+/* LIGHT DATA, ONCE A PICTURE. Every lit material was sent all the lights again (the sun, up to eleven spot lights, 48 street
+   lamps, 24 police lights, the shadow maps' matrices: thousands of values, over a hundred times a frame). They're the same
+   for all of them, so they now go to the card once a picture, in one block that every lit shader reads from. A light that
+   doesn't reach a pixel is also skipped there instead of being worked out and coming to nothing. The picture is the same. */
+const LB = { on: (() => { try { const c = document.createElement('canvas'), g = c.getContext('webgl2'); if (!g) return false; const x = g.getExtension('WEBGL_lose_context'); if (x) x.loseContext(); return true; } catch (e) { return false; } })() };
+{ const SC = THREE.ShaderChunk, rp = (k, a, b) => { if (!SC[k].includes(a)) console.warn('light block: no match in ' + k + ': ' + a.slice(0, 60)); SC[k] = SC[k].split(a).join(b); };
+  if (!LB.on) SC.lights_pars_begin += '\n#define BAY_SUND directionalLights[ 0 ].direction\n#define BAY_SUNC directionalLights[ 0 ].color\n';
+  else {
+    const BLK = `#ifndef BAY_LB
+#define BAY_LB
+layout( std140 ) uniform BayLights {
+	vec4 bAmb; vec4 bShD; vec4 bDir[ 8 ]; vec4 bHemi[ 6 ]; vec4 bDirSh[ 4 ]; mat4 bDirM[ 2 ];
+	vec4 bPt[ 20 ]; vec4 bSpot[ 64 ]; vec4 bSpotSh[ 16 ]; mat4 bSpotM[ 8 ];
+	vec4 bEmP[ 24 ]; vec4 bEmD[ 24 ]; vec4 bEmC[ 24 ]; vec4 bLamp[ 48 ]; vec4 bLampC[ 48 ];
+};
+#define BAY_SUND bDir[ 0 ].xyz
+#define BAY_SUNC bDir[ 1 ].xyz
+#endif
+`, L = 'lights_pars_begin', I = 'UNROLLED_LOOP_INDEX';
+    rp(L, 'uniform vec3 ambientLightColor;\n', BLK); rp(L, 'uniform vec3 lightProbe[ 9 ];\n', '');
+    rp(L, 'uniform DirectionalLight directionalLights[ NUM_DIR_LIGHTS ];', 'DirectionalLight bayDir( const in int i ) { DirectionalLight l; l.direction = bDir[ i * 2 ].xyz; l.color = bDir[ i * 2 + 1 ].xyz; return l; }');
+    rp(L, 'uniform PointLight pointLights[ NUM_POINT_LIGHTS ];', 'PointLight bayPt( const in int i ) { PointLight l; vec4 a = bPt[ i * 2 ], b = bPt[ i * 2 + 1 ]; l.position = a.xyz; l.distance = a.w; l.color = b.xyz; l.decay = b.w; return l; }');
+    rp(L, 'uniform SpotLight spotLights[ NUM_SPOT_LIGHTS ];', 'SpotLight baySpot( const in int i ) { SpotLight l; vec4 a = bSpot[ i * 4 ], b = bSpot[ i * 4 + 1 ], c = bSpot[ i * 4 + 2 ]; l.position = a.xyz; l.distance = a.w; l.direction = b.xyz; l.decay = b.w; l.color = c.xyz; l.coneCos = c.w; l.penumbraCos = bSpot[ i * 4 + 3 ].x; return l; }');
+    rp(L, 'if ( angleCos > spotLight.coneCos ) {', 'if ( angleCos > spotLight.coneCos && spotLight.color != vec3( 0.0 ) && ( spotLight.distance <= 0.0 || lightDistance < spotLight.distance ) ) {');
+    rp(L, 'uniform HemisphereLight hemisphereLights[ NUM_HEMI_LIGHTS ];', 'HemisphereLight bayHemi( const in int i ) { HemisphereLight l; l.direction = bHemi[ i * 3 ].xyz; l.skyColor = bHemi[ i * 3 + 1 ].xyz; l.groundColor = bHemi[ i * 3 + 2 ].xyz; return l; }');
+    rp(L, '\nuniform vec4 lampW[48];\nuniform vec3 lampC[48];\n', '\n'); rp(L, '\nuniform vec4 emP[24];\nuniform vec4 emD[24];\nuniform vec4 emC[24];\n', '\n');
+    rp('lights_fragment_end', 'lampW[i]', 'bLamp[ i ]'); rp('lights_fragment_end', 'lampC[i]', 'bLampC[ i ].xyz'); rp('lights_fragment_end', 'emP[i]', 'bEmP[ i ]'); rp('lights_fragment_end', 'emD[i]', 'bEmD[ i ]'); rp('lights_fragment_end', 'emC[i]', 'bEmC[ i ]');
+    for (const k of ['lights_fragment_begin', 'lights_lambert_vertex']) { rp(k, 'pointLights[ i ]', 'bayPt( ' + I + ' )'); rp(k, 'spotLights[ i ]', 'baySpot( ' + I + ' )'); rp(k, 'directionalLights[ i ]', 'bayDir( ' + I + ' )'); rp(k, 'hemisphereLights[ i ]', 'bayHemi( ' + I + ' )');
+      rp(k, 'getAmbientLightIrradiance( ambientLightColor )', 'getAmbientLightIrradiance( bAmb.xyz )'); }
+    rp('lights_fragment_begin', 'irradiance += getLightProbeIrradiance( lightProbe, geometry );', ''); rp('lights_lambert_vertex', 'vIndirectFront += getLightProbeIrradiance( lightProbe, geometry );', ''); rp('lights_lambert_vertex', 'vIndirectBack += getLightProbeIrradiance( lightProbe, backGeometry );', '');
+    rp('lights_fragment_begin', 'RE_Direct( directLight, geometry, material, reflectedLight );', 'if ( directLight.visible ) { RE_Direct( directLight, geometry, material, reflectedLight ); }');
+    for (const k of ['lights_fragment_begin', 'shadowmask_pars_fragment']) { rp(k, 'spotLightShadows[ i ]', 'baySpotSh( ' + I + ' )'); rp(k, 'directionalLightShadows[ i ]', 'bayDirSh( ' + I + ' )'); }
+    const P = 'shadowmap_pars_fragment', sh = (T, f, a) => T + ' ' + f + '( const in int i ) { ' + T + ' s; vec4 a = ' + a + '[ i * 2 ]; s.shadowBias = a.x; s.shadowNormalBias = a.y; s.shadowRadius = a.z; s.shadowMapSize = ' + a + '[ i * 2 + 1 ].xy; return s; }';
+    rp(P, 'uniform DirectionalLightShadow directionalLightShadows[ NUM_DIR_LIGHT_SHADOWS ];', sh('DirectionalLightShadow', 'bayDirSh', 'bDirSh')); rp(P, 'uniform SpotLightShadow spotLightShadows[ NUM_SPOT_LIGHT_SHADOWS ];', sh('SpotLightShadow', 'baySpotSh', 'bSpotSh'));
+    rp(P, 'uniform vec4 bayShD[ 1 ];', ''); rp(P, 'bayShD[ 0 ]', 'bShD'); SC[P] = BLK + SC[P];
+    const V = 'shadowmap_pars_vertex'; rp(V, 'uniform mat4 directionalShadowMatrix[ NUM_DIR_LIGHT_SHADOWS ];', ''); rp(V, 'uniform mat4 spotShadowMatrix[ NUM_SPOT_LIGHT_SHADOWS ];', '');
+    rp(V, 'uniform DirectionalLightShadow directionalLightShadows[ NUM_DIR_LIGHT_SHADOWS ];', ''); rp(V, 'uniform SpotLightShadow spotLightShadows[ NUM_SPOT_LIGHT_SHADOWS ];', ''); SC[V] = BLK + SC[V];
+    const X = 'shadowmap_vertex'; rp(X, 'directionalLightShadows[ i ].shadowNormalBias', 'bDirSh[ ' + I + ' * 2 ].y'); rp(X, 'spotLightShadows[ i ].shadowNormalBias', 'bSpotSh[ ' + I + ' * 2 ].y'); rp(X, 'directionalShadowMatrix[ i ]', 'bDirM[ i ]'); rp(X, 'spotShadowMatrix[ i ]', 'bSpotM[ i ]'); } }
+// fills the block from three.js's own light state, the first time a lit material is drawn in a picture
+function lightBlock(R) { if (!LB.on || !R.capabilities.isWebGL2) return; const gl = R.getContext(), F = new Float32Array(328 * 4), r0 = R.render; let st, sm, buf = null, dirty = true, last = null, cur = null;
+  const v3 = (i, v, w) => { i *= 4; F[i] = v.x; F[i + 1] = v.y; F[i + 2] = v.z; F[i + 3] = w; }, c3 = (i, c, w) => { i *= 4; F[i] = c.r; F[i + 1] = c.g; F[i + 2] = c.b; F[i + 3] = w; };
+  const list = (A, i, n) => { for (let k = 0; k < n; k++) { const v = A[k]; i *= 4; F[i] = v.x; F[i + 1] = v.y; F[i + 2] = v.z; F[i + 3] = v.w === undefined ? 0 : v.w; i = i / 4 + 1; } };
+  const shad = (i, s) => { i *= 4; F[i] = s.shadowBias; F[i + 1] = s.shadowNormalBias; F[i + 2] = s.shadowRadius; F[i + 4] = s.shadowMapSize.x; F[i + 5] = s.shadowMapSize.y; };
+  const fill = u => { const A = u.ambientLightColor.value; F[0] = A[0]; F[1] = A[1]; F[2] = A[2]; F[4] = BAY_SHD[0].x; let q = u.directionalLights.value;
+    for (let i = 0; i < q.length && i < 4; i++) { v3(2 + i * 2, q[i].direction, 0); c3(3 + i * 2, q[i].color, 0); } q = u.hemisphereLights.value; for (let i = 0; i < q.length && i < 2; i++) { v3(10 + i * 3, q[i].direction, 0); c3(11 + i * 3, q[i].skyColor, 0); c3(12 + i * 3, q[i].groundColor, 0); }
+    q = u.directionalLightShadows.value; for (let i = 0; i < q.length && i < 2; i++) { shad(16 + i * 2, q[i]); F.set(u.directionalShadowMatrix.value[i].elements, (20 + i * 4) * 4); }
+    q = u.pointLights.value; for (let i = 0; i < q.length && i < 10; i++) { v3(28 + i * 2, q[i].position, q[i].distance); c3(29 + i * 2, q[i].color, q[i].decay); }
+    q = u.spotLights.value; for (let i = 0; i < q.length && i < 16; i++) { const l = q[i], k = 48 + i * 4; v3(k, l.position, l.distance); v3(k + 1, l.direction, l.decay); c3(k + 2, l.color, l.coneCos); F[(k + 3) * 4] = l.penumbraCos; }
+    q = u.spotLightShadows.value; for (let i = 0; i < q.length && i < 8; i++) { shad(112 + i * 2, q[i]); F.set(u.spotShadowMatrix.value[i].elements, (128 + i * 4) * 4); }
+    list(BAY_EMP, 160, 24); list(BAY_EMD, 184, 24); list(BAY_EMC, 208, 24); list(BAY_LAMPW, 232, 48); list(BAY_LAMPC, 280, 48);
+    if (!buf) { buf = gl.createBuffer(); gl.bindBuffer(gl.UNIFORM_BUFFER, buf); gl.bufferData(gl.UNIFORM_BUFFER, F.byteLength, gl.DYNAMIC_DRAW); gl.bindBufferBase(gl.UNIFORM_BUFFER, 0, buf); } else gl.bindBuffer(gl.UNIFORM_BUFFER, buf);
+    gl.bufferSubData(gl.UNIFORM_BUFFER, 0, F); };
+  const hook = () => { buf = null; dirty = true; last = cur = null; st = R.state; sm = st.setMaterial; st.setMaterial = function (m, cw) { if (dirty || m !== last) { last = m; const p = R.properties.get(m); if (p.needsLights === true) { const a = p.uniforms.spotLights.value; if (dirty || a !== cur) { fill(p.uniforms); dirty = false; cur = a; } } } sm(m, cw); }; }; hook(); R.domElement.addEventListener('webglcontextrestored', hook);
+  R.render = function (a, b, c, d) { dirty = true; try { return r0.call(R, a, b, c, d); } finally { dirty = true; } }; }
 { const SC = THREE.ShaderChunk;
   SC.fog_pars_vertex = SC.fog_pars_vertex.replace('#ifdef USE_FOG', '#ifdef USE_FOG\n\tvarying vec3 vFogV;');
   SC.fog_vertex = SC.fog_vertex.replace('#ifdef USE_FOG', '#ifdef USE_FOG\n\tvFogV = mvPosition.xyz;');
@@ -16135,7 +16328,7 @@ let renderer, scene, camera, sun, hemi, sky, pmrem, envRT = null, STARS = null, 
 const stage = $('stage');
 function initRenderer() {
   renderer = new TH.WebGLRenderer({ antialias: (() => { try { const s = JSON.parse(localStorage.getItem('bayshore.settings') || 'null'), g = s && s.gfx; return !(g ? g.post !== false : true); } catch (e) { return true; } })(), powerPreference: 'high-performance', stencil: false, logarithmicDepthBuffer: false });
-  lodHook(renderer);shadowNear(renderer);
+  lodHook(renderer);shadowNear(renderer);fwHook(renderer);lightBlock(renderer);
   renderer.setPixelRatio(Math.min(1.75, devicePixelRatio || 1));
   renderer.debug.checkShaderErrors = /[?&]debug/.test(location.search);   // (?debug: report shader errors)
   renderer.outputEncoding = TH.sRGBEncoding; renderer.toneMapping = TH.ACESFilmicToneMapping; renderer.toneMappingExposure = 0.55;
@@ -17563,7 +17756,7 @@ if (vEx.z > 0.5) {
   vec3 rdv = normalize(vViewPosition), V = vec3(dot(rdv, gTv), dot(rdv, gBv), max(dot(rdv, gNv), 0.03));
   vec3 Lt = vec3(0.0, 0.0, -1.0);
   #if NUM_DIR_LIGHTS > 0
-    Lt = vec3(dot(directionalLights[0].direction, gTv), dot(directionalLights[0].direction, gBv), dot(directionalLights[0].direction, gNv));
+    Lt = vec3(dot(BAY_SUND, gTv), dot(BAY_SUND, gBv), dot(BAY_SUND, gNv));
   #endif
   float G = vEx.z > 1.5 ? 4.6 : 0.0; bool sfr = vEx.z > 2.5 && st != 4.0 && vFac.y < G;
   float fl = 3.3, bay = 3.0, ww = 0.5, wh = 0.5, dep = 0.15, cy = 0.55;
@@ -19235,7 +19428,7 @@ function vegMaterial(o) {
     sh.vertexShader = sh.vertexShader.replace('#include <common>', '#include <common>' + VEG_VS_COMMON).replace('#include <project_vertex>', VEG_VS_PROJECT);
     if (!o.depth && o.translucent) sh.fragmentShader = sh.fragmentShader.replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
 #if NUM_DIR_LIGHTS > 0
-{ vec3 E = normalize(vViewPosition); float bl = pow(max(dot(-E, directionalLights[0].direction), 0.0), 3.0); totalEmissiveRadiance += diffuseColor.rgb * directionalLights[0].color * bl * ${o.translucent.toFixed(2)}; }
+{ vec3 E = normalize(vViewPosition); float bl = pow(max(dot(-E, BAY_SUND), 0.0), 3.0); totalEmissiveRadiance += diffuseColor.rgb * BAY_SUNC * bl * ${o.translucent.toFixed(2)}; }
 #endif`);
     if (!o.depth && o.spherical) sh.fragmentShader = sh.fragmentShader.replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n  normal = normalize(vNormal);');   // the canopy's own (rounded) normals on both faces
     m.userData.shader = sh;
@@ -19878,7 +20071,7 @@ vec3 objectTangent = vec3(1.0, 0.0, 0.0);
       .replace('#include <normal_fragment_begin>', '#include <normal_fragment_begin>\n  normal = normalize(vNormal);')
       .replace('#include <emissivemap_fragment>', `#include <emissivemap_fragment>
 #if NUM_DIR_LIGHTS > 0
-{ vec3 E = normalize(vViewPosition); float bl = pow(max(dot(-E, directionalLights[0].direction), 0.0), 2.5); totalEmissiveRadiance += diffuseColor.rgb * directionalLights[0].color * bl * 0.45 * vGT; }
+{ vec3 E = normalize(vViewPosition); float bl = pow(max(dot(-E, BAY_SUND), 0.0), 2.5); totalEmissiveRadiance += diffuseColor.rgb * BAY_SUNC * bl * 0.45 * vGT; }
 #endif`);
     m.userData.shader = sh;
   };
@@ -20419,7 +20612,7 @@ function perfWorld() {
   const t0 = performance.now(); let s = 0, mw = [0, 0];
   try { s = perfSignals(); } catch (e) { console.warn('perf signals', e); }
   try { mw = perfMergeWorld(); } catch (e) { console.warn('perf merge', e); }
-  ROOT.traverse(o => { o._skipHid = true; });   // the static world: its hidden pieces needn't be walked each frame
+  ROOT.traverse(o => { o._skipHid = true; }); FW.ready = true;   // the static world: its hidden pieces needn't be walked each frame
   console.log('perf world', (performance.now() - t0).toFixed(0), 'ms; signal lamps', s, '; pieces joined', mw[0], 'into', mw[1]);
 }
 
@@ -20567,7 +20760,7 @@ function applyGfx(){gautoInit();const g=CFG.gfx;Object.assign(TR.cfg.gfx,g);
   applyFog();
   // picture: Cinematic is the filmic tone curve, Classic a plainer linear one
   g$('gfps').hidden=!g.fps||MODE!=='play';
-  camera.updateProjectionMatrix();try{gfxApply();}catch(e){console.warn('gfx',e);}}
+  camera.updateProjectionMatrix();try{gfxApply();}catch(e){console.warn('gfx',e);}SHB.ask=true;}
 const VIEW={mul:1};
 function applyFog(){if(scene&&scene.fog&&todNow)scene.fog.density=todNow.fogD*VIEW.mul;}
 function applyPlay(){if(typeof NET!=='undefined'&&NET.on){applyFog();return;}const t=CFG.play.tod||'day';if(typeof applyTOD==='function'&&todName!==t)applyTOD(t);TR.setLights(t!=='day');applyFog();}
@@ -20852,7 +21045,7 @@ function dressDrivers(T){const out=[];if(T.police){try{dressOfficers(T);}catch(e
 --------------------------------------------------------------------------- */
 const PEOPLE=[];   // {R,name,img,g}
 let PV=null;       // the character preview: its own little renderer and scene
-function previewInit(){const cv=g$('charView');const r=new THREE.WebGLRenderer({canvas:cv,antialias:true,alpha:true,preserveDrawingBuffer:true});
+function previewInit(){const cv=g$('charView');const r=new THREE.WebGLRenderer({canvas:cv,antialias:true,alpha:true,preserveDrawingBuffer:true});lightBlock(r);
   r.setPixelRatio(Math.min(2,devicePixelRatio||1));r.outputEncoding=THREE.sRGBEncoding;r.toneMapping=THREE.ACESFilmicToneMapping;r.toneMappingExposure=0.9;
   const sc=new THREE.Scene(),cam=new THREE.PerspectiveCamera(28,1,0.1,50);cam.position.set(4.6,1.3,0);cam.lookAt(0,0.92,0);
   sc.add(new THREE.HemisphereLight(0xdfe8ff,0x3a3328,0.9));const k=new THREE.DirectionalLight(0xfff1dc,1.6);k.position.set(3,5,2);sc.add(k);
@@ -20896,18 +21089,17 @@ async function afterWorld(){
     // crash lookups for this model (so the first hit on one doesn't stall)
     try{const T=TR.templates()[keys[i]],seen=new Set(),pre=o=>{if(o.isMesh&&o.geometry&&o.geometry.attributes.position&&!seen.has(o.geometry)){seen.add(o.geometry);triCache(o.geometry);}};
       if(T&&T.grpP)T.grpP.traverse(pre);if(POOL[keys[i]])POOL[keys[i]].node.traverse(pre);}catch(e){console.warn('crash cache',e);}}
-  // spares of the two cruisers too (a police car you take becomes one of these)
-  BGB.q.push(...['crownvic_p71','explorer_piu13'].map(k=>({kind:'spare',key:k})));
+  // spares of the police cars too (a police car you take becomes one of these)
+  BGB.q.push(...COP_KEYS.map(k=>({kind:'spare',key:k})));
   try{wPreload();}catch(e){console.warn('police preload',e);}
   base+=LW.mine/100;
   loadSet('People for the streets',base);await frame16();try{pedPoolBuild(34);}catch(e){console.warn('people',e);}
   loadSet('Warming up the shaders',base);await frame16();
   await warmUp();
-  try{BAKE.prune();}catch(e){}
   loadSet('Ready',1);await frame16();
   // engine recordings in the background (traffic falls back to the synthesised engine until they arrive)
   try{['pentastar','crownvic'].forEach(n=>{});}catch(e){}
-  startMenu();}
+  startMenu();try{g6Icons();}catch(e){console.warn('icons',e);}}   // (the menu has set the time of day they're lit by)
 // compile every car's materials once, out of sight, so the first car on screen doesn't stall a frame
 async function warmUp(){try{applyGfx();}catch(e){console.warn('warm gfx',e);}const tmp=[];let all=[];const rdy0=REFL.ready;
   try{Object.values(TR.templates()).forEach(T=>{if(!T||!T.grp)return;const c=T.grp.clone();c.position.set(camera.position.x,-80,camera.position.z);scene.add(c);tmp.push(c);});
@@ -20917,12 +21109,13 @@ async function warmUp(){try{applyGfx();}catch(e){console.warn('warm gfx',e);}con
     const pg=new THREE.PlaneGeometry(0.5,0.5);[scratchTex(),crackTex()].forEach((tex,i)=>{const mat=i?new THREE.MeshBasicMaterial({map:tex,transparent:true,depthWrite:false,side:THREE.DoubleSide,polygonOffset:true,polygonOffsetFactor:-8,polygonOffsetUnits:-8})
       :new THREE.MeshStandardMaterial({map:tex,transparent:true,depthWrite:false,polygonOffset:true,polygonOffsetFactor:-4,polygonOffsetUnits:-4,roughness:0.6,metalness:0.2});const d=new THREE.Mesh(pg,mat);tmp.push(d);scene.add(d);});}catch(e){console.warn('warm crash',e);}
   try{spotWarm(tmp);}catch(e){console.warn('spot warm',e);}
-  try{HELI.spare=[0,1].map(()=>HELIMOD.buildPoliceHeli(HELIMOD.HELI_LIVERIES[0]));HELI.spare.forEach(o=>{scene.add(o.grp);tmp.push(o.grp);});
+  try{HELI.spare=[0,1].map(heliNew);HELI.tpl.grp.traverse(m=>{if(m.isMesh&&m!==HELI.tpl.blur)triCache(m.geometry);});HELI.spare.forEach(o=>{scene.add(o.grp);tmp.push(o.grp);});
     const fg=new THREE.BufferGeometry();[['position',3],['col',3],['al',1],['sz',1]].forEach(([k,n])=>fg.setAttribute(k,new THREE.BufferAttribute(new Float32Array(n),n)));const fp=new THREE.Points(fg,window.BAY_EMFL());fp.frustumCulled=false;scene.add(fp);tmp.push(fp);}catch(e){console.warn('police warm',e);}
   try{const cg=new THREE.PlaneGeometry(0.4,0.4);cg.setAttribute('color',new THREE.BufferAttribute(new Float32Array(12).fill(0.5),3));const pg=new THREE.PlaneGeometry(0.4,0.4),tx=canvasTex(4,4,()=>{}),put=o=>{scene.add(o);tmp.push(o);return o;},grp=o=>{const G=new THREE.Group();G.add(o);put(G);return o;};
     grp(new THREE.Mesh(cg,lodMat(new THREE.MeshStandardMaterial({vertexColors:true,roughness:0.5,metalness:0.25,side:THREE.DoubleSide}))));
     grp(new THREE.Mesh(pg,lodMat(new THREE.MeshStandardMaterial({roughness:0.32,metalness:0.45,side:THREE.DoubleSide}))));
     grp(new THREE.Mesh(pg,lodMat(new THREE.MeshBasicMaterial({map:tx,transparent:true,depthWrite:false}))));
+    {const tm=canvasTex(4,4,()=>{});tm.encoding=THREE.sRGBEncoding;const dm=o=>grp(new THREE.Mesh(pg,lodMat(new THREE.MeshStandardMaterial(Object.assign({map:tm,transparent:true,depthWrite:false,roughness:0.32,metalness:0.35,polygonOffset:true},o)))));dm({emissive:new THREE.Color(0xffffff),emissiveMap:tm,emissiveIntensity:0});dm({});}   // (a cruiser's markings, far off)
     grp(new THREE.Sprite(new THREE.SpriteMaterial({map:tx,transparent:true,blending:THREE.AdditiveBlending,depthWrite:false})));
     {const G=new THREE.Group();blobFor(G,0.5,0.5,true);blobFor(G,0.5,0.5,false);put(G);}
     beamsSetup();if(BEAM.mat)grp(new THREE.Mesh(BEAMGEO_X,BEAM.mat));}catch(e){console.warn('night warm',e);}
@@ -20934,18 +21127,43 @@ async function warmUp(){try{applyGfx();}catch(e){console.warn('warm gfx',e);}con
   // queue every version the game will draw with: straight to the screen, into the post-processing buffer, and the cars
   // with their live reflection
   REFL.ready=!!REFL.rt;   // (the picture isn't drawn yet, but the shaders that use it can be built; before this they were skipped)
-  const queue=()=>{shaderQueue();if(REFL.rt){all.forEach(o=>reflMats(o,true));shaderQueue();}};queue();
+  const queue=()=>{SHB.done.add(shaderSig());shaderHold(()=>{shaderQueue();if(REFL.rt){all.forEach(o=>reflMats(o,true));shaderQueue();}});};queue();
   // the lights differ between day and night, and each needs its own shaders: the other set now, not at the first nightfall
   const T0=todNow;try{if(!(T0&&T0.lamps>0)){todNow=TOD.night;try{beamsStep(1);lpoolStep(1);lglowStep();}catch(e){console.warn('night warm',e);}finally{todNow=T0;}}
     lightsSync(!(T0&&T0.lamps>0));if(REFL.rt)all.forEach(o=>reflMats(o,false));queue();}finally{lightsSync();try{beamsStep(1);lpoolStep(1);lglowStep();}catch(e){}}queue();}catch(e){console.warn('warm queue',e);}
-  await shaderWait('Warming up the shaders');
+  try{await shaderWait('Warming up the shaders',180000);}finally{shaderFill();}
   // then one real frame (uploads the geometry and textures, builds the shadow shaders) and one through the post chain
   try{if(CFG.gfx.post&&POST&&POST.c)renderFrame();else renderer.render(scene,camera);}catch(e){console.warn('warm frame',e);}
   REFL.ready=rdy0;try{if(REFL.rt)all.forEach(o=>reflMats(o,true));}catch(e){}
   try{fxWarm(false);}catch(e){}try{if(DMG.shards)DMG.shards.count=0;if(REFL.rt)tmp.forEach(c=>reflMats(c,false));tmp.forEach(c=>scene.remove(c));[...Object.values(POOL),...Object.values(SPARE)].forEach(v=>{v.node.visible=false;v.node.position.set(0,-200,0);});sparkSprite();}catch(e){console.warn(e);}}
 // queue the compiles for everything visible, for where the game draws: the post-processing buffer, or the screen when
 // post-processing is off (no drawing, no waiting)
-function shaderQueue(){const rt=CFG.gfx.post&&POST&&POST.c&&POST.c.renderTarget1;if(!rt)renderer.compile(scene,camera);if(rt){const was=renderer.getRenderTarget();renderer.setRenderTarget(rt);try{renderer.compile(scene,camera);}finally{renderer.setRenderTarget(was);}}}
+/* Building the shaders side by side. three.js asks every new shader for the list of its inputs the moment it is made, and the
+   graphics driver can only answer when that shader is finished: so they were built one after the other, with everything
+   frozen meanwhile (minutes, the first time after an update). While they are being queued that question is put off; the
+   driver works on several at a time, the loading screen keeps moving, and the lists are filled in when they're done. */
+const SHB={mats:new Set(),n:0,ask:false,busy:null,at:0,done:new Set(),todo:[]};
+function shaderHold(fn){const R=renderer,gl=R.getContext(),Z=R.properties,g0=gl.getProgramParameter,z0=Z.get;if(!gl.getExtension('KHR_parallel_shader_compile'))return fn();
+  gl.getProgramParameter=function(p,k){if(k===gl.ACTIVE_UNIFORMS){SHB.n++;return 0;}return g0.call(gl,p,k);};Z.get=function(o){if(o&&o.isMaterial)SHB.mats.add(o);return z0(o);};
+  try{return fn();}finally{delete gl.getProgramParameter;Z.get=z0;}}
+function shaderFill(){const R=renderer,gl=R.getContext();if(!SHB.n)return;SHB.n=0;let C=null;for(const p of R.info.programs){const U=p.getUniforms();C=U.constructor;if(U.seq.length)continue;const q=new C(gl,p.program);U.seq.push(...q.seq);Object.assign(U.map,q.map);}
+  SHB.mats.forEach(m=>{const p=R.properties.get(m);if(p.currentProgram&&p.uniforms)p.uniformsList=C.seqWithValue(p.currentProgram.getUniforms().seq,p.uniforms);});SHB.mats.clear();}
+/* A change of the graphics settings (yours, or the automatic tuning's), or the first nightfall after one, needs other shaders
+   for almost everything. They're queued side by side as well, and the picture waits for them with the menus still working: the
+   whole game stood still for half a minute and more while they were built one after the other. */
+const shaderSig=()=>[LT.key,renderer.shadowMap.enabled,renderer.shadowMap.type,renderer.toneMapping,!!(POST&&POST.c),!!REFL.rt,!!(POST&&POST.c||WREF.rt)].join('|');
+function shaderNote(s){const t=g$('toast');if(!t)return;clearTimeout(toastT);t.classList.remove('fade');t.textContent=s;t.hidden=!s;}
+// everything that can be on the screen: what's in the world now, and the cars and the helicopter that aren't out just now
+function shaderAll(){shaderQueue();const X=[];for(const T of Object.values(TR.templates()))if(T&&T.grp){X.push(T.grp);if(T.grpP)X.push(T.grpP);}for(const v of [...Object.values(POOL),...Object.values(SPARE)])if(v&&v.node&&!v.node.parent)X.push(v.node);if(HELI.tpl)X.push(HELI.tpl.grp);
+  shaderFor(X);if(REFL.rt&&REFL.ready){X.forEach(o=>reflMats(o,true));shaderFor(X);X.forEach(o=>reflMats(o,false));reflAssignAll();}}
+// true while they're being built (nothing is drawn then)
+function shaderTurn(now){const S=SHB,gl=renderer.getContext();
+  if(S.ask){S.ask=false;const k=shaderSig(),x=gl.getExtension('KHR_parallel_shader_compile');if(x&&!S.done.has(k)&&!gl.isContextLost()){S.done.add(k);S.busy=x;S.at=now;try{shaderHold(shaderAll);}catch(e){console.warn('shader queue',e);}S.todo=(renderer.info.programs||[]).slice();S.n0=0;}}
+  if(!S.busy)return false;if(!gl.isContextLost())S.todo=S.todo.filter(q=>q.program&&!gl.getProgramParameter(q.program,S.busy.COMPLETION_STATUS_KHR));else S.todo.length=0;
+  const left=S.todo.length;if(!S.n0)S.n0=left;if(left&&now-S.at<120000){if(now-S.at>300)shaderNote('Getting the new graphics ready ('+(S.n0-left)+' of '+S.n0+')');return true;}
+  S.busy=null;try{shaderFill();}catch(e){console.warn('shader lists',e);}if(S.n0)shaderNote('');return false;}
+function shaderQueue(){const rt=CFG.gfx.post&&POST&&POST.c&&POST.c.renderTarget1,L=[rt||null],was=renderer.getRenderTarget();if(!rt&&(WREF.rt||REFL.rt))L.push(WREF.rt||REFL.rt);   // (with the effects off the world goes straight to the screen, but the reflections don't: they need both kinds)
+  try{for(const q of L){renderer.setRenderTarget(q);renderer.compile(scene,camera);}}finally{renderer.setRenderTarget(was);}}
 // wait for the driver to finish the queued ones, a frame at a time (the loading screen keeps moving); without the
 // extension the first draw waits instead
 async function shaderWait(label,max){const gl=renderer.getContext(),ext=gl.getExtension('KHR_parallel_shader_compile');if(!ext)return;const t0=performance.now(),P=renderer.info.programs||[];
@@ -21412,7 +21630,7 @@ function repairVehicle(v){v.nwDl=[];v.nwSl=[];v.nwGm=0;v.uid=null;   // (online:
   {const u=v.m.shell.userData;if(u._lq&&v.m.shell.quaternion.equals(u._lq)){v.m.shell.quaternion.copy(u._bq);v.m.shell.position.y=u._by;}u._lq=null;}const ph=v.ph;Object.assign(ph,{u:0,v:0,yr:0,omega:0,omegaF:0,steer:0,thr:0,brk:0,state:'P',gear:0,parked:true,ai:true});ph.in={thr:0,brk:0,steer:0,hand:0};
   if(ph.susp)Object.assign(ph.susp,{f:0,r:0,vf:0,vr:0,roll:0,vroll:0});if(ph.hds){ph.hds.ready=false;ph.hds.si=ph.hds.sv=0;ph.hdAir=false;ph.tc=!!ph.HQ.tcs;v.hdOn=false;}v.pvx=v.pvz=null;v.vy_=null;v.alive=true;}
 function removeVehicle(v){if(!v)return;if(DRIVE===v)stopDriving();alarmStop(v);v.alive=false;if(VEH===v)VEH=null;const i=CARS.indexOf(v);if(i>=0)CARS.splice(i,1);refreshExtra();
-  repairVehicle(v);v.alive=false;v.node.visible=false;v.node.position.set(0,-200,0);if(v.pool==='spare')SPARE[v.key]=v;else POOL[v.key]=v;}
+  repairVehicle(v);v.alive=false;v.node.visible=false;v.node.position.set(0,-200,0);if(v.pool==='spare'){if(SPARE[v.key]&&SPARE[v.key]!==v)carDispose(v);else SPARE[v.key]=v;}else POOL[v.key]=v;}
 
 /* where to leave it: the kerb of a street a block or so away, out of sight if possible, never in a junction */
 function deliverySpot(v){const P=ME.it.pl,M=TR.map();let best=null,bs=-1e9;
@@ -22328,26 +22546,33 @@ const wheelDrop=(v,i)=>v.wGone&&v.wGone[i]?0.3:0;
    passenger side), five seconds under the column with the wires, and it runs. Alarm and hazards for about 30 s.
 --------------------------------------------------------------------------- */
 const SPARE={};          // one more of every model, built while loading: the car you break into becomes one of these
-/* cars built in the background: one at a time, a moment apart, only when nothing is going on (the menu, or walking about
-   with no police after you). What gets built: the spares of the two police cars, and the spare of a car you're walking up
-   to (taking it then swaps the traffic car for it without a stall). At most 8 spares are kept; the oldest unused go. */
-const BGB={q:[],t:0,seen:0,order:[]};
-function bgBuildStep(dt){BGB.t-=dt;if(BGB.t>0||TESTMODE&&!window.BGB_TEST)return;
+/* cars built in the background: one at a time, a moment apart, only when nothing is going on (the menu and the screens after it, or walking about
+   with no police after you). What gets built: the spares of the police cars, and the spare of a car you're walking up
+   to (taking it then swaps the traffic car for it without a stall). At most 10 spares are kept; the oldest unused go. */
+// outside the game itself: a spare of any model that has none
+function bgMore(){for(const k of TR.models.concat(COP_KEYS))if(!SPARE[k]&&TR.templates()[k]&&!BGB.bad.has(k)){BGB.bad.add(k);return {kind:'spare',key:k};}return null;}
+const BGB={q:[],t:0,seen:0,order:[],tc:[],bad:new Set()};
+function bgBuildStep(dt){for(const t=performance.now();BGB.tc.length&&performance.now()-t<2;)triCache(BGB.tc.pop());BGB.t-=dt;if(BGB.t>0||TESTMODE&&!window.BGB_TEST)return;
   if(MODE==='play'){if(WANT.stars>0||(ME.car&&(BGB.q[0]&&BGB.q[0].kind!=='tpl'||Math.abs((ME.car.ph&&ME.car.ph.u)||0)>3))||(WP.fireT!=null&&WP.fireT<3))return;
     // the car you're walking up to
     BGB.seen-=dt;if(BGB.seen<=0&&ME.it){BGB.seen=0.5;const P=ME.it.pl;let best=null,bd=22;for(const a of TR.cars()){const k=a.tpl&&a.tpl.key;if(!k)continue;const d=Math.hypot(a.x-P.x,a.z-P.z);if(d<bd){bd=d;best=k;}}
       if(best&&!SPARE[best]&&!BGB.q.some(j=>j.key===best))BGB.q.unshift({kind:'spare',key:best});}}
-  else if(MODE!=='menu')return;
-  const j=BGB.q.shift();if(!j)return;BGB.t=MODE==='menu'?0.25:1.2;
+  else if(MODE!=='menu'&&MODE!=='chars'&&MODE!=='spawn')return;
+  const j=BGB.q.shift()||(MODE==='play'?null:bgMore());if(!j){if(!BGB.pruned){BGB.pruned=true;try{BAKE.prune();}catch(e){}}return;}BGB.t=MODE==='play'?1.2:0.25;
   if(j.kind==='tpl'){if(TR.templates()[j.key])return;try{TR.buildTemplate(j.key);bgTplReady(j.key);}catch(e){console.warn('car '+j.key,e);}return;}
-  if(j.kind==='spare'&&!SPARE[j.key]){try{spareBuild(j.key);BGB.order.push(j.key);}catch(e){console.warn('spare '+j.key,e);}
-    while(BGB.order.length>8){const k=BGB.order.shift(),v=SPARE[k];if(!v||['crownvic_p71','explorer_piu13'].includes(k)&&BGB.order.length<12){if(v)BGB.order.push(k);continue;}delete SPARE[k];carDispose(v);}}}
+  if(j.kind==='spare'&&!SPARE[j.key]){try{spareBuild(j.key);BGB.order=BGB.order.filter(k=>k!==j.key);BGB.order.push(j.key);}catch(e){console.warn('spare '+j.key,e);}
+    while(BGB.order.length>10){const k=BGB.order.shift(),v=SPARE[k];if(!v||COP_KEYS.includes(k)&&BGB.order.length<12){if(v)BGB.order.push(k);continue;}delete SPARE[k];carDispose(v);}}}
 // a model built after loading: shadows set, crash lookups made and its shaders compiled out of sight, before traffic uses it
 function bgTplReady(key){const T=TR.templates()[key];if(!T)return;try{[T.grp,T.grpP].forEach(g=>{if(g)castShadowsFix(g,0.45);});}catch(e){}
   try{const seen=new Set();(T.grpP||T.grp).traverse(o=>{if(o.isMesh&&o.geometry&&o.geometry.attributes.position&&!seen.has(o.geometry)){seen.add(o.geometry);triCache(o.geometry);}});}catch(e){}
-  try{const c=T.grp.clone();c.position.set(camera.position.x,-80,camera.position.z);scene.add(c);c.updateMatrixWorld(true);if(REFL.rt)reflMats(c,true);renderer.compile(scene,camera);if(REFL.rt)reflMats(c,false);scene.remove(c);}catch(e){console.warn('compile '+key,e);}}
+  try{texReady(T.grp);texReady(T.grpP);}catch(e){console.warn('pictures '+key,e);}
+  try{const c=T.grp.clone();c.position.set(camera.position.x,-80,camera.position.z);scene.add(c);c.updateMatrixWorld(true);scene.remove(c);shaderFor([c]);if(REFL.rt){reflMats(c,true);shaderFor([c]);reflMats(c,false);}}catch(e){console.warn('compile '+key,e);}}
+// its pictures go to the graphics card now (a big one takes 50 ms), not in the frame it first comes into view
+function texReady(g){if(g)g.traverse(o=>{if(o.material)for(const m of Array.isArray(o.material)?o.material:[o.material])for(const k of ['map','normalMap','emissiveMap','roughnessMap','metalnessMap','alphaMap']){const t=m&&m[k],i=t&&t.isTexture&&t.image;if(i&&t.version>0&&i.complete!==false)renderer.initTexture(t);}});}
+// (this used to go through every object in the city, and for the wrong picture: a freeze for every model, and shaders nothing used)
+function shaderFor(list){const L=[],ch=scene.children;scene.traverseVisible(o=>{if(o.isLight)L.push(o);});scene.children=L.concat(list);try{shaderQueue();}finally{scene.children=ch;}}
 function carDispose(v){try{scene.remove(v.node);v.node.traverse(o=>{if(o.geometry&&o.geometry.dispose&&!o.userData.shared)o.geometry.dispose();});}catch(e){}}
-function spareBuild(key){const v=buildVehicle(key);if(!v)return null;v.pool='spare';v.node.visible=false;v.node._skipHid=true;v.node.position.set(0,-200,0);SPARE[key]=v;return v;}
+function spareBuild(key){const v=buildVehicle(key);if(!v)return null;BGB.bad.delete(key);try{texReady(v.node);v.node.traverse(o=>{if(o.isMesh&&o.geometry&&o.geometry.attributes.position)BGB.tc.push(o.geometry);});}catch(e){console.warn('pictures '+key,e);}v.pool='spare';v.node.visible=false;v.node._skipHid=true;v.node.position.set(0,-200,0);SPARE[key]=v;return v;}
 function takeSpare(key){let v=SPARE[key];
   if(!v){// that model's spare is out: take back one you've left somewhere out of sight, or (rarely) build another
     const old=CARS.find(c=>c.pool==='spare'&&c.key===key&&c!==DRIVE&&c!==ME.car&&!TR.seen(c.ph.x,c.ph.z,3));
@@ -23759,7 +23984,7 @@ html body #ggps.g6 .g6da{width:84px;background:#3fd9c6;display:flex;align-items:
 
 /* ---------------------------------------------------------------- icons */
 // the guns and melee weapons, photographed once from the side against nothing (muzzle to the right), for the cards
-function g6Icons(){if(G6.icoDone||!renderer||!ME.it)return;G6.icoDone=true;
+function g6Icons(){if(G6.icoDone||!renderer)return;G6.icoDone=true;   // (as the menu opens: four seconds into the game it stopped everything for a quarter of a second)
   const R=renderer,W=384,H=192,rt=new THREE.WebGLRenderTarget(W,H);rt.texture.encoding=THREE.sRGBEncoding;
   const sc=new THREE.Scene();sc.add(new THREE.HemisphereLight(0xffffff,0x3a3c44,1.25));const dl=new THREE.DirectionalLight(0xffffff,1.5);dl.position.set(0.4,1,0.9);sc.add(dl);
   const dl2=new THREE.DirectionalLight(0xbfd8ff,0.6);dl2.position.set(-0.6,0.3,-0.8);sc.add(dl2);try{if(scene.environment)sc.environment=scene.environment;}catch(e){}
@@ -24020,7 +24245,7 @@ function g6Dir(t,dist){const el=g$('ggps');if(!el)return;g6css();if(!el.classLis
 function g6Blur(on){try{const c=renderer.domElement;c.style.filter=on?'blur(12px) brightness(.68) saturate(.85)':'';const m=g$('gmini');if(m)m.style.filter=on?'blur(8px) brightness(.7)':'';}catch(e){}}
 /* ---------------------------------------------------------------- every frame */
 function g6Frame(dt){{const iv=g$('g6inv');if(iv&&!WP.wheel&&!iv.hidden)iv.hidden=true;const want=!!WP.wheel||UI.open==='trunk'||UI.open==='loadout';if(G6.blur!==want){G6.blur=want;g6Blur(want);}}try{g6TrunkStep();}catch(e){console.warn('trunk',e);}try{g6PromptDraw();}catch(e){console.warn('prompts',e);}try{g6VehHud();}catch(e){}
-  if(MODE==='play'&&ME.it){G6.playT+=dt;if(!G6.icoDone&&G6.playT>4)try{g6Icons();}catch(e){console.warn('icons',e);G6.icoDone=true;}}}
+  if(MODE==='play'&&ME.it){G6.playT+=dt;if(!G6.icoDone&&G6.playT>4&&!SHB.busy)try{g6Icons();}catch(e){console.warn('icons',e);G6.icoDone=true;}}}
 
 function sndWheel(tick){if(!sndOK())return;const t=DAC.currentTime;if(tick)burst(t,0.015,3200,4,0.06);else burst(t,0.08,1800,0.8,0.05,'highpass');}
 
@@ -28955,7 +29180,28 @@ const HELI_LIVERIES=[
   {name:'Black and white',top:0xf1f1ee,low:0x0f1012,stripe:0x9b1d20,textLow:'#f1f1ee',textBoom:'#0f1012'},
   {name:'Sheriff green',top:0xf0f0ea,low:0x1e4a30,stripe:0xc9a23a,textLow:'#f0f0ea',textBoom:'#1e4a30'},
   {name:'All navy',top:0x1a2b52,low:0x101a33,stripe:0xc9a23a,textLow:'#f2f3f0',textBoom:'#f2f3f0',boomLow:false,finLow:false}];
-return {buildPoliceHeli,HELI_LIVERIES,HPX};})();
+/* the helicopter as few pieces: whatever doesn't move or light up by itself is put together with the rest of its material (it was
+   drawn in some 215 pieces, again for the moon's shadow and again in the water: a good part of a five-star chase's frame).
+   The windows stay separate panes, since they are shot out one by one. */
+function heliPack(o){const root=o.grp,body=root.children[0].children[0],s=new THREE.Vector3(),own=new Set(Object.values(o.M));root.updateMatrixWorld(true);
+  root.traverse(m=>{if(!m.isMesh||!m.castShadow)return;const g=m.geometry;if(!g.boundingSphere)g.computeBoundingSphere();m.getWorldScale(s);if(g.boundingSphere.radius*Math.max(s.x,s.y,s.z)<0.25)m.castShadow=false;});   // (small pieces throw no shadow you'd see)
+  const lit=new Set([o.blur,o.beacon,o.tailStrobe,...o.strobes]),hubs=new Set([body,o.rotor,o.tailRotor,...o.parts.filter(p=>/sliding door/.test(p.name)).map(p=>p.pivot)]),B=new Map(),gone=[];
+  const sig=m=>own.has(m)||m.map||m.transparent?m.uuid:[m.type,m.color.getHex(),m.roughness,m.metalness,m.side,m.emissive?m.emissive.getHex():'',m.emissiveIntensity,m.clearcoat,m.clearcoatRoughness,m.envMapIntensity,m.opacity].join();
+  const put=(hub,m,mat,start,count)=>{const g=m.geometry,pane=mat===o.M.glass,k=[hub.id,pane?m.id:'',sig(mat),m.castShadow,m.receiveShadow,m.renderOrder].join('|');let b=B.get(k);if(!b)B.set(k,b={hub,mat,m,L:[],n:0,v:0,uv:!!mat.map});
+    const P=g.attributes.position.count,I=g.index,map=new Int32Array(P).fill(-1),ix=new Uint32Array(count);let v=0;for(let i=0;i<count;i++){const q=I?I.getX(start+i):start+i;if(map[q]<0)map[q]=v++;ix[i]=map[q];}b.L.push({m,map,ix,v});b.n+=count;b.v+=v;};
+  root.traverse(m=>{if(!m.isMesh||lit.has(m))return;let hub=m;while(hub&&!hubs.has(hub))hub=hub.parent;if(!hub)return;const g=m.geometry,all=g.index?g.index.count:g.attributes.position.count;gone.push(m);
+    if(Array.isArray(m.material))g.groups.forEach(q=>{const mat=m.material[q.materialIndex];if(mat&&mat.visible)put(hub,m,mat,q.start,q.count);});else if(m.material.visible)put(hub,m,m.material,0,all);});
+  const made=[],inv=new THREE.Matrix4(),rel=new THREE.Matrix4(),nm=new THREE.Matrix3(),w=new THREE.Vector3();
+  for(const b of B.values()){const P=new Float32Array(b.v*3),N=new Float32Array(b.v*3),U=b.uv?new Float32Array(b.v*2):null,X=b.v>65535?new Uint32Array(b.n):new Uint16Array(b.n);let v0=0,i0=0;inv.copy(b.hub.matrixWorld).invert();
+    for(const e of b.L){const g=e.m.geometry,p=g.attributes.position,n=g.attributes.normal,u=g.attributes.uv;rel.multiplyMatrices(inv,e.m.matrixWorld);nm.getNormalMatrix(rel);const flip=rel.determinant()<0;
+      for(let q=0;q<e.map.length;q++){const d=e.map[q];if(d<0)continue;const k=(v0+d)*3;w.fromBufferAttribute(p,q).applyMatrix4(rel);P[k]=w.x;P[k+1]=w.y;P[k+2]=w.z;w.fromBufferAttribute(n,q).applyMatrix3(nm).normalize();N[k]=w.x;N[k+1]=w.y;N[k+2]=w.z;if(U&&u){U[(v0+d)*2]=u.getX(q);U[(v0+d)*2+1]=u.getY(q);}}
+      for(let i=0;i<e.ix.length;i+=3){X[i0+i]=v0+e.ix[i];X[i0+i+1]=v0+e.ix[flip?i+2:i+1];X[i0+i+2]=v0+e.ix[flip?i+1:i+2];}v0+=e.v;i0+=e.ix.length;}
+    const g=new THREE.BufferGeometry();g.setAttribute('position',new THREE.BufferAttribute(P,3));g.setAttribute('normal',new THREE.BufferAttribute(N,3));if(U)g.setAttribute('uv',new THREE.BufferAttribute(U,2));g.setIndex(new THREE.BufferAttribute(X,1));g.computeBoundingSphere();
+    const m=new THREE.Mesh(g,b.mat);m.castShadow=b.m.castShadow;m.receiveShadow=b.m.receiveShadow;m.renderOrder=b.m.renderOrder;made.push([b.hub,m]);}
+  for(const m of gone)m.parent.remove(m);const seat=new Set(o.seats.map(q=>q.obj));
+  const tidy=q=>{for(const c of q.children.slice())tidy(c);if(!q.isMesh&&!q.children.length&&q.parent&&q!==root&&!hubs.has(q)&&!seat.has(q)&&q!==o.searchlight&&!o.parts.some(p=>p.pivot===q))q.parent.remove(q);};tidy(root);
+  for(const [h,m] of made)h.add(m);return o;}
+return {buildPoliceHeli:l=>{const o=buildPoliceHeli(l);try{return heliPack(o);}catch(e){console.warn('heli pack',e);return o;}},HELI_LIVERIES,HPX};})();
 /* ---------------------------------------------------------------------------
    Police helicopters (the Bell 407 from the Model Workshop).
    Five stars: one comes to track you. It flies in from far off and hangs low beside you, moving from one clear spot to the
@@ -28968,7 +29214,14 @@ return {buildPoliceHeli,HELI_LIVERIES,HPX};})();
 const HELI={list:[],id:0,used5:false,used6:false,tpl:null,second:0,dbg:{}};
 const HELI_SEATS={pilot:[60,13],tfo:[60,-13]};
 function heliPx(v){return v*HELIMOD.HPX;}
-function heliMake(gun){const o=HELI.spare&&HELI.spare.pop()||HELIMOD.buildPoliceHeli(HELIMOD.HELI_LIVERIES[0]);const node=o.grp;node.position.set(0,0,0);scene.add(node);
+/* another one like the first: its shapes are shared, its materials are its own (each burns out by itself). Building one from
+   nothing stopped the game for a quarter of a second, as the third at six stars did, or the next after one was shot down. */
+function heliNew(){if(!HELI.tpl)HELI.tpl=HELIMOD.buildPoliceHeli(HELIMOD.HELI_LIVERIES[0]);const o=HELI.tpl,at=new Map(),ms=new Map();
+  const mat=m=>{if(Array.isArray(m))return m.map(mat);let c=ms.get(m);if(!c)ms.set(m,c=m.clone());return c;};
+  const cp=q=>{const c=q.isMesh?new THREE.Mesh(q.geometry,mat(q.material)):new THREE.Group();c.name=q.name;c.position.copy(q.position);c.rotation.order=q.rotation.order;c.quaternion.copy(q.quaternion);c.scale.copy(q.scale);c.visible=q.visible;c.castShadow=q.castShadow;c.receiveShadow=q.receiveShadow;c.renderOrder=q.renderOrder;c.frustumCulled=q.frustumCulled;at.set(q,c);for(const k of q.children)c.add(cp(k));return c;};
+  const grp=cp(o.grp),n=Object.assign({},o,{grp}),M={};for(const k of ['rotor','tailRotor','blur','beacon','tailStrobe','searchlight'])n[k]=at.get(o[k]);for(const k in o.M)M[k]=mat(o.M[k]);n.M=M;n.strobes=o.strobes.map(q=>at.get(q));n.seats=o.seats.map(q=>Object.assign({},q,{obj:at.get(q.obj)}));
+  n.parts=o.parts.map(q=>{const a=q.pivot,b=at.get(a);return Object.assign({},q,{pivot:b,apply:q.apply&&b?t=>{q.apply(t);b.position.copy(a.position);b.quaternion.copy(a.quaternion);b.scale.copy(a.scale);}:null});});return n;}
+function heliMake(gun){const o=HELI.spare&&HELI.spare.pop()||heliNew();const node=o.grp;node.position.set(0,0,0);scene.add(node);
   try{const s=new THREE.Vector3();node.updateMatrixWorld(true);node.traverse(m=>{if(!m.isMesh||!m.castShadow)return;const g=m.geometry;if(!g.boundingSphere)g.computeBoundingSphere();m.getWorldScale(s);if(g.boundingSphere.radius*Math.max(s.x,s.y,s.z)<0.25)m.castShadow=false;});}catch(e){}
   node.rotation.order='YZX';
   const H={id:++HELI.id,o,node,gun:!!gun,x:0,y:0,z:0,psi:0,vx:0,vy:0,vz:0,bank:0,pitch:0,st:'in',t:0,th:Math.random()*6.28,hp:100,crew:[],panes:new Map(),rpm:1,orbitDir:Math.random()<0.5?1:-1,
@@ -30800,7 +31053,7 @@ function blobsStep(){const on=!!CFG.gfx.contact;blobMats();const sh=sun.castShad
 --------------------------------------------------------------------------- */
 {const C=THREE.ShaderChunk,a='vec3 normal = normalize( vNormal );';if(C.normal_fragment_begin.includes(a))C.normal_fragment_begin=C.normal_fragment_begin.replace(a,'float nLen = dot( vNormal, vNormal );\n\tvec3 normal = nLen > 1e-10 ? vNormal * inversesqrt( nLen ) : vec3( 0.0, 0.0, 1.0 );');}
 // the graphics card reset (driver restart, sleep): everything made on the card itself is made again
-let GLRESET=false;function glResetWatch(){if(GLRESET)return;GLRESET=true;renderer.domElement.addEventListener('webglcontextrestored',()=>setTimeout(()=>{try{REFL.rt=null;REFL.res=-1;REFL.fb=null;REFL.sync=null;reflSetup();}catch(e){}try{if(NET.on){CYC.envT=0;}else applyTOD(todName);}catch(e){}try{if(sun.shadow.map){sun.shadow.map=null;}LT.key='';lightsSync();}catch(e){}},50));}
+let GLRESET=false;function glResetWatch(){if(GLRESET)return;GLRESET=true;renderer.domElement.addEventListener('webglcontextrestored',()=>{const S=SHB;S.done.clear();S.mats.clear();S.busy=null;S.n=0;S.ask=true;});renderer.domElement.addEventListener('webglcontextrestored',()=>setTimeout(()=>{try{REFL.rt=null;REFL.res=-1;REFL.fb=null;REFL.sync=null;reflSetup();}catch(e){}try{if(NET.on){CYC.envT=0;}else applyTOD(todName);}catch(e){}try{if(sun.shadow.map){sun.shadow.map=null;}LT.key='';lightsSync();}catch(e){}},50));}
 const REFL={k:1.8,rt:null,cam:null,res:0,face:0,ver:0,frame:0};
 function reflSetup(){glResetWatch();const q=CFG.gfx.carRefl,res={low:64,medium:128,high:256}[q]||0;if(res===REFL.res)return;
   if(REFL.rt){const old=REFL.rt;setTimeout(()=>old.dispose(),4000);scene.remove(REFL.cam);REFL.rt=null;REFL.cam=null;}REFL.res=res;REFL.ver++;REFL.ready=false;REFL.pending=0;REFL.lastPos=null;
@@ -30861,7 +31114,7 @@ const LT={key:'',hl:[],lamps:[],cars:[],list:[]};
 // already uses 12 (its ten surface textures, the surface map, the sky's light) and the sun one more; ANGLE (Chrome on
 // Windows) allows 16, so more than three shadowed lights at night made the ground's shader fail to build (no grass on Ultra)
 function shadowBudget(){const mt=Math.min(renderer.capabilities.maxTextures||16,window.BAY_MAXTEX||99);return Math.max(0,mt-13);}
-function lightsSync(as){const g=CFG.gfx,night=as==null?!!(todNow&&todNow.lamps>0):!!as,ls=+g.lshadow||0,nc=+g.carLights||0,key=[night,ls,nc,shadowBudget()].join();if(key===LT.key)return;LT.key=key;
+function lightsSync(as){const g=CFG.gfx,night=as==null?!!(todNow&&todNow.lamps>0):!!as,ls=+g.lshadow||0,nc=+g.carLights||0,key=[night,ls,nc,shadowBudget()].join();if(key===LT.key)return;LT.key=key;SHB.ask=true;
   LT.list.forEach(l=>{scene.remove(l);scene.remove(l.target);if(l.shadow&&l.shadow.map)l.shadow.map.dispose();});LT.list=[];LT.hl=[];LT.lamps=[];LT.cars=[];
   if(!night){lampPoolVis();return;}let left=shadowBudget();
   const spot=(col,dist,ang,pen,shadow,ms,far)=>{const l=new THREE.SpotLight(col,0,dist,ang,pen,1.3);l.castShadow=!!shadow;if(shadow){l.shadow.mapSize.set(ms,ms);l.shadow.camera.near=0.3;l.shadow.camera.far=far;l.shadow.bias=-0.0004;l.shadow.normalBias=0.03;}
@@ -30992,7 +31245,7 @@ function windowsStep(t){const amt=+CFG.gfx.winLights||1;FAC_MATS.forEach(m=>{con
    with you, so it is drawn every frame. In photo mode everything is drawn every frame. ---- */
 const SHF={n:0};
 // how far from its middle each car or person can reach (a body thrown about isn't where its middle says)
-function shadowReach(){for(const a of TR.cars())if(a.root)a.root._shR=14;for(const v of CARS)if(v.node)v.node._shR=14;for(const p of PEDS)if(p.node)p.node._shR=p.mode==='rag'||p.dead?0:5;for(const H of HELI.list)H.node._shR=16;}
+function shadowReach(){for(const a of TR.cars())if(a.root){a.root._shR=14;a.root._vwR=36;}for(const v of CARS)if(v.node){v.node._shR=14;v.node._vwR=36;}for(const p of PEDS)if(p.node){const k=p.mode==='rag'||p.dead;p.node._shR=k?0:5;p.node._vwR=k?-1:9;}for(const H of HELI.list){H.node._shR=16;H.node._vwR=20;}}
 function shadowRates(){SHF.n++;shadowReach();const night=!!(todNow&&todNow.lamps>0),full=!night||(typeof PHOTO!=='undefined'&&PHOTO.on)||renderer.getPixelRatio()>=Math.min(1.75,devicePixelRatio||1)-0.01;   // half rate only while the picture is being scaled down to keep up
   const sp=DRIVE&&DRIVE.ph?Math.hypot(DRIVE.ph.u,DRIVE.ph.v):0;
   const mv=Math.max(sp,ME.it&&!DRIVE?Math.hypot(PED.u||0,PED.v||0):0);sun.shadow.autoUpdate=full||mv>4;if(!sun.shadow.autoUpdate)sun.shadow.needsUpdate=(SHF.n&1)===0;
@@ -31089,35 +31342,81 @@ function wreflSetup(){const q=CFG.gfx.waterRefl||'off';if(typeof WATER==='undefi
 const _wv=new THREE.Vector3(),_wn=new THREE.Vector3(0,1,0),_wp=new THREE.Vector3(),_wl=new THREE.Vector3(),_wt=new THREE.Vector3(),_wrot=new THREE.Matrix4(),_wpl=new THREE.Plane(),_wcl=new THREE.Vector4(),_wq=new THREE.Vector4(),_wsz=new THREE.Vector2();
 function waterInView(){const cp=camera.position;for(let i=0;i<11;i++)for(let j=0;j<9;j++){_wv.set(-1+2*i/10,-1+j*0.15,0.5).unproject(camera).sub(cp).normalize();if(_wv.y>-0.003)continue;
     const t=Math.min(5000,(WATER_Y-cp.y)/_wv.y),x=cp.x+_wv.x*t,z=cp.z+_wv.z*t;if(heightAt(x,z)<WATER_Y+0.1)return true;}return false;}
+/* What of the mirrored picture the water can use. The water is flat, so whichever way you look it can only show between the
+   nearest water that way and the horizon: a thin strip when it's far off, half the picture at the water's edge. Only that strip
+   is drawn (the same dots as before), and everything that isn't in it is left out of the pass altogether. The nearest water is
+   found on a map of how far every spot of land is from it, allowing for the most the waves can push a reflection about. */
+const WBD={D:null,on:false,x:0,z:0,a:0,lo:0,st:1,d:new Float32Array(48),e:new Float32Array(48)};
+function wbandInit(){const W=HW,H=HH,D=new Float32Array(W*H),q=Math.SQRT2,L=WATER_Y+0.3;for(let i=0;i<W*H;i++)D[i]=HGT[i]<L?0:1e6;
+  for(let j=0;j<H;j++)for(let i=0;i<W;i++){const k=j*W+i;let d=Math.min(D[k],i+1,j+1,W-i,H-j);if(d>0){if(i)d=Math.min(d,D[k-1]+1);if(j){d=Math.min(d,D[k-W]+1);if(i)d=Math.min(d,D[k-W-1]+q);if(i<W-1)d=Math.min(d,D[k-W+1]+q);}}D[k]=d;}   // (off the map it's all sea)
+  for(let j=H-1;j>=0;j--)for(let i=W-1;i>=0;i--){const k=j*W+i;let d=D[k];if(d>0){if(i<W-1)d=Math.min(d,D[k+1]+1);if(j<H-1){d=Math.min(d,D[k+W]+1);if(i<W-1)d=Math.min(d,D[k+W+1]+q);if(i)d=Math.min(d,D[k+W-1]+q);}}D[k]=d;}WBD.D=D;}
+const wbS=(a,b,x)=>{const t=Math.max(0,Math.min(1,(x-a)/(b-a)));return t*t*(3-2*t);},WBL=[31,17,11,7.3,4.1,2.6],WBT=[1,1.35,1.8,2.5,3.5,5,8,14,1e5];
+// the most the waves can move a reflection up or down at this distance (the water shader's own numbers)
+// (the big waves at their worst together, and the ripples a little over the most they came to in half a million tries)
+const WBP=new Float32Array(301);function wbandPush(d){return WBP[Math.min(300,d/5|0)];}
+for(let i=0;i<301;i++){const d=i*5;let g=0.26*wbS(220,40,d);for(const L of WBL)g+=0.0472*wbS(L*12,L*3,d);WBP[i]=g*(0.25+0.75*wbS(900,150,d))*0.11*(0.35+0.65*wbS(1500,20,d));}
+function wbandNear(x,z,dx,dz,te){let s=0;for(let n=0;n<300&&s<6000;n++){const i=Math.round((x+dx*s-OX)/HRES-0.5),j=Math.round((z+dz*s-OZ)/HRES-0.5);if(i<0||j<0||i>=HW||j>=HH)return s;const r=WBD.D[j*HW+i]*HRES*0.9238-8.6,w=(s+Math.max(r,0))*te;if(r<=w+0.5)return s;s+=Math.sqrt(r*r-w*w);}return s;}
+// the lowest and highest line of the picture the water can be on (0..1), or null: none of it can show
+function wband(){WBD.on=false;if(!WBD.D)wbandInit();const e=camera.matrixWorld.elements,P=camera.projectionMatrix.elements,T=WREF.tm.elements,tx=1/P[0],ty=1/P[5],cx=camera.position.x,cz=camera.position.z,fx=-e[8],fy=-e[9],fz=-e[10];
+  if(fy<0&&Math.abs(e[1]/e[9])<=tx*1.05&&Math.abs(e[5]/e[9])<=ty*1.05)return [0,1];if(fx*fx+fz*fz<0.02)return [0,1];   // looking down onto it
+  const a0=Math.atan2(fz,fx);let lo=9,hi=-9;for(let i=0;i<64;i++){const u=-1+2*(i%16)/16,X=(i<16?u:i<32?1:i<48?-u:-1)*tx,Y=(i<16?-1:i<32?u:i<48?1:-u)*ty,x=fx+e[0]*X+e[4]*Y,y=fy+e[1]*X+e[5]*Y,z=fz+e[2]*X+e[6]*Y;if(y>0.16*Math.sqrt(x*x+y*y+z*z))continue;let a=Math.atan2(z,x)-a0;if(a>Math.PI)a-=2*Math.PI;else if(a<-Math.PI)a+=2*Math.PI;if(a<lo)lo=a;if(a>hi)hi=a;}
+  if(hi<lo)return null;lo-=0.03;hi+=0.03;const N=48,st=(hi-lo)/N,te=Math.tan(st/2)*1.02+0.0005;let v0=9,v1=-9;WBD.x=cx;WBD.z=cz;WBD.a=a0;WBD.lo=lo;WBD.st=st;WBD.on=true;
+  for(let i=0;i<N;i++){const am=a0+lo+(i+0.5)*st,ca=Math.cos(am),sa=Math.sin(am),s=wbandNear(cx,cz,ca,sa,te);
+    // how near a thing may stand and still be read from there, bent toward you by the waves
+    {const A0=T[1]*cx+T[5]*WATER_Y+T[9]*cz+T[13],A1=T[1]*ca+T[9]*sa,B0=T[3]*cx+T[7]*WATER_Y+T[11]*cz+T[15],B1=T[3]*ca+T[11]*sa,w=B0+B1*s;let q=0;if(s>1&&w>0.05){const v=Math.max(0,(A0+A1*s)/w-wbandPush(s)-0.003),D=v*B1-A1;q=(A0-v*B0)/D;if(!(q>0&&q<=s))q=q>s?s:0;}WBD.e[i]=q;}
+    for(let k=-1;k<2;k+=2){const a=am+k*st/2,dx=Math.cos(a),dz=Math.sin(a);let d=Math.max(s,0.5);if(s<=0)v0=0;
+      let A=wbandPush(d);for(let j=0;j<WBT.length;j++){const q=Math.max(d*WBT[j],j?d+j:d),x=cx+dx*q,z=cz+dz*q,w=T[3]*x+T[7]*WATER_Y+T[11]*z+T[15];if(w<=0.05){v0=0;continue;}const v=(T[1]*x+T[5]*WATER_Y+T[9]*z+T[13])/w;if(v+A>v1)v1=v+A;A=wbandPush(q);if(v-A<v0)v0=v-A;}}}
+  {const E=WBD.e,o=WBD.d;for(let i=0;i<N;i++){let m=E[i];for(let k=Math.max(0,i-3);k<=i+3&&k<N;k++)if(E[k]<m)m=E[k];o[i]=m;}}   // (and to the sides)
+  return v1<=0||v0>=1||v1<=v0?null:[Math.max(0,v0),Math.min(1,v1)];}
+// nothing of a thing here, reaching r round about, is past the nearest water in its direction: it can't be seen in the water
+function wbandHides(x,z,r){const B=WBD,dx=x-B.x,dz=z-B.z,D=Math.sqrt(dx*dx+dz*dz);if(D<=r*1.05)return false;const h=Math.asin(r/D)+0.002,far=D+r;let a=Math.atan2(dz,dx)-B.a;if(a>Math.PI)a-=2*Math.PI;else if(a<-Math.PI)a+=2*Math.PI;
+  const i1=Math.min(47,Math.floor((a+h-B.lo)/B.st));for(let i=Math.max(0,Math.floor((a-h-B.lo)/B.st));i<=i1;i++)if(B.d[i]<=far)return false;return true;}
+/* Whether any of the water shows at all (buildings mostly hide it in town): the card says so for each picture, a picture or two
+   later. While none does, and the view isn't swinging round, the mirrored picture is left as it is but for once a second. */
+const WSEE={q:[],free:[],open:null,none:0,x:0,z:0,f:new THREE.Vector3(),gl:null};
+function wseeHook(m){const gl=renderer.getContext(),S=WSEE;if(!renderer.capabilities.isWebGL2)return;S.gl=gl;renderer.domElement.addEventListener('webglcontextrestored',()=>{S.q.length=0;S.free.length=0;S.open=null;S.none=0;});
+  m.onBeforeRender=(r,sc,c)=>{if(c!==camera||S.open||S.q.length>5||renderer.getContext().isContextLost())return;const o=S.free.pop()||{q:gl.createQuery(),x:0,z:0,f:new THREE.Vector3()};o.x=c.position.x;o.z=c.position.z;const e=c.matrixWorld.elements;o.f.set(-e[8],-e[9],-e[10]);gl.beginQuery(gl.ANY_SAMPLES_PASSED,o.q);S.open=o;};
+  m.onAfterRender=(r,sc,c)=>{if(!S.open||c!==camera)return;gl.endQuery(gl.ANY_SAMPLES_PASSED);S.q.push(S.open);S.open=null;};}
+function wseeNone(){const S=WSEE,gl=S.gl;if(!gl)return false;while(S.q.length&&gl.getQueryParameter(S.q[0].q,gl.QUERY_RESULT_AVAILABLE)){const o=S.q.shift();if(gl.getQueryParameter(o.q,gl.QUERY_RESULT))S.none=0;else{S.none++;S.x=o.x;S.z=o.z;S.f.copy(o.f);}S.free.push(o);}
+  if(S.none<4)return false;const e=camera.matrixWorld.elements;return -(e[8]*S.f.x+e[9]*S.f.y+e[10]*S.f.z)>0.9997&&Math.hypot(camera.position.x-S.x,camera.position.z-S.z)<2.5;}
 function wreflStep(){if(!WREF.rt)return;const U=WATER.uniforms;WREF.n++;
-  if(!WREF.mesh)scene.traverse(o=>{if(o.isMesh&&o.material===WATER)WREF.mesh=o;});
+  if(!WREF.mesh){scene.traverse(o=>{if(o.isMesh&&o.material===WATER)WREF.mesh=o;});if(WREF.mesh)wseeHook(WREF.mesh);}
   const cp=camera.position;if(cp.y<WATER_Y+0.15){U.uReflOn.value=0;return;}
   // once water has been seen the reflection stays on for a few seconds (switching it on and off as the water comes in and
   // out of the coarse test made the whole bay flick between the sky colour and the reflection)
   if(--WREF.visT<=0){WREF.visT=8;const now=performance.now();if(waterInView())WREF.seenT=now;WREF.vis=now-(WREF.seenT||-1e9)<4000;}
   if(!WREF.vis){U.uReflOn.value=0;return;}
   if(U.uReflOn.value>0&&WREF.n%WREF.every!==0&&!PHOTO.on)return;
+  // none of it really shows (it's behind buildings): the last mirrored picture will do
+  const now=performance.now();if(wseeNone()&&U.uReflOn.value>0&&now-WREF.at<1000&&!PHOTO.on)return;camera.updateMatrixWorld();
   // size
   renderer.getSize(_wsz);const pr=renderer.getPixelRatio(),sc=PHOTO.on?Math.max(WREF.scale,0.5):WREF.scale,W=Math.max(16,Math.round(_wsz.x*pr*sc)),H=Math.max(16,Math.round(_wsz.y*pr*sc));
   if(WREF.rt.width!==W||WREF.rt.height!==H)WREF.rt.setSize(W,H);
   // the mirrored camera (three's Reflector, for a level plane)
-  camera.updateMatrixWorld();_wp.set(0,WATER_Y,0);const C=WREF.cam;
+  _wp.set(0,WATER_Y,0);const C=WREF.cam;
   _wv.set(cp.x,cp.y,cp.z);_wv.y=2*WATER_Y-cp.y;C.position.copy(_wv);
   _wrot.extractRotation(camera.matrixWorld);_wl.set(0,0,-1).applyMatrix4(_wrot).add(cp);_wt.copy(_wl);_wt.y=2*WATER_Y-_wl.y;
   C.up.set(0,1,0).applyMatrix4(_wrot);C.up.y=-C.up.y;C.lookAt(_wt);C.far=PHOTO.on||WREF.q==='high'?camera.far:Math.min(camera.far,WREF.q==='medium'?2600:1800);C.near=camera.near;C.fov=camera.fov;C.aspect=camera.aspect;C.updateProjectionMatrix();C.updateMatrixWorld();
   C.matrixWorldInverse.copy(C.matrixWorld).invert();
   WREF.tm.set(0.5,0,0,0.5, 0,0.5,0,0.5, 0,0,0.5,0.5, 0,0,0,1);WREF.tm.multiply(C.projectionMatrix).multiply(C.matrixWorldInverse);
+  let bd=[0,1];if(!PHOTO.on&&WREF.strip!==false){try{bd=wband();}catch(e){console.warn('water strip',e);bd=[0,1];}}if(!bd){WREF.none=(WREF.none||0)+1;return;}const y0=Math.max(0,Math.floor(bd[0]*H)-2),y1=Math.min(H,Math.ceil(bd[1]*H)+2);WREF.y0=y0;WREF.y1=y1;WREF.at=now;if(PHOTO.on||WREF.strip===false)WBD.on=false;
   _wpl.setFromNormalAndCoplanarPoint(_wn,_wp);_wpl.applyMatrix4(C.matrixWorldInverse);_wcl.set(_wpl.normal.x,_wpl.normal.y,_wpl.normal.z,_wpl.constant);
   const P=C.projectionMatrix.elements;_wq.x=(Math.sign(_wcl.x)+P[8])/P[0];_wq.y=(Math.sign(_wcl.y)+P[9])/P[5];_wq.z=-1;_wq.w=(1+P[10])/P[14];
-  _wcl.multiplyScalar(2/_wcl.dot(_wq));P[2]=_wcl.x;P[6]=_wcl.y;P[10]=_wcl.z+1-0.003;P[14]=_wcl.w;C.projectionMatrixInverse.copy(C.projectionMatrix).invert();
+  _wcl.multiplyScalar(2/_wcl.dot(_wq));P[2]=_wcl.x;P[6]=_wcl.y;P[10]=_wcl.z+1-0.003;P[14]=_wcl.w;
+  // the strip: the camera's top and bottom are drawn in to it, and it's drawn into its own part of the picture
+  {const k=(y1-y0)/H,c=(y0+y1)/H-1;for(let i=0;i<16;i+=4)P[i+1]=(P[i+1]-c*P[i+3])/k;WREF.rt.viewport.set(0,y0,W,y1-y0);WREF.rt.scissor.set(0,y0,W,y1-y0);WREF.rt.scissorTest=true;ICULL.cam=null;}
+  C.projectionMatrixInverse.copy(C.projectionMatrix).invert();
   // what goes in: low is the city and the land; medium adds the traffic and parked cars; high adds trees, people and beams
   const q=PHOTO.on?'high':WREF.q,hid=[];const hide=o=>{if(o&&o.visible){o.visible=false;hid.push(o);}};
   hide(WREF.mesh);if(typeof STARS!=='undefined')hide(STARS);if(FX.ok){hide(FX.pts.p);hide(FX.bits.p);hide(FX.cases);}if(DMG.shards)hide(DMG.shards);if(LPOOL.mesh)hide(LPOOL.mesh);
   try{VEG.grass.mesh.forEach(hide);}catch(e){}if(q!=='high'){if(typeof TREES!=='undefined')hide(TREES);if(typeof VEGG!=='undefined')hide(VEGG);for(const p of PEDS)hide(p.node);for(const V of VICTIMS)hide(V.node);BEAM.list.forEach(b=>hide(b));if(BEAM.lamps)hide(BEAM.lamps);if(ME.it&&!ME.car)hide(ME.it.node);}
   if(q==='low'){for(const a of TR.cars())if(a.root)hide(a.root);for(const v of CARS)hide(v.node);}
   const au=renderer.shadowMap.autoUpdate;renderer.shadowMap.autoUpdate=false;renderer.shadowMap.needsUpdate=false;const prev=renderer.getRenderTarget();
+  FW.wetCam=WBD.on?C:null;FW.hides=wbandHides;
+  // (the night sky is one picture stretched over whatever is drawn: the strip takes its own part of it)
+  const bg=scene.background,bt=bg&&bg.isTexture&&bg.repeat?[bg.offset.y,bg.repeat.y]:null;if(bt){bg.offset.y=bt[0]+bt[1]*y0/H;bg.repeat.y=bt[1]*(y1-y0)/H;}
   try{renderer.setRenderTarget(WREF.rt);renderer.clear();rawRender(scene,C);}
-  finally{renderer.shadowMap.autoUpdate=au;renderer.setRenderTarget(prev);hid.forEach(o=>o.visible=true);}
+  finally{if(bt){bg.offset.y=bt[0];bg.repeat.y=bt[1];}WBD.on=false;FW.wetCam=null;renderer.shadowMap.autoUpdate=au;renderer.setRenderTarget(prev);hid.forEach(o=>o.visible=true);}
   U.uRefMat.value.copy(WREF.tm);U.uReflOn.value=1;}
 
 /* ---------------------------------------------------------------------------
@@ -31351,7 +31650,8 @@ const PF={t:{},hit:null,ev:null};
 const pfT=(k,t0)=>{const n=performance.now();PF.t[k]=(PF.t[k]||0)+n-t0;return n;};
 function pfEvent(name){PF.ev={name,t:performance.now()};}
 function tick(){requestAnimationFrame(tick);if(TESTMODE)return;const now=performance.now(),gap=now-last,dt=Math.min(NET.on?0.1:0.05,gap/1000);last=now;clockT+=dt;
-  const prev=PF.t;PF.t={};step(dt);PF.t.total=performance.now()-now;try{gautoFrame(gap,PF.t.total);}catch(e){}
+  let hold=false;try{hold=shaderTurn(now);}catch(e){SHB.busy=null;console.warn('shader turn',e);}if(hold&&!NET.on)return;   // (online the world goes on meanwhile)
+  const prev=PF.t;PF.t={};step(dt);PF.t.total=performance.now()-now;if(!hold)try{gautoFrame(gap,PF.t.total);}catch(e){}
   if(gap>70&&MODE==='play'){let top='waiting on the graphics card',tv=0;for(const k in prev)if(k!=='total'&&prev[k]>tv){tv=prev[k];top=k;}
     if(tv<gap*0.4)top='graphics card / browser';
     const ev=PF.ev&&now-PF.ev.t<3000?' · '+((now-PF.ev.t)/1000).toFixed(1)+' s after '+PF.ev.name:'';
@@ -31383,7 +31683,7 @@ function step(dt){audHold();try{bgBuildStep(dt);}catch(e){console.warn('bg build
   if(MODE==='photo')photoStep(dt);if(live&&MODE==='spawn'){flyCam(dt);sunFollow(FLY.cx,FLY.cz);}
   if(MODE==='chars')previewFrame(dt);
   if(SHOP.ST&&!SHOP.merged&&typeof TR!=='undefined')shopMerge();
-  let t1=performance.now();cullTrees();updateSignals(clockT);updateLamps();if(!frozen)WATER.uniforms.time.value=clockT;t1=pfT('world',t1);
+  if(SHB.busy)return;let t1=performance.now();cullTrees();updateSignals(clockT);updateLamps();if(!frozen)WATER.uniforms.time.value=clockT;t1=pfT('world',t1);
   try{gfxFrame(dt,clockT);}catch(e){}t1=pfT('lights and reflections',t1);
   if(!TESTMODE){renderFrame();photoSnap();pfT('drawing',t1);}}
 
