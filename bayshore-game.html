@@ -761,6 +761,7 @@ html body #gphoto kbd{color:var(--mango)}
     <div class="shead"><h2>Settings</h2><button class="btn" id="setClose" type="button">Done</button></div>
     <div class="tabs" role="tablist">
       <button type="button" class="tab on" data-tab="graphics">Graphics</button>
+      <button type="button" class="tab" data-tab="display">Display</button>
       <button type="button" class="tab" data-tab="controls">Controls</button>
       <button type="button" class="tab" data-tab="gameplay">Gameplay</button>
     </div>
@@ -16408,7 +16409,7 @@ function initRenderer() {
     renderer.render = (sc, cm) => { if (renderer.__post && renderer.__postN++ > 0) return r0(sc, cm); const now = performance.now(); if (AQ.last) { const dt = now - AQ.last; if (dt < 250) { AQ.acc += dt; AQ.n++; } } AQ.last = now;
       if (renderer.__fixed) { AQ.n = AQ.acc = 0; }
       // judged over ~3 s at a time, so a resize (which stalls a frame) happens rarely: down on a real slowdown, up only after ~15 s of headroom
-      if (AQ.n >= 180) { const avg = AQ.acc / AQ.n, pr = renderer.getPixelRatio(); AQ.acc = AQ.n = 0;
+      if (AQ.n >= 180) { const avg = AQ.acc / AQ.n - (window.BAY_CAPX || 0), pr = renderer.getPixelRatio(); AQ.acc = AQ.n = 0;
         if ((avg > 26 || (AQ.upT && now - AQ.upT < 9000 && avg > AQ.preAvg * 1.3 && avg > 15)) && pr > AQ.floor + 0.01) { if (AQ.upT && now - AQ.upT < 9000) AQ.ceil = pr; AQ.upT = 0; renderer.setPixelRatio(Math.max(AQ.floor, AQ.prePr || pr - 0.2)); AQ.prePr = 0; AQ.good = 0; }
         else if (avg < 15 && pr < AQ.cap - 0.01) { const nx = Math.min(AQ.cap, pr + 0.15); if (AQ.ceil && nx >= AQ.ceil - 0.01) AQ.good = 0; else if (++AQ.good >= 5) { AQ.prePr = pr; AQ.preAvg = avg; AQ.upT = now; renderer.setPixelRatio(nx); AQ.good = 0; } } else AQ.good = 0; }
       return r0(sc, cm); }; }
@@ -20756,7 +20757,7 @@ const KB_DEFAULT={throttle:'KeyW',brake:'KeyS',left:'KeyA',right:'KeyD',handbrak
 const PAD_DEFAULT={handbrake:4,gearUp:0,gearDown:2,driveMode:13,tc:14,timer:-1,camera:3,lookBack:11,map:8,pause:9,help:-1,mute:-1};
 const PAD_FIXED={throttle:'RT (analog)',brake:'LT (analog)',left:'Left stick',right:'Left stick'};
 const PAD_NAMES=['A','B','X','Y','LB','RB','LT','RT','View','Menu','Left stick press','Right stick press','D-pad up','D-pad down','D-pad left','D-pad right','Guide'];
-const GFX_DEFAULT={shadows:'high',scale:'auto',distance:'normal',fov:56,look:'cine',speedfx:1,mblur:1,fps:false,coords:false,refl:false,reflRes:256,reflRate:2,reflDist:200,reflStr:1,trDetail:85,trDraw:700,cluster:true,echo:true};
+const GFX_DEFAULT={shadows:'high',scale:'auto',distance:'normal',fov:56,look:'cine',speedfx:1,mblur:1,fps:false,fpsCap:0,full:false,coords:false,refl:false,reflRes:256,reflRate:2,reflDist:200,reflStr:1,trDetail:85,trDraw:700,cluster:true,echo:true};
 const PLAY_DEFAULT={tod:'day',density:50,police:10,radio:true};
 const CFG={kb:Object.assign({},KB_DEFAULT),pad:Object.assign({},PAD_DEFAULT),gfx:Object.assign({},GFX_DEFAULT),play:Object.assign({},PLAY_DEFAULT)};
 try{const s=JSON.parse(localStorage.getItem('bayshore.settings')||'null');if(s){Object.assign(CFG.kb,s.kb||{});Object.assign(CFG.pad,s.pad||{});Object.assign(CFG.gfx,s.gfx||{});Object.assign(CFG.play,s.play||{});}}catch(e){}
@@ -20847,6 +20848,24 @@ function applyPlay(){if(typeof NET!=='undefined'&&NET.on){applyFog();return;}con
 /* ---------------------------------------------------------------------------
    Settings screen: Graphics · Controls (keyboard / controller) · Gameplay
 --------------------------------------------------------------------------- */
+/* ---- the screen: full screen or a window, and the frame rate limit ---- */
+const DISP={next:0,ask:false};
+// (F11 is the desktop app's own full screen: the page only sees that the window fills the screen)
+function dispFull(){return !!document.fullscreenElement||(innerWidth>=screen.width-1&&innerHeight>=screen.height-1);}
+function dispSet(on){CFG.gfx.full=!!on;saveCfg();DISP.ask=false;
+  if(on){if(!dispFull())try{const p=document.documentElement.requestFullscreen();if(p&&p.catch)p.catch(()=>toast('Full screen is not available here'));}catch(e){toast('Full screen is not available here');}}
+  else if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});else if(dispFull())toast('Press F11 to leave full screen');}
+// Esc pauses the game instead of leaving full screen (where the browser engine allows it)
+document.addEventListener('fullscreenchange',()=>{const on=!!document.fullscreenElement,k=navigator.keyboard;try{if(on&&k&&k.lock)k.lock(['Escape']).catch(()=>{});else if(k&&k.unlock)k.unlock();}catch(e){}
+  if(MODE==='settings'&&settingsTab==='display')renderSettings();});
+addEventListener('resize',()=>{if(typeof MODE!=='undefined'&&MODE==='settings'&&settingsTab==='display')renderSettings();});
+// chosen last time: back to it with the first click (a page may only ask for it on one)
+if(CFG.gfx.full)addEventListener('click',()=>{if(CFG.gfx.full&&!dispFull())dispSet(true);},{once:true});
+// is it too soon for the next frame? (kept to the average, so a limit between two of the monitor's steps still holds)
+function capWait(now){const c=+CFG.gfx.fpsCap||0;if(!c)return false;const T=990/c;   // (a hair over, so a monitor running at that very rate never drops a frame)
+  if(now<DISP.next-1.5)return true;DISP.next=Math.max(DISP.next+T,now-Math.min(T*0.5,8));if(DISP.next>now+T*1.5)DISP.next=now+T;return false;}
+// how much longer a frame takes only because of the limit: the automatic quality must not mistake it for a slow computer
+function capSync(){const c=+CFG.gfx.fpsCap||0;window.BAY_CAPX=c&&c<60?1000/c-1000/60:0;DISP.next=0;}capSync();
 let settingsFrom='menu',settingsTab='graphics',ctrlTab='keyboard',capture=null;
 function seg(id,label,opts,val){return '<div class="srow"><span class="slab">'+label+'</span><div class="segs" role="group" aria-label="'+label+'">'+
   opts.map(([v,t])=>'<button type="button" class="seg'+(v===val?' on':'')+'" data-set="'+id+'" data-val="'+v+'">'+t+'</button>').join('')+'</div></div>';}
@@ -20862,12 +20881,8 @@ function renderSettings(){
     h+='<p class="snote">A preset sets everything below at once; change any one and it becomes Custom.</p>';
     h+='<div class="srow"><span class="slab">Optimise for this computer</span><div class="segs"><button type="button" class="seg" id="gAuto">'+(GAUTO.state==='tuning'?'Checking…':'Run again')+'</button></div></div>';
     h+='<p class="snote">'+(GAUTO.state==='tuning'?'Measuring how smoothly it runs as you play; the graphics will settle in about a minute.':GAUTO.state==='user'?'Using the settings you chose.':'Set for this computer'+(GAUTO.tier!=null?' ('+GAUTO_TIERS[GAUTO.tier].name+(GAUTO.fps?', '+GAUTO.fps+' fps':'')+')':'')+'. Change anything and your choice is kept.')+'</p>';
-    h+='<h4 class="gsh">Display</h4>';
-    h+=seg('scale','Resolution',[['auto','Auto'],['low','Low'],['medium','Medium'],['high','High'],['max','Max']],g.scale);
+    h+='<h4 class="gsh">World</h4>';
     h+=seg('distance','View distance',[['short','Short'],['normal','Normal'],['far','Far']],g.distance);
-    h+=seg('fov','Field of view',[[50,'50°'],[56,'56°'],[62,'62°'],[70,'70°']],+g.fov);
-    h+=seg('fps','Frame rate counter',[[false,'Off'],[true,'On']],g.fps);
-    h+=seg('coords','Show coordinates',[[false,'Off'],[true,'On']],!!g.coords);
     h+='<h4 class="gsh">Sun and shadows</h4>';
     h+=seg('shadows','Shadow quality',[['off','Off'],['low','Low'],['medium','Medium'],['high','High'],['ultra','Ultra']],g.shadows);
     h+=seg('shDist','Shadow distance',[[70,'70 m'],[100,'100 m'],[130,'130 m'],[200,'200 m']],+g.shDist);
@@ -20891,13 +20906,7 @@ function renderSettings(){
     h+=seg('post','Post-processing',[[true,'On'],[false,'Off']],!!g.post);
     h+=seg('aa','Anti-aliasing',[['msaa','MSAA 4×'],['fxaa','FXAA'],['off','Off']],g.aa);
     h+=seg('bloom','Bloom',[[0,'Off'],[0.6,'Low'],[1,'Normal'],[1.6,'Strong']],+g.bloom);
-    h+=seg('look','Tone',[['cine','Cinematic'],['classic','Classic']],g.look||'cine');
-    h+=seg('exposure','Brightness',[[0.85,'Darker'],[1,'Normal'],[1.15,'Brighter'],[1.3,'Brightest']],+g.exposure);
-    h+=seg('contrast','Contrast',[[0.95,'Low'],[1.04,'Normal'],[1.12,'High']],+g.contrast);
-    h+=seg('sat','Colour',[[0.85,'Muted'],[1.05,'Natural'],[1.2,'Vivid']],+g.sat);
-    h+=seg('vignette','Vignette',[[true,'On'],[false,'Off']],!!g.vignette);
-    h+=seg('grain','Film grain',[[false,'Off'],[true,'On']],!!g.grain);
-    h+='<p class="snote">With post-processing on, the picture is rendered in high dynamic range: bright lights bloom and the tone is set at the end. Bloom, anti-aliasing, brightness, contrast, colour, vignette and grain need it on.</p>';
+    h+='<p class="snote">With post-processing on, the picture is rendered in high dynamic range: bright lights bloom and the tone is set at the end. Bloom, anti-aliasing and most of the picture settings on the Display tab need it on.</p>';
     h+='<h4 class="gsh">Traffic and effects</h4>';
     h+=seg('trDetail','Traffic detail distance',[[45,'Near'],[85,'Normal'],[140,'Far'],[220,'Max']],+g.trDetail);
     h+=seg('trDraw','Traffic draw distance',[[300,'Short'],[500,'Normal'],[700,'Far'],[1000,'Max']],+g.trDraw);
@@ -20905,7 +20914,25 @@ function renderSettings(){
     h+=seg('echo','Echoes',[[true,'On'],[false,'Off']],g.echo!==false);
     h+=seg('speedfx','Speed effects',[[0,'Off'],[0.6,'Subtle'],[1,'Normal'],[1.5,'Strong']],+(g.speedfx==null?1:g.speedfx));
     h+=seg('mblur','Motion blur',[[0,'Off'],[1,'Normal'],[1.6,'Strong']],+(g.mblur==null?1:g.mblur));
-    h+='<p class="snote">Auto resolution lowers the pixel count when frames run slow and raises it again when there is headroom.</p>';
+  }else if(settingsTab==='display'){const cv=renderer&&renderer.domElement;
+    h+='<h4 class="gsh">Screen</h4>';
+    h+=seg('full','Screen mode',[[false,'Window'],[true,'Full screen']],dispFull());
+    h+='<p class="snote">F11 switches between the two at any time.</p>';
+    h+=seg('fpsCap','Frame rate limit',[[0,'Off'],[30,'30'],[60,'60'],[75,'75'],[90,'90'],[120,'120'],[144,'144'],[165,'165'],[240,'240']],+g.fpsCap||0);
+    h+='<p class="snote">The most frames drawn each second. A limit keeps the graphics card cooler and quieter and the pace steadier; pick one your computer can hold. The game never draws more than your monitor can show, so with the limit off it follows the monitor.</p>';
+    h+=seg('fps','Frame rate counter',[[false,'Off'],[true,'On']],g.fps);
+    h+=seg('scale','Resolution',[['auto','Auto'],['low','Low'],['medium','Medium'],['high','High'],['max','Max']],g.scale);
+    h+='<p class="snote">'+(cv?'Drawing at '+cv.width+' × '+cv.height+' now. ':'')+'Auto resolution lowers the pixel count when frames run slow and raises it again when there is headroom.</p>';
+    h+=seg('fov','Field of view',[[50,'50°'],[56,'56°'],[62,'62°'],[70,'70°']],+g.fov);
+    h+=seg('coords','Show coordinates',[[false,'Off'],[true,'On']],!!g.coords);
+    h+='<h4 class="gsh">Picture</h4>';
+    h+=seg('exposure','Brightness',[[0.85,'Darker'],[1,'Normal'],[1.15,'Brighter'],[1.3,'Brightest']],+g.exposure);
+    h+=seg('contrast','Contrast',[[0.95,'Low'],[1.04,'Normal'],[1.12,'High']],+g.contrast);
+    h+=seg('sat','Colour',[[0.85,'Muted'],[1.05,'Natural'],[1.2,'Vivid']],+g.sat);
+    h+=seg('look','Tone',[['cine','Cinematic'],['classic','Classic']],g.look||'cine');
+    h+=seg('vignette','Vignette',[[true,'On'],[false,'Off']],!!g.vignette);
+    h+=seg('grain','Film grain',[[false,'Off'],[true,'On']],!!g.grain);
+    if(!g.post)h+='<p class="snote">Post-processing is off (Graphics tab), so only Tone works here.</p>';
   }else if(settingsTab==='gameplay'){
     if(typeof NET!=='undefined'&&NET.on)h+='<div class="note" style="opacity:.7;font-size:13px">Time of day: online it runs by itself (20 minutes of day, 15 of night).</div>';else h+=seg('tod','Time of day',[['sunrise','Sunrise'],['day','Day'],['sunset','Sunset'],['night','Night']],CFG.play.tod);
     h+='<p class="snote">Headlights, tail lights, street lights and building windows switch on by themselves at sunrise, sunset and night.</p>';
@@ -20939,6 +20966,8 @@ function bindSettings(){
     if(t.dataset.set){let v=t.dataset.val;if(v==='true')v=true;else if(v==='false')v=false;else if(!isNaN(+v)&&v!=='')v=+v;
       if(t.dataset.set==='tod'){CFG.play.tod=v;saveCfg();applyPlay();renderSettings();}
       else if(t.dataset.set==='radio'){CFG.play.radio=v;saveCfg();if(!v)radioStop();renderSettings();}
+      else if(t.dataset.set==='fpsCap'){CFG.gfx.fpsCap=v;saveCfg();capSync();renderSettings();}
+      else if(t.dataset.set==='full'){dispSet(v);renderSettings();}
       else{CFG.gfx[t.dataset.set]=v;gautoUser();saveCfg();applyGfx();renderSettings();}
       const nb=document.querySelector('#settings [data-set="'+t.dataset.set+'"][data-val="'+t.dataset.val+'"]');if(nb)nb.focus();return;}
     if(t.dataset.cops){CFG.play.police=clamp((CFG.play.police==null?6:CFG.play.police)+(+t.dataset.cops),0,10);saveCfg();const v=g$('copsV');if(v)v.textContent=CFG.play.police;if(MODE!=='menu')TR.police.want(CFG.play.police);return;}
@@ -32157,9 +32186,9 @@ const TESTMODE=/[?&]test/.test(location.search);
 const PF={t:{},hit:null,ev:null};
 const pfT=(k,t0)=>{const n=performance.now();PF.t[k]=(PF.t[k]||0)+n-t0;return n;};
 function pfEvent(name){PF.ev={name,t:performance.now()};}
-function tick(){requestAnimationFrame(tick);if(TESTMODE)return;const now=performance.now(),gap=now-last,dt=Math.min(NET.on?0.1:0.05,gap/1000);last=now;clockT+=dt;
+function tick(){requestAnimationFrame(tick);if(TESTMODE)return;const now=performance.now();if(!SHB.busy&&capWait(now))return;const gap=now-last,dt=Math.min(NET.on?0.1:0.05,gap/1000);last=now;clockT+=dt;
   let hold=false;try{hold=shaderTurn(now);}catch(e){SHB.busy=null;console.warn('shader turn',e);}if(hold&&!NET.on)return;   // (online the world goes on meanwhile)
-  const prev=PF.t;PF.t={};step(dt);PF.t.total=performance.now()-now;if(!hold)try{gautoFrame(gap,PF.t.total);}catch(e){}
+  const prev=PF.t;PF.t={};step(dt);PF.t.total=performance.now()-now;if(!hold)try{gautoFrame(gap-window.BAY_CAPX,PF.t.total);}catch(e){}
   if(gap>70&&MODE==='play'){let top='waiting on the graphics card',tv=0;for(const k in prev)if(k!=='total'&&prev[k]>tv){tv=prev[k];top=k;}
     if(tv<gap*0.4)top='graphics card / browser';
     const ev=PF.ev&&now-PF.ev.t<3000?' · '+((now-PF.ev.t)/1000).toFixed(1)+' s after '+PF.ev.name:'';
