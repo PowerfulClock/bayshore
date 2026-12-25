@@ -10869,10 +10869,10 @@ function playerPedals(h){
   }
   // a keyboard key snaps; a trigger is already analog, so it only gets the throttle body's own lag
   const evIn=!!(IND[c0().ind]||{}).electric;   // an EV's motor controller answers the pedal almost at once: no throttle-body lag
-  const tauUp=evIn?(PAD.on&&padT>0?0.02:0.035):(PAD.on&&padT>0?0.06:0.18);
+  const tauUp=evIn?(PAD.on&&padT>0?0.02:0.035):(PAD.on&&padT>0?0.04:car.hd?0.055:0.18);
   car.thr+=(wantThr-car.thr)*Math.min(1,h/(wantThr>car.thr?tauUp:0.07));
   // the foot comes off the brake at once (a key snaps; a trigger is already analog and only gets a little smoothing)
-  if(wantBrk<car.brk&&!(PAD.on&&padB>0))car.brk=wantBrk;else car.brk+=(wantBrk-car.brk)*Math.min(1,h/(wantBrk<car.brk?0.03:car.hd&&!(PAD.on&&padB>0)?0.13:0.08));
+  if(wantBrk<car.brk&&!(PAD.on&&padB>0))car.brk=wantBrk;else car.brk+=(wantBrk-car.brk)*Math.min(1,h/(wantBrk<car.brk?0.03:car.hd?0.045:0.08));
   if(car.lcSnap){car.brk=0;car.lcSnap=false;}   // a launch: the foot comes straight off the brake
   car.hand=(ctl.hand||(PAD.on&&PAD.hand))?1:0;
   if(car.hd){hdSteer(h,ctl);return;}
@@ -10928,6 +10928,7 @@ function hdClass(o){const n=(o.spec.name||'').toLowerCase(),k=o.key||'';
   const s=suspProfile(Object.assign({},o.spec,{mode:'normal'})).cls;return HD_CLASS[s]?s:'sedan';}
 /* a car's handling, worked out once from its kind, its own entry, its weight, wheelbase, width and drive mode */
 function hdSpec(o,v){const c=o.spec,k=hdClass(o),D=HD_CAR[o.key]||{},Q=Object.assign({cls:k,abs:1,tcs:null,esc:0,sw:5,ease:0.34},HD_CLASS[k],D),m=o.m,W=m*G,MS=2*Math.PI;
+  Q.g*=1.36;Q.bk*=1.34;Q.hb*=1.2;Q.ap*=0.80;Q.st*=1.22;Q.ease*=0.45;Q.ff*=1.2;Q.fr*=1.2;Q.zb+=0.12;Q.zr+=0.14;Q.rg*=0.72;Q.pw=k==='hyper'?1.12:k==='supercar'?1.18:k==='sport'||k==='hot'||k==='muscle'||k==='perfsuv'?1.32:1.55;
   Q.mode=o.mode;const firm=o.mode==='sport'?1.1:(o.mode==='track'||o.mode==='corsa')?1.2:1;Q.ff*=firm;Q.fr*=firm;Q.rg/=firm;
   if(Q.tcs==null)Q.tcs=+(c.year||parseInt(c.name,10)||2010)>=2012?1:0;
   // the tyre the car is on, brought into one range so a better tyre is better, not a different game
@@ -10955,7 +10956,7 @@ function hdSteer(h,ctl){const S=car.hds,Q=car.HQ,v=Math.hypot(car.u,car.v),muF=(
   if(!want&&PAD.on&&PAD.steer&&MODE==='drive'&&!document.hidden){const a=-PAD.steer;want=Math.sign(a)*Math.pow(Math.abs(a),1.35);pad=true;}
   // full input = the angle that turns the car as tightly as its tyres can at this speed, plus the slip they need to do it;
   // a little past the peak in town (you can feel the front wash wide), a little under it on the highway
-  const past=lerp(1.12,0.74,clamp((v-11)/30,0,1)),lock=(car.u<-2?1-0.45*clamp((-car.u-2)/7,0,1):1)*Math.min(Q.lk,car.L*muF*G/Math.max(v*v,4)+Q.ap*past*(1+0.5*(S.lo[0]+S.lo[1])/2));S.lock=lock;
+  const past=lerp(1.05,0.72,clamp((v-11)/30,0,1)),lock=(car.u<-2?1-0.45*clamp((-car.u-2)/7,0,1):1)*Math.min(Q.lk,car.L*muF*G/Math.max(v*v,4)+Q.ap*past*(1+0.5*(S.lo[0]+S.lo[1])/2));S.lock=lock;
   // the hands: quick to start and stop, never instant; quicker back to the middle and for a correction
   const w0=lerp(13.5,9.5,clamp(v/38,0,1))*Q.st*(pad?1.5:1)*(want===0||want*S.si<-0.02?1.3:1);
   S.sv+=(w0*w0*(want-S.si)-2*w0*S.sv)*h;S.si+=S.sv*h;if(Math.abs(S.si)>1.05){S.si=Math.sign(S.si)*1.05;S.sv=0;}
@@ -10964,7 +10965,7 @@ function hdSteer(h,ctl){const S=car.hds,Q=car.HQ,v=Math.hypot(car.u,car.v),muF=(
   if(!want&&Math.abs(S.si)<0.002&&Math.abs(S.sv)<0.01)S.si=S.sv=0;
   // in a slide the front wheels follow the way the car is really going (the caster in real steering does this); you steer from there
   let self=0;if(car.u>3.5){const bF=Math.atan2(car.v+car.a*car.yr,car.u),bR=Math.atan2(car.v-car.b*car.yr,car.u),k=clamp((Math.abs(bR)-Q.ap*1.05)/0.16,0,1);self=Math.max(k*k*(3-2*k),(1-Math.min(1,Math.abs(S.si)*2))*clamp((Math.abs(bR)-0.05)/0.08,0,1))*Q.cs*bF;}
-  const tgt=clamp(S.si*lock+self,-Q.lk*1.08,Q.lk*1.08);car.steer+=clamp(tgt-car.steer,-4.6*h,4.6*h);}
+  const tgt=clamp(S.si*lock+self,-Q.lk*1.08,Q.lk*1.08);car.steer+=clamp(tgt-car.steer,-7*h,7*h);}
 
 const _hN=new Float64Array(4),_hFx=new Float64Array(4),_hFy=new Float64Array(4);
 // grip against slip: 1 at the peak, easing down to fs when the tyre is fully sliding
@@ -10977,20 +10978,20 @@ function stepHD(h,E){const c=car.spec,S=car.hds,w=car.hdw,m=car.m,W=m*G,r=car.r,
   /* --- the body on its springs: the loads on the four tyres --- */
   if(air){for(let i=0;i<4;i++)N[i]=Q.N0[i];}
   else{let Fz=0,Mp=0,Mr=0;const g=S.g,gv=S.gv;
-    const gl=m*S.ax*Q.h/car.L*Q.ad*0.5,glat=m*S.ay*Q.hrc/Q.t;   // the part of the weight transfer the suspension links carry at once
-    const d0=g[0]-(S.y+S.P*Q.x[0]+S.R*Q.l[0]),d1=g[1]-(S.y+S.P*Q.x[1]+S.R*Q.l[1]),d2=g[2]-(S.y+S.P*Q.x[2]+S.R*Q.l[2]),d3=g[3]-(S.y+S.P*Q.x[3]+S.R*Q.l[3]);
+    const sx=S.ax*0.8,sy=S.ay*0.8,gl=m*sx*Q.h/car.L*Q.ad*0.5,glat=m*sy*Q.hrc/Q.t;   // the part of the weight transfer the suspension links carry at once
+    const X=S.gx||Q.x,Y=S.gl||Q.l,d0=g[0]-(S.y+S.P*X[0]+S.R*Y[0]),d1=g[1]-(S.y+S.P*X[1]+S.R*Y[1]),d2=g[2]-(S.y+S.P*X[2]+S.R*Y[2]),d3=g[3]-(S.y+S.P*X[3]+S.R*Y[3]);
     const bF=Q.af*(d0-d1),bR=Q.ar*(d2-d3);
-    for(let i=0;i<4;i++){const d=i===0?d0:i===1?d1:i===2?d2:d3,dv=clamp(gv[i]-(S.vy+S.vP*Q.x[i]+S.vR*Q.l[i]),-1.5,1.5);
+    for(let i=0;i<4;i++){const d=i===0?d0:i===1?d1:i===2?d2:d3,dv=clamp(gv[i]-(S.vy+S.vP*X[i]+S.vR*Y[i]),-1.5,1.5);
       let F=Q.N0[i]+Q.k[i]*d+(dv>0?Q.cb[i]:Q.cr[i])*dv+(i===0?bF:i===1?-bF:i===2?bR:-bR);
       if(d>Q.trv)F+=Q.k[i]*7*(d-Q.trv);          // bump stop
       if(F<0)F=0;Fz+=F;Mp+=F*Q.x[i];Mr+=F*Q.l[i];
       N[i]=Math.max(0,F+(i<2?-gl:gl)+(Q.l[i]>0?-glat:glat)*(i<2?Q.rfEff:1-Q.rfEff));}
-    S.vy+=(Fz/m-G)*h;S.vP+=(Mp+m*S.ax*Q.h*(1-Q.ad))/Q.Ip*h;S.vR+=(Mr+m*S.ay*Q.hs-Q.cR*(S.vR-S.rgv))/Q.Ir*h;
+    S.vy+=(Fz/m-G)*h;S.vP+=(Mp+m*sx*Q.h*(1-Q.ad))/Q.Ip*h;S.vR+=(Mr+m*sy*Q.hs-Q.cR*(S.vR-S.rgv))/Q.Ir*h;
     S.y+=S.vy*h;S.P+=S.vP*h;S.R+=S.vR*h;}
   /* --- torque to the axles --- */
   S.hT=car.hand?0:S.hT+h;const hand=car.hand?1:0;
-  const sF=drive==='fwd'?1:drive==='rwd'?0:Q.awdF,T=E.Tdrive*(hand&&drive!=='fwd'?0.35:1),wd=drive==='awd'?w[0]*sF+w[1]*(1-sF):drive==='fwd'?w[0]:w[1];
-  let TF=T*sF,TR=T*(1-sF);if(drive==='awd'){const k=clamp(55*(w[1]-w[0]),-900,900);TF+=k;TR-=k;}
+  const sF=drive==='fwd'?1:drive==='rwd'?0:Q.awdF;let T=E.Tdrive*(hand&&drive!=='fwd'?0.35:1);const wd=drive==='awd'?w[0]*sF+w[1]*(1-sF):drive==='fwd'?w[0]:w[1];
+  T*=1+(Q.pw-1)*clamp(1.12-(spd-8)/52,0.15,1);let TF=T*sF,TR=T*(1-sF);if(drive==='awd'){const k=clamp(55*(w[1]-w[0]),-900,900);TF+=k;TR-=k;}
   const IeF=E.Ieng*sF,IeR=E.Ieng*(1-sF);
   /* --- the tyres --- */
   const d=car.steer,cd=Math.cos(d),sd=Math.sin(d),V0=3;
@@ -11000,13 +11001,13 @@ function stepHD(h,E){const c=car.spec,S=car.hds,w=car.hdw,m=car.m,W=m*G,r=car.r,
   for(let i=0;i<4;i++){const f=i<2,x=Q.x[i],l=Q.l[i],lo=S.lo[i],vx=u-yr*l,vy=v+yr*x,fx=f?vx*cd+vy*sd:vx,fy=f?-vx*sd+vy*cd:vy;
     const ap=Q.ap*(1+0.8*lo),kp=f?kpF:kpR,fs=Q.fs+(1-Q.fs)*lo,den=Math.max(Math.abs(fx),V0),kap=f?kF:kR;
     const sx=kap/kp,sy=-Math.atan(fy/den)/ap,rho=Math.sqrt(sx*sx+sy*sy),n=N[i];
-    const mu=(f?Q.muF:Q.muR)*S.mu[i]*(fl&&fl[i]?0.6:1)*clamp(1-Q.ls*(n/Q.N0[i]-1),0.6,1.2)*dfm;
+    const mu=(f?Q.muF:hand?Q.muR*0.60:Q.muR)*S.mu[i]*(fl&&fl[S.wm?S.wm[i]:i]?0.6:1)*clamp(1-Q.ls*(n/Q.N0[i]-1),0.6,1.2)*dfm;
     const F=rho<1e-6?1.5:hdGrip(rho,fs)/rho;let fX=mu*n*F*sx*1.04,fY=mu*n*F*sy;
     // past its peak a tyre is dragged along: the force turns to point straight against the way the rubber is sliding (a locked wheel can't steer)
     if(rho>1){const wr=w[f?0:1]*r-fx,q=Math.sqrt(wr*wr+fy*fy);if(q>0.2){const p=Math.min(1,(rho-1)*0.4),M=mu*n*F*rho;fX+=(M*wr/q-fX)*p;fY+=(-M*fy/q-fY)*p;}}
     if(f){FaF+=fX;}else{FaR+=fX;rhoR=Math.max(rhoR,Math.abs(sy));}
     if(f?drive!=='rwd':drive!=='fwd'){capD+=mu*n;ND+=n;}
-    const rrF=(S.rr[i]+(fl&&fl[i]?0.045:0))*n*clamp(fx/0.6,-1,1);fX-=rrF;
+    const rrF=(S.rr[i]+(fl&&fl[S.wm?S.wm[i]:i]?0.045:0))*n*clamp(fx/0.6,-1,1);fX-=rrF;
     // how fast the rubber is really sliding (sound, smoke)
     if(rho>1.15){const s=Math.hypot(kap*den,fy)*clamp((rho-1.15)/0.6,0,1);if(f)slF=Math.max(slF,s);else slR=Math.max(slR,s);fric+=mu*n*s*0.0006;}
     const bx=f?fX*cd-fY*sd:fX,by=f?fX*sd+fY*cd:fY;Fx+=bx;Fy+=by;Mz+=x*by-l*bx;_hFx[i]=bx;_hFy[i]=by;}
@@ -11016,7 +11017,7 @@ function stepHD(h,E){const c=car.spec,S=car.hds,w=car.hdw,m=car.m,W=m*G,r=car.r,
     let b=bT*(a?1-Q.bb:Q.bb);
     // ABS: lets a wheel off just past its best slip; without it a hard push locks them
     if(Q.abs&&b>0&&Math.abs(ux)>1.5){const s=-k*Math.sign(ux)/kp;if(s>0.95)b*=clamp(1-(s-0.95)*2.6,0.05,1);}
-    if(a&&hand)b+=Q.hb*0.75*W*r;
+    if(a&&hand)b+=Q.hb*0.62*W*r;
     if(esB&&(a?TR:TF))b+=esB;
     const D=I+h*K;let nw=w[a]+h*(Tq-r*F)/D;const db=h*b/D;nw=Math.abs(nw)<=db?0:nw-Math.sign(nw)*db;
     // the converter doesn't drive the wheels backwards in Drive, or forwards in Reverse
@@ -11028,6 +11029,17 @@ function stepHD(h,E){const c=car.spec,S=car.hds,w=car.hdw,m=car.m,W=m*G,r=car.r,
   // hills (held on the brakes or by the box at a standstill)
   if(!air){const hold=car.thr<0.05?clamp((spd-0.25)/1.2,0,1):1;Fx-=W*Math.sin(S.pS)*hold;Fy-=W*Math.sin(S.rS)*hold;}
   const Iz=Q.Iz,bR=u>2?Math.atan2(v-car.b*yr,u):0,beta=u>2?Math.atan2(v,u):0;S.beta=beta;S.slide=rhoR;
+  if(!air&&!car.flat){const muG=(S.mu[0]+S.mu[1]+S.mu[2]+S.mu[3])/4*Q.mu*G,au=Math.abs(u);
+    // off the gas the engine holds the car back: it slows when you lift, it doesn't sail on
+    if(car.thr<0.06&&car.brk<0.03&&au>0.6&&(car.state==='D'||car.state==='M'||car.state==='R'))Fx-=Math.sign(u)*m*(1.15+0.022*au)*clamp((au-0.6)/2,0,1);
+    // the car turns as the wheel asks, at once, and stops turning when you let go: the yaw is led to what the steering calls for
+    // (as far as the tyres can hold); in a slide you have thrown it into, much more gently
+    const lim=muG/Math.max(au,4),geo=u*Math.tan(S.si*Math.min(Q.lk,0.56))/car.L,sl=clamp((Math.abs(bR)-Q.ap*1.25)/0.22,0,1);
+    const want=hand&&au>4?S.si*lim*2.35*Math.sign(u):clamp(geo,-Math.abs(S.si)*lim*0.97,Math.abs(S.si)*lim*0.97);
+    const ka=(hand?6.5:lerp(10.5,2.6,sl*(S.relax>0.3?1:0.55)))*clamp(au/2.5,0,1)*clamp(muG/9,0.35,1);
+    Mz+=clamp(want-yr,-1.6,1.6)*Iz*ka;
+    // and it goes where it points: what is left of a sideways glide is scrubbed off
+    if(!hand&&S.hT>0.25&&au>2){const vk=v-car.b*yr*0.5;Fy-=m*clamp(vk*1.5,-3.2,3.2)*(1-0.75*sl);}}
   Mz-=Iz*Q.yd*yr*clamp(spd/12,0.2,1);
   if(u>5){const ab=Math.abs(beta),into=yr*beta<0;
     // a slide that is running away is slowed, not stopped: you still have to catch it (a handbrake turn is left alone)
@@ -11533,7 +11545,7 @@ function hdCamera(dt,FX,lookBack,fovBase){const V=car.hvis,v=Math.hypot(car.u,ca
   const beta=car.u>2?Math.atan2(car.v,car.u):0,kb=clamp((v-4)/9,0,1),head=V.psi+clamp(beta,-0.95,0.95)*0.58*kb+clamp(car.yr*0.05,-0.07,0.07)*kb;
   if(!C.init||C.hh==null){C.hh=head;C.ys=V.y;C.cp=V.pit;C.dk=0;C.init=true;}
   // the swing: quick enough to see into the turn, slow enough to feel the car rotate under you
-  C.hh+=wrapA(head-C.hh)*ex(lookBack?60:lerp(5.2,6.8,clamp(v/35,0,1)));
+  C.hh+=wrapA(head-C.hh)*ex(lookBack?60:lerp(7.0,8.6,clamp(v/35,0,1)));
   C.ys+=(V.y-C.ys)*ex(Math.abs(V.y-C.ys)>0.5?14:8);if(Math.abs(V.y-C.ys)>4)C.ys=V.y;C.cp+=(V.pit-C.cp)*ex(3.2);
   // speeding up leaves the camera a little behind, braking brings the car closer
   C.dk+=(clamp(car.ax*0.011,-0.10,0.085)-C.dk)*ex(3.5);
@@ -17265,7 +17277,7 @@ function buildStreets(B, WK, P, BR) {
     holes.forEach((h, i) => { if (!TH.ShapeUtils.isClockWise(h)) { h.reverse(); hs[i] = hs[i].slice().reverse(); } });
     let tris; try { tris = TH.ShapeUtils.triangulateShape(outer, holes); } catch (e) { return; }
     const all = os.concat(...hs).map(p => [p[0], p[2] + dy, p[1]]);
-    tris.forEach(([a, b, c]) => { const A = all[a], Bv = all[b], C = all[c]; triUp(bucketFor((A[0] + Bv[0] + C[0]) / 3, (A[2] + Bv[2] + C[2]) / 3), A, Bv, C, uvs); });
+    tris.forEach(([a, b, c]) => { const A = all[a], Bv = all[b], C = all[c]; gtr(A, Bv, C, dy < 0.1 ? 0 : dy < 0.22 ? 1 : 2); triUp(bucketFor((A[0] + Bv[0] + C[0]) / 3, (A[2] + Bv[2] + C[2]) / 3), A, Bv, C, uvs); });
   };
   const walls = (L, mat, y0, y1) => [L.o, ...(L.h || [])].forEach(ring => { for (let i = 0; i < ring.length; i++) { const a = ring[i], b = ring[(i + 1) % ring.length];
     const A = [a[0], a[2] + y0, a[1]], Bv = [b[0], b[2] + y0, b[1]], At = [a[0], a[2] + y1, a[1]], Bt = [b[0], b[2] + y1, b[1]], u = Math.hypot(b[0] - a[0], b[1] - a[1]) / 2;
@@ -17320,7 +17332,7 @@ function buildLots() {
     holes.forEach((h, i) => { if (!TH.ShapeUtils.isClockWise(h)) { h.reverse(); hs[i] = hs[i].slice().reverse(); } });
     let tris; try { tris = TH.ShapeUtils.triangulateShape(outer, holes); } catch (e) { return; }
     const all = os.concat(...hs).map(p => [p[0], heightAt(p[0], p[1]) + 0.2, p[1]]);
-    tris.forEach(([a, b, c]) => triUp(B.get(MAT.curb, all[a][0], all[a][2]), all[a], all[b], all[c], p => [p[0] / 3, p[2] / 3]));
+    tris.forEach(([a, b, c]) => { gtr(all[a], all[b], all[c], 1); triUp(B.get(MAT.curb, all[a][0], all[a][2]), all[a], all[b], all[c], p => [p[0] / 3, p[2] / 3]); });
     [os, ...hs].forEach(ring => { for (let i = 0; i < ring.length; i++) { const a = ring[i], b = ring[(i + 1) % ring.length], ya = heightAt(a[0], a[1]), yb = heightAt(b[0], b[1]);
       const A0 = [a[0], ya - 0.3, a[1]], B0 = [b[0], yb - 0.3, b[1]], A1 = [a[0], ya + 0.2, a[1]], B1 = [b[0], yb + 0.2, b[1]];
       quad(B.get(MAT.curb, a[0], a[1]), A0, B0, B1, A1, [0, 0], [1, 0], [1, 0.1], [0, 0.1]); quad(B.get(MAT.curb, a[0], a[1]), B0, A0, A1, B1, [0, 0], [1, 0], [1, 0.1], [0, 0.1]); } });
@@ -17385,6 +17397,8 @@ function shadeHex(h, k) { const c = new TH.Color(h); c.r = Math.min(1, c.r * k);
    Everything is seeded from the world data, so every player sees the same city.
 =========================================================================== */
 const CTY = { ready: false, posts: [], walls: [], dist: null, water: null, front: new Map(), arch: new Map(), sites: [], coast: [] };
+const GTR = window.BAY_GT = { v: [], k: [] }; function gtr(A, B, C, k) { GTR.v.push(A[0], A[1], A[2], B[0], B[1], B[2], C[0], C[1], C[2]); GTR.k.push(k); }   // (the streets' own triangles, for the wheels)
+window.CITY_ITEMS = []; window.CITY_BREAK = { cone: 0.015, barrel: 0.04, meter: 0.035, signPost: 0.025, noPark: 0.025, busSign: 0.035, newsbox: 0.04, mailbox: 0.03, bin: 0.045, recycle: 0.045, aframe: 0.015, table: 0.045, umbrella: 0.01, paystation: 0.06, hydrant: 0.07, bollard: 0.08, bench: 0.07, barricade: 0.05, workSign: 0.02 };
 window.CITY_POSTS = CTY.posts; window.CITY_WALLS = CTY.walls;
 const CMAT = {};
 /* ---- geometry writers (straight into a Buckets bucket; no matrices, no temporary geometries) ---- */
@@ -18482,7 +18496,7 @@ class CInst {
       let rad = 0; list.forEach(t => rad = Math.max(rad, Math.hypot(t[0] - cx, t[1] - cy, t[2] - cz) + gr * Math.max(t[4], t[5], t[6])));
       const g = this.geo.clone(); g.boundingSphere = new TH.Sphere(new TH.Vector3(cx, cy, cz), rad);
       const im = new TH.InstancedMesh(g, this.mat, list.length);
-      list.forEach((t, i) => { p.set(t[0], t[1], t[2]); s.set(t[4], t[5], t[6]); e.set(0, t[3], 0); q.setFromEuler(e); m.compose(p, q, s); im.setMatrixAt(i, m);
+      list.forEach((t, i) => { p.set(t[0], t[1], t[2]); s.set(t[4], t[5], t[6]); e.set(0, t[3], 0); q.setFromEuler(e); m.compose(p, q, s); im.setMatrixAt(i, m); t.im = im; t.ii = i;
         cc.copy(t[7] || WHITE_C); im.setColorAt(i, cc); });
       if (im.instanceColor) im.instanceColor.needsUpdate = true;
       im.castShadow = this.o.cast !== false; im.receiveShadow = true; im.userData.cityFar = this.o.far || 260; im.userData.cityCast = this.o.cast !== false ? (this.o.castFar || 90) : 0;
@@ -19211,7 +19225,7 @@ function buildCityDetail() {
   step('props', () => {
     const P = makeProps(), pm = propMat(), cm = propMat({ side: TH.DoubleSide }), inst = {};
     CTY.items.forEach(([k, x, y, z, yaw, s, c]) => { if (!P[k]) return; let I = inst[k]; if (!I) { const sp = PROP_SPEC[k] || {}; I = inst[k] = new CInst(P[k], sp.mat === 'glass' ? CMAT.glassRail : sp.mat === 'canvas' ? cm : pm, { far: sp.far || 220, cast: sp.cast !== false && PROP_CAST.has(k), castFar: 70, colors: !!sp.colors }); }
-      I.add(x, y, z, yaw, s, s, s, c); });
+      I.add(x, y, z, yaw, s, s, s, c); if (window.CITY_BREAK[k]) CITY_ITEMS.push({ k, t: I.it[I.it.length - 1], I }); });
     Object.values(inst).forEach(I => I.build(CITYG));
     const bt = {}; CTY.boats.forEach(([t, x, y, z, yaw, s]) => { let I = bt[t]; if (!I) I = bt[t] = new CInst(boatGeo(t), pm, { far: 1100, cast: true, castFar: 160, layer0: true }); I.add(x, y, z, yaw, s, s, s); });
     Object.values(bt).forEach(I => I.build(CITYG));
@@ -20355,7 +20369,7 @@ function buildProps() {
       holes.forEach((h, i) => { if (!TH.ShapeUtils.isClockWise(h)) { h.reverse(); hs[i] = hs[i].slice().reverse(); } });
       let tris; try { tris = TH.ShapeUtils.triangulateShape(outer, holes); } catch (e) { return; }
       const v = os.concat(...hs).map(p => [p[0], y, p[1]]);
-      tris.forEach(([a, b, c]) => triUp(PB.get(apronMat, (v[a][0] + v[b][0] + v[c][0]) / 3, (v[a][2] + v[b][2] + v[c][2]) / 3), v[a], v[b], v[c], p => [p[0] / 7, p[2] / 7]));
+      tris.forEach(([a, b, c]) => gtr(v[a], v[b], v[c], 3)); tris.forEach(([a, b, c]) => triUp(PB.get(apronMat, (v[a][0] + v[b][0] + v[c][0]) / 3, (v[a][2] + v[b][2] + v[c][2]) / 3), v[a], v[b], v[c], p => [p[0] / 7, p[2] / 7]));
     });
     for (let i = 0; i < rr.length; i++) { const a = rr[i], b = rr[(i + 1) % rr.length], L = Math.hypot(b[0] - a[0], b[1] - a[1]);
       const A0 = [a[0], y, a[1]], B0 = [b[0], y, b[1]], A1 = [a[0], WATER_Y - 4.5, a[1]], B1 = [b[0], WATER_Y - 4.5, b[1]];
@@ -20905,6 +20919,9 @@ function buildGround(){
   (WD.surf.road||[]).forEach(L=>{const b=bbox(L.o);gridAdd(ROADG,b[0],b[1],b[2],b[3],L);});   // the asphalt itself, junction corners included
   (WD.surf.walk||[]).forEach(L=>add(L,'walk',0.21));(WD.surf.island||[]).forEach(L=>add(L,'island',0.24));
   (WD.lots||[]).forEach(L=>add(L,L.t==='lot'?'lot':'plaza',0.03));
+  if(WD.apron){const A=WD.apron;(A.polys||[{o:A.o,h:[]}]).forEach(p=>add({o:p.o,h:p.h||[],y:A.y-0.03},'plaza',0.03));}
+  gtBuild();
+  (window.CITY_ITEMS||[]).forEach(e=>gridAdd(PROPG,e.t[0]-0.8,e.t[2]-0.8,e.t[0]+0.8,e.t[2]+0.8,e));
   // road centre lines, every 2 m, with the half width: the height of any street or deck surface
   TR.map().roads.forEach((r,ri)=>{const hw=r.width/2;r.pts.forEach((p,i)=>{gridAdd(RPTS,p[0]-hw,p[1]-hw,p[0]+hw,p[1]+hw,{x:p[0],z:p[1],y:p[2],hw,r,ri,i});});});
   // buildings (solid for people and cars), posts, trunks
@@ -20952,6 +20969,20 @@ function groundAt(x,z,fromY){const h=heightAt(x,z);let best=-1e9,kind='ground';
   // the terrain itself can be higher than a nearby street surface it doesn't belong to
   if(h>best&&h<=fromY+0.5&&kind!=='walk'&&kind!=='road'&&kind!=='deck')return {y:h,kind:'ground'};
   return {y:best,kind};}
+/* the drawn ground itself: the very triangles of the streets, sidewalks, medians and lot curbs, looked up by place. A wheel rolls on
+   what you see, to the centimetre */
+const GTG=new Map(),GTC=8,GTK=['road','walk','island','lot'],_gtR={y:0,k:0};let GTV=null,GTKI=null;
+function gtBuild(){const G=window.BAY_GT;if(!G||GTV)return;GTV=new Float64Array(G.v);GTKI=new Uint8Array(G.k);window.BAY_GT=null;const V=GTV;
+  for(let n=0;n<GTKI.length;n++){const o=n*9,ax=V[o],az=V[o+2],bx=V[o+3],bz=V[o+5],cx=V[o+6],cz=V[o+8],i0=Math.floor(Math.min(ax,bx,cx)/GTC),i1=Math.floor(Math.max(ax,bx,cx)/GTC),j0=Math.floor(Math.min(az,bz,cz)/GTC),j1=Math.floor(Math.max(az,bz,cz)/GTC),big=(i1-i0)*(j1-j0)>3,R=GTC*0.7072;
+    for(let i=i0;i<=i1;i++)for(let j=j0;j<=j1;j++){
+      if(big){// a long thin triangle: only the squares it really crosses
+        const mx=(i+0.5)*GTC,mz=(j+0.5)*GTC,s=(bx-ax)*(cz-az)-(bz-az)*(cx-ax)>0?1:-1,e=(px,pz,qx,qz)=>s*((qx-px)*(mz-pz)-(qz-pz)*(mx-px))/(Math.hypot(qx-px,qz-pz)||1)<-R;if(e(ax,az,bx,bz)||e(bx,bz,cx,cz)||e(cx,cz,ax,az))continue;}
+      const k=gk(i,j);let a=GTG.get(k);if(!a)GTG.set(k,a=[]);a.push(n);}}}
+// the highest drawn surface at a point that isn't above top
+function gtAt(x,z,top){const a=GTG.get(gk(Math.floor(x/GTC),Math.floor(z/GTC)));if(!a)return null;const V=GTV;let by=-1e9,bk=0;
+  for(let q=0;q<a.length;q++){const o=a[q]*9,ax=V[o],az=V[o+2],e1x=V[o+3]-ax,e1z=V[o+5]-az,e2x=V[o+6]-ax,e2z=V[o+8]-az,D=e1x*e2z-e1z*e2x;if(D>-1e-9&&D<1e-9)continue;const px=x-ax,pz=z-az,u=(px*e2z-pz*e2x)/D;if(u<-1e-6||u>1.000001)continue;const v=(e1x*pz-e1z*px)/D;if(v<-1e-6||u+v>1.000001)continue;
+    const y=V[o+1]+u*(V[o+4]-V[o+1])+v*(V[o+7]-V[o+1]);if(y<=top&&y>by){by=y;bk=GTKI[a[q]];}}
+  if(by<-1e8)return null;_gtR.y=by;_gtR.k=bk;return _gtR;}
 // a car's road height (the tyres on the surface)
 function carY(x,z,prev){{const g=gasRampY(x,z);if(g!=null)return g+0.03;}const r=roadAt(x,z,prev);if(r)return r.y+0.06;
   for(const s of gridAt(SURFG,x,z)){if((s.kind==='lot'||s.kind==='plaza')&&inPoly(x,z,s.L))return (s.L.y!=null?s.L.y:heightAt(x,z))+0.03;}
@@ -20992,10 +21023,46 @@ function cityAt(x,z){if(!CITYG)return 0.5;let n=0;const i0=Math.floor(x/100),j0=
    Static collisions for a car in the tyre model (Back Roads' collide(): three circles along the car)
 --------------------------------------------------------------------------- */
 const _CCP={x:0,z:0};
+/* meters, signs, bins, benches, hydrants, cones: a car that hits one knocks it down and drives on (lamp posts, signals, trees and the big
+   cabinets still stop it). They are back in their place once you are well away */
+const PROPG=new Map(),PDOWN=[];let _pMesh=null;
+function propFind(p){const L=gridAt(PROPG,p.x,p.z).filter(e=>Math.hypot(e.t[0]-p.x,e.t[2]-p.z)<0.75&&Math.abs(e.t[1]-(p.y==null?e.t[1]:p.y))<1.5);if(L.length)return {it:L,k:Math.max(...L.map(e=>CITY_BREAK[e.k]))};return p.r<0.061&&!p.tree?{it:null,k:0.03}:null;}
+function postHit(p,o,vx,vz){if(p.bk===undefined)p.bk=(p.tree||p.h>4)?null:propFind(p);const B=p.bk;if(!B)return false;const s=Math.hypot(o.u,o.v);if(s<1.2)return false;
+  const cp=Math.cos(o.psi),sp=Math.sin(o.psi),wx=o.u*cp-o.v*sp,wz=-o.u*sp-o.v*cp;
+  const D={p,t:0,s,vx:wx*0.75+(Math.random()-0.5)*s*0.2,vz:wz*0.75+(Math.random()-0.5)*s*0.2,vy:Math.min(5,1+s*0.22),y:0,ang:0,w:clamp(s*0.55,2,11),ax:wz/s,az:-wx/s,base:p.y!=null?p.y:(o.y||0),x:p.x,z:p.z,m:[],un:[],rest:false,lift:Math.min(0.28,p.r*0.8+0.03)};
+  if(B.it)for(const e of B.it){const t=e.t,im=t.im;if(!im)continue;const m0=new THREE.Matrix4(),mz=new THREE.Matrix4().makeScale(0,0,0);im.getMatrixAt(t.ii,m0);mz.setPosition(t[0],t[1]-30,t[2]);im.setMatrixAt(t.ii,mz);im.instanceMatrix.needsUpdate=true;D.base=t[1];
+      // (drawn the same way as the ones standing: no new shader the moment one is hit)
+      const g=e.I.dg||(e.I.dg=e.I.geo.clone());g.boundingSphere=null;const f=new THREE.InstancedMesh(g,im.material,1),c=new THREE.Color(1,1,1);if(im.instanceColor)im.getColorAt(t.ii,c);f.setMatrixAt(0,new THREE.Matrix4());f.setColorAt(0,c);f.layers.mask=im.layers.mask;f.castShadow=false;f.receiveShadow=true;f.frustumCulled=false;f.scale.set(t[4],t[5],t[6]);f.userData.yaw=t[3];scene.add(f);D.m.push(f);
+      D.un.push(()=>{im.setMatrixAt(t.ii,m0);im.instanceMatrix.needsUpdate=true;});}
+  else if(!propCut(p,D)){p.bk=null;return false;}
+  if(!D.m.length){p.bk=null;return false;}
+  postDrop(p);PDOWN.push(D);const k=B.k*clamp(1700/(o.m||1500),0.5,1.6);o.u*=1-k;o.v*=1-k;
+  if(DRIVE&&DRIVE.ph===o){try{hdJolt(DRIVE,-wx*k,-wz*k);CAMSHAKE.k=Math.max(CAMSHAKE.k,0.25+B.k*4);if(sndOK()){const t=DAC.currentTime,g=clamp(s/16,0.25,1);thump(t,B.k>0.05?95:140,48,0.16,0.55*g);burst(t,0.09,B.it&&B.k>0.04?900:2300,2.5,0.35*g);burst(t+0.05,0.16,1500,1.2,0.12*g);}}catch(e){}}
+  return true;}
+function postCells(p,f){const r=p.r||0;for(let i=Math.floor((p.x-r)/GRID);i<=Math.floor((p.x+r)/GRID);i++)for(let j=Math.floor((p.z-r)/GRID);j<=Math.floor((p.z+r)/GRID);j++)f(gk(i,j));}
+function postDrop(p){postCells(p,k=>{const a=POSTS.get(k),i=a?a.indexOf(p):-1;if(i>=0){a.splice(i,1);(p.cells=p.cells||[]).push(k);}});}
+/* a stop sign or a street name on its pole is part of a bigger piece of the city: its triangles are lifted out of it */
+function propCut(p,D){const x=p.x,z=p.z,y0=(p.y||0),R=0.8;if(!_pMesh){_pMesh=[];scene.traverse(o=>{if(o.isMesh&&!o.isInstancedMesh&&!o.isSkinnedMesh&&o.geometry&&o.geometry.attributes.position&&!o.geometry.attributes.position.isInterleavedBufferAttribute&&o.material&&!Array.isArray(o.material)&&o.matrixWorld.elements[12]===0&&o.matrixWorld.elements[0]===1&&o.geometry.attributes.position.count>=4)_pMesh.push(o);});}
+  for(const o of _pMesh){const g=o.geometry,bs=g.boundingSphere;if(!bs||Math.hypot(bs.center.x-x,bs.center.z-z)>bs.radius+1||!o.parent)continue;const A=g.attributes.position,P=A.array,I=g.index,ix=I&&I.array,n=I?I.count:A.count,hit=[];
+    for(let q=0;q+2<n;q+=3){const a=ix?ix[q]:q,ax=P[a*3]-x;if(ax>R||ax<-R)continue;const az=P[a*3+2]-z;if(az>R||az<-R)continue;const b=ix?ix[q+1]:q+1,c=ix?ix[q+2]:q+2,in_=k=>Math.abs(P[k*3]-x)<R&&Math.abs(P[k*3+2]-z)<R&&P[k*3+1]>y0-0.4&&P[k*3+1]<y0+4.2;
+      if(!in_(b)||!in_(c)||!in_(a)||Math.max(P[a*3+1],P[b*3+1],P[c*3+1])<y0+0.45)continue;hit.push(q,a,b,c);}
+    if(!hit.length||hit.length>4000)continue;const G=new THREE.BufferGeometry(),N=hit.length/4*3;
+    for(const nm in g.attributes){const s=g.attributes[nm],w=s.itemSize,d=new s.array.constructor(N*w);let k=0;for(let q=0;q<hit.length;q+=4)for(let e=1;e<4;e++)for(let c=0;c<w;c++)d[k++]=s.array[hit[q+e]*w+c]-(nm==='position'?(c===0?x:c===1?y0:z):0);G.setAttribute(nm,new THREE.BufferAttribute(d,w,s.normalized));}
+    const f=new THREE.Mesh(G,o.material);f.layers.mask=o.layers.mask;f.receiveShadow=o.receiveShadow;f.frustumCulled=false;f.userData.own=true;scene.add(f);D.m.push(f);
+    if(ix){const old=[];for(let q=0;q<hit.length;q+=4){old.push(hit[q],ix[hit[q]+1],ix[hit[q]+2]);ix[hit[q]+1]=ix[hit[q]+2]=ix[hit[q]];}I.needsUpdate=true;D.un.push(()=>{for(let q=0;q<old.length;q+=3){ix[old[q]+1]=old[q+1];ix[old[q]+2]=old[q+2];}I.needsUpdate=true;});}
+    else{const old=[];for(let q=0;q<hit.length;q+=4)for(let e=2;e<4;e++){const k=hit[q+e]*3,a=hit[q+1]*3;old.push(k,P[k],P[k+1],P[k+2]);P[k]=P[a];P[k+1]=P[a+1];P[k+2]=P[a+2];}A.needsUpdate=true;D.un.push(()=>{for(let q=0;q<old.length;q+=4){P[old[q]]=old[q+1];P[old[q]+1]=old[q+2];P[old[q]+2]=old[q+3];}A.needsUpdate=true;});}}
+  D.base=y0;return D.m.length>0;}
+const _pdQ=new THREE.Quaternion(),_pdY=new THREE.Quaternion(),_pdA=new THREE.Vector3(),_pdU=new THREE.Vector3(0,1,0);
+function propsStep(dt){for(let i=PDOWN.length-1;i>=0;i--){const D=PDOWN[i];D.t+=dt;
+  if(!D.rest){D.vy-=14*dt;D.y+=D.vy*dt;D.x+=D.vx*dt;D.z+=D.vz*dt;D.ang+=D.w*dt;const g=Math.max(-1.5,groundAt(D.x,D.z,D.base+D.y+0.6).y-D.base),fl=g+D.lift;
+    if(D.y<=fl&&D.vy<0){D.y=fl;D.vy=D.vy<-2?-D.vy*0.28:0;const f=Math.exp(-7*dt);D.vx*=f;D.vz*=f;const to=Math.PI/2+Math.PI*Math.max(0,Math.round((D.ang-Math.PI/2)/Math.PI));D.ang+=(to-D.ang)*Math.min(1,dt*12);D.w*=Math.exp(-9*dt);if(Math.hypot(D.vx,D.vz)<0.15&&Math.abs(to-D.ang)<0.03&&D.vy===0){D.rest=true;}}
+    _pdQ.setFromAxisAngle(_pdA.set(D.ax,0,D.az),D.ang);for(const f of D.m){f.position.set(D.x,D.base+D.y,D.z);f.quaternion.copy(_pdQ).multiply(_pdY.setFromAxisAngle(_pdU,f.userData.yaw||0));}}
+  const c=camera.position,d=Math.min(Math.hypot(c.x-D.p.x,c.z-D.p.z),Math.hypot(c.x-D.x,c.z-D.z));
+  if((D.t>45&&d>170)||(PDOWN.length>70&&d>60)){for(const f of D.m){scene.remove(f);if(f.userData.own)f.geometry.dispose();else if(f.dispose)f.dispose();}for(const u of D.un)u();for(const k of D.p.cells||[]){let a=POSTS.get(k);if(!a)POSTS.set(k,a=[]);a.push(D.p);}D.p.cells=null;PDOWN.splice(i,1);}}}
 function carCollide(o){const cp=Math.cos(o.psi),sp=Math.sin(o.psi),rad=o.halfWid,half=o.halfLen,y=(o.y||0)+0.6;let hit=0;const c=_CCP;
   for(let oi=0;oi<3;oi++){const off=oi===0?half-rad*0.9:oi===1?0:-(half-rad*0.9);c.x=o.x+cp*off;c.z=o.z-sp*off;const bx=c.x,bz=c.z;
     wallPush(c,rad,y);
-    const PL=gridAt(POSTS,c.x,c.z);for(let pi=0;pi<PL.length;pi++){const p=PL[pi];if(p.y!=null&&Math.abs(p.y-(o.y||0))>3)continue;const dx=c.x-p.x,dz=c.z-p.z,d=Math.hypot(dx,dz),rr=rad+p.r;if(d<rr&&d>1e-6){c.x+=dx/d*(rr-d);c.z+=dz/d*(rr-d);}}
+    const PL=gridAt(POSTS,c.x,c.z);for(let pi=0;pi<PL.length;pi++){const p=PL[pi];if(p.y!=null&&Math.abs(p.y-(o.y||0))>3)continue;const dx=c.x-p.x,dz=c.z-p.z,d=Math.hypot(dx,dz),rr=rad+p.r;if(d<rr&&d>1e-6){if(p.bk!==null&&postHit(p,o)){pi--;continue;}c.x+=dx/d*(rr-d);c.z+=dz/d*(rr-d);}}
     const nx=c.x-bx,nz=c.z-bz,pen=Math.hypot(nx,nz);if(pen<1e-6)continue;
     const ux=nx/pen,uz=nz/pen;o.x+=nx;o.z+=nz;
     let w0=o.u*cp-o.v*sp,w1=-o.u*sp-o.v*cp;const vn=w0*ux+w1*uz;
@@ -21935,7 +22002,7 @@ function stepPanels(o,dt){if(!o.parts)return;
     p.pivot.rotation[p.axis]=p.ang;});}
 
 /* ---------------- physics and drawing ---------------- */
-function stepVehicle(dt){for(const v of CARS)if(v.alive)stepOne(v,dt);}
+function stepVehicle(dt){if(PDOWN.length)try{propsStep(dt);}catch(e){console.warn('props',e);PDOWN.length=0;}for(const v of CARS)if(v.alive)stepOne(v,dt);}
 function stepOne(v,dt){const ph=v.ph,VACC=v.acc||(v.acc={t:0});try{g6FuelStep(v,dt);}catch(e){}
   // nobody driving: the brakes on; a car someone jumped out of rolls on with nobody on the pedals until it stops by itself
   if(DRIVE!==v){const I=ph.in;I.thr=0;I.brk=v.coast?0:0.8;I.steer*=v.coast?0.985:0.9;I.hand=0;if(v.coast){ph.state='N';if(Math.hypot(ph.u,ph.v)<0.4){v.coast=false;ph.state='P';}}}
@@ -21978,9 +22045,9 @@ function syncVehicle(v,dt){const ph=v.ph,m=v.m,HS=v.hdOn&&ph.hds&&ph.hds.ready&&
   if(v.B&&v.B.free){const P=bodyPose(v);v.node.position.set(P.x+rx-ph.x,P.y+v.B.vy*xt,P.z+rz-ph.z);v.node.rotation.set(P.roll,rpsi,P.pitch,'YXZ');}
   else{v.node.position.set(rx,v.vy_,rz);v.node.rotation.set(v.rol||0,rpsi,v.pit,'YXZ');}
   Object.assign(v,{x:ph.x,z:ph.z,psi:ph.psi,u:ph.u});
-  if(HS){const s=ph.susp;s.f=s.r=0;s.vf=s.vr=s.vroll=0;s.roll=clamp(HS.R-HS.rg,-0.12,0.12);}else if(dt&&!v.hdOn)L.physSusp(ph,Math.max(dt,0.001));else if(dt&&ph.susp){const s=ph.susp;s.f=s.r=0;s.roll*=Math.exp(-dt*8);}
+  if(HS){const s=ph.susp;s.f=s.r=0;s.vf=s.vr=s.vroll=0;s.roll=clamp(HS.R-HS.rg,-0.34,0.34);}else if(dt&&!v.hdOn)L.physSusp(ph,Math.max(dt,0.001));else if(dt&&ph.susp){const s=ph.susp;s.f=s.r=0;s.roll*=Math.exp(-dt*8);}
   const s=ph.susp,sh=m.shell,b=sh.userData.base,wx=(m.S&&m.S.wx)||45;sh.rotation.order='YXZ';
-  const bt=HS?{dy:clamp(HS.y-HS.gm,-0.11,0.12),dp:clamp(HS.P-HS.pg,-0.085,0.085),dr:0}:v.B&&v.B.free?{dy:0,dp:0,dr:0}:dt?bodyTerrain(v,v.vy_,v.pit,v.rol||0,dt):{dy:v.bdy||0,dp:v.bdp||0,dr:v.bdr||0};v.bdy=bt.dy;v.bdp=bt.dp;v.bdr=bt.dr;
+  const bt=HS?{dy:clamp(HS.y-HS.gm,-0.13,0.6),dp:clamp(HS.P-HS.pg,-0.32,0.32),dr:0}:v.B&&v.B.free?{dy:0,dp:0,dr:0}:dt?bodyTerrain(v,v.vy_,v.pit,v.rol||0,dt):{dy:v.bdy||0,dp:v.bdp||0,dr:v.bdr||0};v.bdy=bt.dy;v.bdp=bt.dp;v.bdr=bt.dr;
   const shi=v.shi||(v.shi=1/sh.parent.getWorldScale(V3()).y);
   if(b.ry==null)b.ry=sh.rotation.y;sh.rotation.y=b.ry;sh.rotation.z=b.rz+(s.r-s.f)/(2*wx)+bt.dp;sh.rotation.x=b.rx+s.roll+bt.dr;sh.position.y=b.y-(s.f+s.r)/2*0.7+bt.dy*shi;sh.position.z=b.z-11.4*Math.sin(s.roll);
   if(dt){ph.spinD=(ph.spinD||0)+ph.omega*dt;ph.spinU=(ph.spinU||0)+ph.omegaF*dt;}
@@ -21989,7 +22056,7 @@ function syncVehicle(v,dt){const ph=v.ph,m=v.m,HS=v.hdOn&&ph.hds&&ph.hds.ready&&
     if(u.prevT===undefined){u.prevT=tgt;u.vis=w.rotation.z;}const dA=(!front&&ph.hand)?0:tgt-u.prevT;u.prevT=tgt;u.vis+=clamp(dA,-0.33,0.33);
     w.rotation.order='YXZ';w.rotation.z=u.vis;w.rotation.y=front?ph.steer:0;wheelDmgApply(w);
     // each wheel up and down on its own (a curb under one corner)
-    if(v.hdOn){if(u.hy0==null){u.hy0=w.position.y;u.hsc=1/(w.parent.getWorldScale(V3()).y||1);}const Q=ph.HQ,q=HS?clamp(HS.g[i]-(HS.gm+HS.pg*Q.x[i]+HS.rg*Q.l[i]),-0.09,0.09):0;w.position.y=u.hy0+q*u.hsc;}});
+    if(v.hdOn){if(u.hy0==null){u.hy0=w.position.y;u.hsc=1/(w.parent.getWorldScale(V3()).y||1);}const j=HS&&HS.mw?HS.mw[i]:i,q=HS&&HS.gx?clamp(HS.g[j]-(HS.gm+HS.pg*HS.gx[j]+HS.rg*HS.gl[j]),-0.18,0.18)+Math.max(0,HS.y+HS.P*HS.gx[j]+HS.R*HS.gl[j]-0.12-HS.g[j]):v.B&&v.B.free&&ph.hds.gx&&Math.abs(v.B.roll)<0.7&&Math.abs(v.B.pitch)<0.9?clamp(ph.hds.g[ph.hds.mw[i]]-(v.node.position.y+Math.sin(v.B.pitch)*ph.hds.gx[ph.hds.mw[i]]+Math.sin(v.B.roll)*ph.hds.gl[ph.hds.mw[i]]),0,0.35):0;w.position.y=u.hy0+q*u.hsc;}});
   if(v.hdOn){const n=v.node.rotation;ph.hvis={x:rx,z:rz,psi:rpsi,y:v.vy_==null?v.y:v.vy_,dy:bt.dy,dp:bt.dp,dr:s.roll,pit:v.B&&v.B.free?n.z:v.pit,rol:v.B&&v.B.free?n.x:(v.rol||0)};if(dt&&DRIVE===v)try{hdSmoke(v,dt);}catch(e){}}
   if(dt&&DRIVE===v&&Math.abs(ph.u)>1.5)m.parts.forEach((p,i)=>{if(p.kind==='door'&&p.target&&!p.broken&&!p.gone&&!((v.nwHd|0)&(1<<i)))togglePart(p,false);});
   if(dt){stepPanels(m,dt);panelsSyncU(v);panelsStep(v,dt);}
@@ -23014,11 +23081,12 @@ function ragStep(dt){const cars=RAGS.length?ragCars():null;
       let mv=0;for(let i=0;i<15;i++)mv=Math.max(mv,R.p[i].distanceTo(R.prev[i])*120);
       R.still=mv<0.25?R.still+dt:0;
       if((R.still>0.9&&R.t>1.2)||R.t>9){R.mode='lie';R.t=0;}}
-    else if(R.mode==='lie'){if(R.t>(R.lieFor||1.1)){// up again: heading the way the head lay
+    else if(R.mode==='lie'){if(R.t>(R.lieFor||1.1)&&!(R.who&&R.who.dead)){// up again: heading the way the head lay
         const p=R.p,hx=p[RG.H].x-p[RG.P].x,hz=p[RG.H].z-p[RG.P].z;R.psi=Math.hypot(hx,hz)>0.1?Math.atan2(-hz,hx):0;
         R.gx=p[RG.P].x;R.gz=p[RG.P].z;R.gy=groundAt(R.gx,R.gz,p[RG.P].y+0.5).y;
         R.bones=RAG_BONES(R.N);R.q0=R.bones.map(b=>b.quaternion.clone());R.gq0=R.g.quaternion.clone();R.gp0=R.g.position.clone();R.mode='up';R.t=0;R.upT=1.6;}
       else if(R.incap)ragWrithe(R,dt);}
+    else if(R.mode==='up'&&R.who&&R.who.dead){R.mode='fall';R.t=0;R.still=0;}
     else if(R.mode==='up'){const u=Math.min(1,R.t/(R.upT||1.1)),N=R.N,g=R.g;
       apply(N,getupPose2(u,N));const qt=R.bones.map(b=>b.quaternion.clone());const e=ezs(Math.min(1,u*1.6));R.bones.forEach((b,i)=>b.quaternion.copy(R.q0[i]).slerp(qt[i],e));
       const qUp=new THREE.Quaternion().setFromAxisAngle(new THREE.Vector3(0,1,0),R.psi);g.quaternion.copy(R.gq0).slerp(qUp,ezs(Math.min(1,u*1.4)));
@@ -23148,7 +23216,7 @@ function pedRag(p,vel,spin,dead){p.mode='rag';p.punch=null;p.hurt=null;if(p.call
     p.g.position.set(0,0,0);p.g.rotation.set(0,0,0);npcState(p.g).v=0;
     if(p.cop){p.mode='cop';if(p.cs)p.cs.st=WANT.hostileT>0?'cover':(WANT.runT||0)>0.4?'chase':'door';return;}   // back on his feet: after him only if he's running
     if(p.gun&&p.hp>30&&(p.lastBy==='player'||p.lastBy==='gun')&&!ME.dead)pedStartShoot(p);else if(p.brave&&p.hp>40&&p.lastBy==='player')pedFight(p);else pedFlee(p,ME.it.pl.x,ME.it.pl.z,0);});
-  p.rag.lieFor=dead?1e9:1.4+Math.random()*2;}
+  p.rag.lieFor=dead?1e9:1.4+Math.random()*2;p.rag.who=p;}
 // a car into someone: how hard decides whether they get up
 function pedCarHit(p,h){const dmg=Math.max(0,(h.spd-2)*13);p.hp-=dmg;const mine=!h.net&&DRIVE&&Math.hypot(DRIVE.ph.x-p.x,DRIVE.ph.z-p.z)<(DRIVE.halfLen||2.4)+2.5;p.lastBy=mine?'carMe':h.net?'net':'car';if(p.call)callStop(p);
   if(mine&&p.hp>0){if(p.cop)crime('copAssault');else crime('assault',p.x,p.z,{victim:p});}pedAlarm(p.x,p.z,35,p);
@@ -24653,7 +24721,10 @@ function hrHit(p,h,D,W,kill,o){const H=hrState(p),g=p.g,N=g.userData.npc,st=npcS
     hrBegin(p,kind,Dh,fw,lt,tq,I,mom,true);return true;}
   // the arm with the gun: anyone but an officer lets go of it
   if(zone==='arm'&&!p.cop&&p.gobj&&H.wound&&H.wound.arm==='L'&&Math.random()<0.75){hrDropGun(p,D);p.gun=null;const src=o&&o.shooter||ME.it&&ME.it.pl;if(src)pedFlee(p,src.x,src.z,0.1);else p.mode='walk';}
-  if(H.bal<0||(zone==='leg'&&running&&Math.random()<0.65)||(!p.cop&&p.hp<18)||(p.hp<35&&H.bal<0.5&&Math.random()<0.5)){hrDown(p,Dh,pw,mom,'fall',false);H.bal=0.55;return true;}
+  if(p.cop&&(H.bal<0||p.hp<35&&H.bal<0.5)){// shot off his feet: that's the end of him, or he keeps his feet (nobody lies there looking dead and then gets up shooting)
+    if(p.hp<50){p.dying=true;hrDropGun(p,D);if(o&&o.by==='player')hitMark(true);hrDown(p,Dh,pw,mom,running?'tumble':'fall',true);return true;}
+    H.bal=0.4;if(crouch)return false;if(!r||r.dying)hrBegin(p,'stagger',Dh,fw,lt,tq,I,mom,false);return false;}
+  if(H.bal<0||(zone==='leg'&&running&&!p.cop&&Math.random()<0.65)||(!p.cop&&p.hp<18)||(p.hp<35&&H.bal<0.5&&Math.random()<0.5)){hrDown(p,Dh,pw,mom,'fall',false);H.bal=0.55;return true;}
   if(crouch)return false;                                  // in cover or cowering: the flinch only (the body stays down)
   if(r&&!r.dying){// already reeling: pushed further
     r.vx+=Dh.x*0.8*I;r.vz+=Dh.z*0.8*I;r.turnV+=tq*6;r.dur=Math.min(r.t+0.6,Math.max(r.dur,r.t+0.35),1.7);r.bp=clamp(r.bp-fw*0.12,-0.5,0.5);return false;}
@@ -24933,7 +25004,7 @@ function personShot(h,D,W,o){const T=h.who,zone=h.zone,P=h.point;let dmg=W.dmg*(
   // someone on the street
   const p=T;if(p.dead&&p.rag){ragPush(p.rag,h,D,W);return;}
   p.hp-=dmg;p.lastBy=byMe?'player':o&&o.by==='net'?'net':'gun';if(byMe)hitMark(p.hp<=0||zone==='head');
-  if(p.mode==='rag'&&p.rag){ragPush(p.rag,h,D,W);if(p.hp<=0&&!p.dead){p.dead=true;p.incap=false;p.rag.incap=false;p.rag.lieFor=1e9;bloodPool(p);}return;}
+  if(p.mode==='rag'&&p.rag){ragPush(p.rag,h,D,W);if((p.hp<=0||zone==='head')&&!p.dead){p.dead=true;p.hp=0;p.incap=false;p.rag.incap=false;p.rag.lieFor=1e9;bloodPool(p);try{pedDropGun(p);}catch(e){}try{wPedKilled(p);}catch(e){console.warn(e);}}return;}
   if(hrHit(p,h,D,W,p.hp<=0||zone==='head',o))return;
   p.punch=null;
   if(p.cop){wCopHurt(p,byMe);return;}
@@ -25251,27 +25322,70 @@ let ABAND_T=0;
 function abandonStep(dt){ABAND_T-=dt;if(ABAND_T>0||!ME.it)return;ABAND_T=1;const P=ME.it.pl;
   for(const v of CARS.slice()){if(!v.alive||v===VEH||v===ME.car||v===DRIVE)continue;const d=Math.hypot(v.ph.x-P.x,v.ph.z-P.z);
     if((d>330&&!TR.seen(v.ph.x,v.ph.z,3))||d>650){VICTIMS.filter(V=>V.v===v&&(V.mode==='seat'||V.mode==='exit'||V.mode==='thrown')).forEach(vicRemove);removeVehicle(v);}}}
-/* open doors on your cars meet the world: a post, a wall, or someone walking into one swings it shut (a door with a
-   broken latch swings shut and bounces open again) */
-function doorWorldStep(dt){if(!ME.it)return;const P=ME.it.pl,pd=new THREE.Vector3(Math.cos(P.psi),0,-Math.sin(P.psi)),pspd=Math.abs(PED.u||0);
-  for(const v of CARS){if(!v.alive||!v.node.visible)continue;
-    for(const p of v.m.parts){if(p.kind!=='door'||p.gone||!p.pivot)continue;p.hitT=(p.hitT||0)-dt;if(p.hitT>0)continue;
-      const u=p.broken?(p.u||0):Math.abs(p.ang)/Math.max(1e-3,Math.abs(p.open));if(u<0.12)continue;
-      if(p.closing&&!p.broken)continue;
-      const S=ME.seq;if(S&&S.v===v&&((S.r&&S.r.door===p)||(S.rd&&S.rd.door===p)))continue;
-      if(VICTIMS.some(V=>V.v===v&&V.door===p&&(V.mode==='exit'||V.mode==='thrown'||V.mode==='seat')))continue;
-      try{panelBox(v,p);}catch(e){continue;}p.pivot.updateMatrixWorld(true);
-      const free=p.pivot.localToWorld(p._freeL.clone()),hinge=p.pivot.getWorldPosition(_V()),mid=free.clone().lerp(hinge,0.45);let hit=0;
-      for(const q of [free,mid]){
-        for(const s of gridAt(POSTS,q.x,q.z)){if(s.y!=null&&Math.abs(s.y-v.y)>3)continue;if(Math.hypot(q.x-s.x,q.z-s.z)<s.r+0.06){hit=Math.max(hit,1+Math.abs(v.ph.u));}}
-        const o={x:q.x,z:q.z};if(wallPush(o,0.06,v.y+0.8))hit=Math.max(hit,1+Math.abs(v.ph.u));
-        // you, walking into it from outside (not the door you've just got out of, while you're still by it)
-        const justOut=v.leftDoor===p&&performance.now()/1000-(v.leftT||0)<5,outside=Math.abs(toCar(v.ph,P.x,P.z).l)>Math.abs(toCar(v.ph,mid.x,mid.z).l)+0.15;
-        if(!ME.car&&!ME.rag&&!justOut&&outside){const dx=q.x-P.x,dz=q.z-P.z,dd=Math.hypot(dx,dz);const mi=moveInput(),push=Math.abs(mi.f)+Math.abs(mi.r)>0.1;if(dd<0.68&&(pspd>0.6||push)&&(dx*pd.x+dz*pd.z)>0.1*dd)hit=Math.max(hit,0.8+Math.max(pspd,1)*0.6);}
-        for(const pe of PEDS){if(pe.mode==='rag'||pe.dead)continue;if(Math.hypot(q.x-pe.x,q.z-pe.z)<0.35&&pe.mode!=='stand')hit=Math.max(hit,1.5);}}
-      if(!hit)continue;p.hitT=0.45;
-      if(p.broken){p.w=-Math.max(3,hit*1.6);p.target=0;p.closing=false;}
-      else{togglePart(p,false);p.vel=Math.min(7,2.5+hit*1.2);}}}}
+/* Open car doors are solid. Every car's open doors (yours, traffic, police, other players') are a line from the hinge to the
+   free edge: posts, walls, other cars and people stop them, push them shut or tear them off, depending on which face is hit
+   and how hard; and nobody walks through one */
+function doorGeo(v,p){if(p._hL)return true;if(p.axis!=='y')return false;try{panelBox(v,p);}catch(e){return false;}
+  v.node.updateMatrixWorld(true);const h=v.node.worldToLocal(p.pivot.getWorldPosition(V3())),f=v.node.worldToLocal(p.pivot.localToWorld(p._freeL.clone())),a=p.pivot.rotation.y,c=Math.cos(-a),s=Math.sin(-a),x=f.x-h.x,z=f.z-h.z;
+  p._fL={x:x*c+z*s,z:-x*s+z*c};p._len=Math.hypot(p._fL.x,p._fL.z);p._hL={x:h.x,z:h.z};return p._len>0.3;}
+// the door at angle a: hinge, unit vector along it, and the way it moves as it opens (world)
+function doorAt(v,p,a,o){const q=v.ph,b=q.psi,c=Math.cos(b),s=Math.sin(b),ca=Math.cos(a+b),sa=Math.sin(a+b),L=p._len,g=Math.sign(p.open)||1;
+  o.hx=q.x+p._hL.x*c+p._hL.z*s;o.hz=q.z-p._hL.x*s+p._hL.z*c;o.dx=(p._fL.x*ca+p._fL.z*sa)/L;o.dz=(-p._fL.x*sa+p._fL.z*ca)/L;o.nx=g*o.dz;o.nz=-g*o.dx;o.L=L;return o;}
+const _dA={},_dB={},_dW={x:0,z:0};
+function doorBox(D,b,pad){for(const t of [0.4,0.7,1]){const x=D.hx+D.dx*D.L*t-b.x,z=D.hz+D.dz*D.L*t-b.z,c=Math.cos(b.psi),s=Math.sin(b.psi);if(Math.abs(x*c-z*s)<b.hl+pad&&Math.abs(x*s+z*c)<b.hw+pad)return t;}return 0;}
+function doorWall(D,y){let h=0;for(const t of [0.45,0.75,1]){_dW.x=D.hx+D.dx*D.L*t;_dW.z=D.hz+D.dz*D.L*t;if(wallPush(_dW,0.05,y))h=t;}return h;}
+function doorCirc(D,x,z,r){const ex=x-D.hx,ez=z-D.hz,t=clamp(ex*D.dx+ez*D.dz,0,D.L),px=ex-D.dx*t,pz=ez-D.dz*t,d=Math.hypot(px,pz);return d<r?{t:t/D.L,d,px,pz,sd:ex*D.nx+ez*D.nz}:null;}
+function doorSet(p,a){p.ang=a;p.u=p.open?a/p.open:0;p.pivot.rotation.y=a;}
+function doorSlam(v,p,w,hard){if(hard&&!p.broken&&Math.random()<0.6)p.broken=true;
+  if(p.broken){p.w=-clamp(w,3,9);p.target=0;p.closing=false;}else{togglePart(p,false);p.vel=clamp(w,2.5,7);}}
+function doorThud(p,k,x,z,y){if(p.hitT>0)return;p.hitT=0.35;const d=Math.hypot(camera.position.x-x,camera.position.z-z);if(d<30&&sndOK()){const t=DAC.currentTime,g=clamp(k/5,0.25,1)*Math.min(1,7/Math.max(3,d));thump(t,125,62,0.13,0.6*g);burst(t,0.06,480,0.9,0.3*g,'lowpass');burst(t+0.01,0.04,1900,3,0.16*g);}}
+function doorWorldStep(dt){if(!ME.it||!dt)return;let cars=null;const cam=camera.position;
+  const go=(v,rem)=>{let any=false;for(const p of v.m.parts)if(p.kind==='door'&&!p.gone&&(p.ang||p._pa)){any=true;break;}if(!any)return;
+    if(Math.hypot(v.ph.x-cam.x,v.ph.z-cam.z)>90)return;if(!cars)cars=ragCars();
+    for(const p of v.m.parts)if(p.kind==='door'&&!p.gone&&p.pivot){if(Math.abs(p.ang)>0.12&&doorGeo(v,p))doorStep1(v,p,dt,rem,cars);p._pa=p.gone?0:p.ang;}};
+  for(const v of CARS)if(v.alive&&v.node.visible)go(v,false);
+  if(TR.cars)for(const a of TR.cars()){const D=a.dmg;if(!D||!a.alive||!D.m.parts.length||!a.root.visible)continue;if(!D.m.parts.some(p=>p.kind==='door'&&p.ang))continue;Object.assign(D.ph,{x:a.x,z:a.z,psi:a.psi,u:a.sim==='kin'?(a.vk||0):(a.u||0),v:a.sim==='kin'?0:(a.v||0)});D.y=a.vy_!=null?a.vy_:(a.y||0);go(D,!!a.remote);}
+  if(NET.on)for(const v of netVeh())if(v.m&&v.m.parts&&v.ph)go(v,true);}
+function doorStep1(v,p,dt,rem,cars){p.hitT=Math.max(0,(p.hitT||0)-dt);const q=v.ph,own=v.a||v,g=Math.sign(p.open)||1,a0=p.ang,D=doorAt(v,p,a0,_dA),L=D.L,y=(v.vy_!=null?v.vy_:v.y)||0;
+  const c=Math.cos(q.psi),s=Math.sin(q.psi),vx=(q.u||0)*c-(q.v||0)*s,vz=-(q.u||0)*s-(q.v||0)*c,sw=clamp((Math.abs(a0)-Math.abs(p._pa||0))/dt,-9,9);   // sw: how fast it swings open (rad/s)
+  const S=ME.seq,held=!!(S&&S.v===v&&((S.r&&S.r.door===p)||(S.rd&&S.rd.door===p)));
+  // something solid on it: sp is how fast it comes at the door, + from the inside (forcing it open), - from outside (pushing it shut)
+  const solid=(sp,test,o)=>{const mx=D.hx+D.dx*L*0.8,mz=D.hz+D.dz*L*0.8;
+    if(!rem&&sp>2.6){doorThud(p,sp,mx,mz,y);detachPanel(v,p,Math.min(12,sp));if(o&&o.src&&DRIVE===o.src)try{hdJolt(DRIVE,-o.u*0.03,0);DRIVE.ph.u*=0.975;CAMSHAKE.k=Math.max(CAMSHAKE.k,0.4);}catch(e){}return true;}
+    if(sp<-0.6){doorThud(p,-sp,mx,mz,y);if(!rem&&!held)doorSlam(v,p,-sp/L*1.15,sp<-8);}
+    // back to where it just touches
+    let a=a0,k=0;const st=a0/16;for(;k<16;k++){a-=st;if(!test(doorAt(v,p,a,_dB)))break;}
+    if(k>=15){if(!rem&&!held&&!p.closing&&!p.broken&&p.target)doorSlam(v,p,2.5,false);return true;}
+    let lo=a,hi=a+st;for(let i=0;i<4;i++){const m=(lo+hi)/2;if(test(doorAt(v,p,m,_dB)))hi=m;else lo=m;}
+    doorSet(p,lo);if(p.broken&&p.w>0)p.w=-p.w*0.3;
+    if(sw>1.1){doorThud(p,sw*L,mx,mz,y);if(!held&&!rem&&p.target&&!p.broken)doorSlam(v,p,2.5+sw*0.4,false);}   // flung open against it: it comes straight back
+    doorAt(v,p,lo,D);return true;};
+  // posts, trees, walls
+  const spS=-(vx*D.nx+vz*D.nz);let g0=null;
+  for(const gt of [1,0.3])for(const o of gridAt(POSTS,D.hx+D.dx*L*gt,D.hz+D.dz*L*gt)){if(gt===1){(g0=g0||[]).push(o);}else if(g0&&g0.includes(o))continue;if(o.y!=null&&Math.abs(o.y-y)>3)continue;const h=doorCirc(D,o.x,o.z,o.r+0.05);if(!h)continue;
+    if(h.sd<0&&spS<=2.6){if(p.closing){doorSet(p,p._pa||a0);p.vel=0;}continue;}
+    solid(spS,E=>!!doorCirc(E,o.x,o.z,o.r+0.05));if(p.gone)return;}
+  if(doorWall(D,y+0.8)){solid(spS,E=>!!doorWall(E,y+0.8));if(p.gone)return;}
+  // other cars
+  for(const b of cars){if(b.k===own||b.k===v||Math.abs(b.y-y)>1.4||Math.hypot(b.x-D.hx,b.z-D.hz)>b.hl+2.2)continue;if(!doorBox(D,b,0.03))continue;
+    const cb=Math.cos(b.psi),sb=Math.sin(b.psi),bx=(b.u||0)*cb-(b.v||0)*sb,bz=-(b.u||0)*sb-(b.v||0)*cb;solid((bx-vx)*D.nx+(bz-vz)*D.nz,E=>!!doorBox(E,b,0.03),b);if(p.gone)return;}
+  // people: a moving car's door knocks them down, a swinging one shoves them, a still one is a fence
+  const cs=Math.hypot(vx,vz),R=0.31;
+  const body=(o,r,move,knock,me)=>{if(Math.abs((o.y||0)-y)>1.3)return;const h=doorCirc(D,o.x,o.z,r);if(!h)return;const wx=o.x,wz=o.z,rel=-(vx*D.nx+vz*D.nz);
+    if(cs>2.4&&((o.x-D.hx)*vx+(o.z-D.hz)*vz)>-0.6*cs){doorThud(p,cs,o.x,o.z,y);if(!rem){if(rel<0)doorSlam(v,p,cs/L,false);else if(cs>11)detachPanel(v,p,8);}knock({vx,vz,spd:cs});return;}
+    const es=sw*h.t*L;                                                     // the speed of the door where it touches them
+    const out=h.sd>=0?1:-1,d=(r-h.d)+0.004;
+    if(out>0&&es>1.2){doorThud(p,es,o.x,o.z,y);if(!held&&!rem)doorSlam(v,p,2.4+es*0.4,false);else doorSet(p,a0-g*Math.min(Math.abs(a0)*0.5,0.12));if(!me&&!o.hurt&&es>1.6)o.hurt={t:0,dx:D.nx,dz:D.nz,side:Math.random()<0.5?1:-1};}
+    if(out<0&&p.closing&&-es>1){doorThud(p,-es,o.x,o.z,y);p.vel=0;doorSet(p,a0+g*0.06);}
+    if(h.d>1e-4&&h.t>=0.999){move(h.px/h.d*d,h.pz/h.d*d);}else move(D.nx*out*d,D.nz*out*d);
+    if(me&&!rem&&!held&&p.hitT<=0){const mi=moveInput();if(Math.abs(mi.f)+Math.abs(mi.r)>0.1){const f=(Math.cos(o.psi)*D.nx-Math.sin(o.psi)*D.nz)*out;
+      if(f<-0.35&&h.t>0.35){if(out>0){const just=v.leftDoor===p&&performance.now()/1000-(v.leftT||0)<1.5;if(!just){doorThud(p,mi.run?4:2,o.x,o.z,y);doorSlam(v,p,mi.run?5:2.6,false);}}   // walking into the outside of it swings it shut
+        else if(Math.abs(p.ang)<Math.abs(p.open)*0.98&&!p.closing)doorSet(p,g*Math.min(Math.abs(p.open),Math.abs(p.ang)+dt*1.6));}}}};
+  if(!ME.car&&!ME.rag&&!ME.climb&&!ME.dead&&!(S&&S.v===v)&&!(NET.ride&&NET.ride.r&&NET.ride.r.v===v)){const P=ME.it.pl;
+    body(P,R,(x,z)=>{P.x+=x;P.z+=z;wallPush(P,0.3,P.y+0.9);place();},h=>{knockDown(h);carHitHurt(h);},true);}
+  if(p.gone)return;
+  for(const o of PEDS){if(Math.abs(o.x-D.hx)>2.5||Math.abs(o.z-D.hz)>2.5||o.mode==='rag'||o.dead)continue;if(o.cop&&o.unit&&o.unit.a===own&&(o.cs&&['exit','in','board','door','cover','stand'].includes(o.cs.st)))continue;
+    if(S&&S.vic===o)continue;body(o,0.28,o.mode==='stand'?()=>{}:(x,z)=>{o.x+=x;o.z+=z;wallPush(o,0.28,(o.y||0)+0.9);o.node.position.x=o.x;o.node.position.z=o.z;},h=>{if(!rem)pedCarHit(o,h);},false);if(p.gone)return;}}
 
 /* ===========================================================================
    COVER behind a car (Q near a parked or stopped car, like GTA): you crouch against it and can only move along it,
@@ -26877,7 +26991,13 @@ const bodyGrip=v=>v.B&&v.B.free?v.B.wc/4:1;
 /* the ground under one wheel of a car you drive: its height and what it is (curbs, medians, the real terrain off the road) */
 const _WG={y:0,k:'road'};
 function wheelGround(x,z,prev){const o=_WG,gy=gasRampY(x,z);if(gy!=null){o.y=gy+0.03;o.k='plaza';return o;}
+  const T=gtAt(x,z,prev+0.9);
+  if(T&&T.y>prev-0.7){o.y=T.y;o.k=GTK[T.k];const L=gridAt(SURFG,x,z);
+    for(let i=0;i<L.length;i++){const s=L[i];if(s.kind==='walk'||s.kind==='island')continue;const y=s.L.y!=null?s.L.y+0.03:heightAt(x,z)+0.05;if(y>o.y+0.004&&y<=prev+0.9&&inPoly(x,z,s.L)){o.y=y;o.k=s.kind;}}
+    const h=heightAt(x,z);if(h>o.y+0.05&&h<=prev+0.9){o.y=h;o.k='grass';}return o;}
   const g=groundAt(x,z,prev+0.9);
+  // just past the edge of the asphalt: the ground beside it, not the street's height carried on over it
+  if(g.kind==='road'){const h=heightAt(x,z);if(h<g.y-0.02&&h>g.y-1.0){o.y=h+0.005;const m=matAt(x,z);o.k=m===1?'sand':(m===2||m===3)?'dirt':'grass';return o;}}
   if(g.kind==='road'||g.kind==='deck'||g.kind==='walk'||g.kind==='island'){o.y=g.y;o.k=g.kind;return o;}
   if(g.kind==='lot'||g.kind==='plaza'){o.y=g.y;o.k=g.kind;return o;}
   if(gridAt(ROADG,x,z).some(L=>inPoly(x,z,L))){o.y=carY(x,z,prev);o.k='road';return o;}   // the corners of a junction
@@ -26891,27 +27011,44 @@ const GRIP={road:[1,.013,0,.0014],deck:[.98,.013,0,.0016],lot:[.98,.014,0,.002],
    three quarters of its grip and lets go a little sooner, loose ground a bit less */
 const ROADWET={k:0};
 const bumpAt=(x,z)=>Math.sin(x*2.1+z*1.3)*0.34+Math.sin(x*1.1-z*2.7+1.7)*0.33+Math.sin((x+z)*4.3+0.6)*0.2+Math.sin(x*0.37+z*0.29)*0.4;
+/* where the wheels you see are, against the ones in the tyre model (its order is left first; the cars' own wheels come the other way round) */
+function hdWheels(v,S,Q){S.gx=Q.x.slice();S.gl=Q.l.slice();S.wm=[1,0,3,2];S.mw=[1,0,3,2];
+  try{const W=v.m.wheels;if(W.length===4){v.node.updateMatrixWorld(true);const M=new THREE.Matrix4().copy(v.node.matrixWorld).invert(),p=new THREE.Vector3(),P=W.map(w=>{w.getWorldPosition(p).applyMatrix4(M);return [p.x,p.z];});
+    for(let i=0;i<4;i++){const k=P.findIndex(q=>(q[0]>0)===(i<2)&&(q[1]<0)===(Q.l[i]>0));if(k<0)throw 0;S.wm[i]=k;S.mw[k]=i;}
+    for(let i=0;i<4;i++){S.gx[i]=P[S.wm[i]][0];S.gl[i]=-P[S.wm[i]][1];}}}catch(e){S.gx=Q.x.slice();S.gl=Q.l.slice();S.wm=[1,0,3,2];S.mw=[1,0,3,2];}
+  v.wm=S.wm;S.xl=(S.gx[0]+S.gx[1]-S.gx[2]-S.gx[3])/2;S.tl=(S.gl[0]-S.gl[1]+S.gl[2]-S.gl[3])/2;S.mx=(S.gx[0]+S.gx[1]+S.gx[2]+S.gx[3])/4;S.ml=(S.gl[0]+S.gl[1]+S.gl[2]+S.gl[3])/4;}
+/* a tyre is round: it meets a curb a hand's width before its axle is over it and rolls up the edge (and off it again) on its own
+   curve. dx, dz: the way it rolls */
+const _wk=['road'];
+function wheelRoll(x,z,dx,dz,prev,r,at){const c=wheelGround(x,z,prev),cy=c.y;at.k=c.k;let y=cy;const R=r*0.86;
+  for(let s=-1;s<2;s+=2){const yp=wheelGround(x+dx*R*s,z+dz*R*s,prev).y;if(yp<cy+0.035||yp>cy+0.6)continue;
+    let lo=0,hi=R;for(let n=0;n<4;n++){const m=(lo+hi)/2;if(wheelGround(x+dx*m*s,z+dz*m*s,prev).y>cy+(yp-cy)*0.5)hi=m;else lo=m;}
+    const e=yp-(r-Math.sqrt(r*r-hi*hi));if(e>y)y=e;}
+  at.y=y;return at;}
+const _WR={y:0,k:'road'};
 function hdGround(v,h){const ph=v.ph,S=ph.hds,Q=ph.HQ,cp=Math.cos(ph.psi),sp=Math.sin(ph.psi),spd=Math.hypot(ph.u,ph.v),g=S.g,n=S.tick=(S.tick||0)+1,off=Q.off;
-  if(!S.raw){S.raw=new Float64Array(4);S.ki=['road','road','road','road'];}
-  const first=!S.ready,still=!first&&spd<0.02&&Math.abs(ph.yr)<0.01;
-  if(first||(!still&&n%2===0)||n%120===0){let wet=0;for(let i=0;i<4;i++){const lx=Q.x[i],lz=-Q.l[i],x=ph.x+cp*lx+sp*lz,z=ph.z-sp*lx+cp*lz,q=wheelGround(x,z,S.ready?clamp(g[i],v.y-1,v.y+1):v.y),T=GRIP[q.k]||GRIP.grass;
-      S.raw[i]=q.y+T[3]*bumpAt(x,z)-wheelDrop(v,i);S.ki[i]=q.k;S.lo[i]=T[2];const hard=T[2]<0.3,wk=ROADWET.k;S.mu[i]=(hard?T[0]*(1-0.27*wk):T[0]*(off/0.9)*(1-0.12*wk));S.rr[i]=T[1]*(hard?1:1.35-0.4*off);if(q.k==='water')wet++;}
+  if(!S.raw){S.raw=new Float64Array(4);S.ki=['road','road','road','road'];}if(!S.gx)hdWheels(v,S,Q);
+  const first=!S.ready,still=!first&&spd<0.02&&Math.abs(ph.yr)<0.01,gx=S.gx,gl=S.gl;
+  if(first||(!still&&(spd>14||n%2===0))||n%120===0){let wet=0;const il=1/Math.max(spd,0.01),rx=spd>0.5?(ph.u*cp-ph.v*sp)*il:cp,rz=spd>0.5?(-ph.u*sp-ph.v*cp)*il:-sp,wr=ph.r||0.33;
+    for(let i=0;i<4;i++){const lx=gx[i],lz=-gl[i],x=ph.x+cp*lx+sp*lz,z=ph.z-sp*lx+cp*lz,q=wheelRoll(x,z,rx,rz,S.ready?clamp(g[i],v.y-1,v.y+1):v.y,wr,_WR),T=GRIP[q.k]||GRIP.grass;
+      S.raw[i]=q.y+T[3]*bumpAt(x,z)-wheelDrop(v,S.wm[i]);S.ki[i]=q.k;S.lo[i]=T[2];const hard=T[2]<0.3,wk=ROADWET.k;S.mu[i]=(hard?T[0]*(1-0.27*wk):T[0]*(off/0.9)*(1-0.12*wk));S.rr[i]=T[1]*(hard?1:1.35-0.4*off);if(q.k==='water')wet++;}
     S.wade=wet/4;S.paved=(S.lo[2]<0.3&&S.lo[3]<0.3)?1:0;const k=S.ki[2];ph.surf=S.paved?'asphalt':k==='gravel'||k==='dirt'||k==='stone'?'gravel':k==='water'?'water':'field';}
-  // a tyre rolls over an edge, it doesn't jump it: the height comes in over the length of its footprint (longer for a tall step)
+  // the tyre's own give takes the last edge off (the climb itself is the wheel's curve, above)
   let mn=0,jump=first;for(let i=0;i<4;i++){const d=S.raw[i]-g[i];if(Math.abs(d)>2.2)jump=true;}
-  for(let i=0;i<4;i++){if(jump){g[i]=S.raw[i];S.gv[i]=0;}else{const d=S.raw[i]-g[i],len=0.17+Math.max(0,Math.abs(d)-0.12)*1.6,s=d*(1-Math.exp(-h*Math.max(spd,1.2)/len));g[i]+=s;S.gv[i]=clamp(s/h,-3.5,3.5);
-      // climbing an edge takes speed
-      if(s>0&&spd>1&&d>0.05&&!ph.hdAir)ph.u-=Math.sign(ph.u)*Math.min(Math.abs(ph.u)*0.02,s*2.2);}
+  const ke=1-Math.exp(-h/0.011);
+  for(let i=0;i<4;i++){if(jump){g[i]=S.raw[i];S.gv[i]=0;}else{const d=S.raw[i]-g[i],s=clamp(d*ke,-20*h,16*h);g[i]+=s;S.gv[i]+=(clamp(s/h,-3.2,3.2)-S.gv[i])*0.5;
+      // climbing an edge takes a little speed
+      if(s>0&&spd>1.5&&d>0.03&&!ph.hdAir)ph.u-=Math.sign(ph.u)*Math.min(Math.abs(ph.u)*0.01,s*0.45);}
     mn+=g[i]/4;}
-  const xl=Q.x[0]-Q.x[2],p0=S.pg,r0=S.rg;S.pg=((g[0]+g[1])-(g[2]+g[3]))/(2*xl);S.rg=((g[0]+g[2])-(g[1]+g[3]))/(2*Q.t);S.rgv=jump?0:clamp((S.rg-r0)/h,-1.5,1.5);
-  S.gm=mn-(Q.x[0]+Q.x[2])/2*S.pg;   // the height of the road under the middle of the car
+  const r0=S.rg;S.pg=((g[0]+g[1])-(g[2]+g[3]))/(2*S.xl);S.rg=((g[0]+g[2])-(g[1]+g[3]))/(2*S.tl);S.rgv=jump?0:clamp((S.rg-r0)/h,-1.5,1.5);
+  S.gm=mn-S.mx*S.pg-S.ml*S.rg;   // the height of the road under the middle of the car
   const k=Math.min(1,h/0.10);S.pS+=(S.pg-S.pS)*k;S.rS+=(S.rg-S.rS)*k;
-  if(jump||Math.abs(S.y-S.gm)>1.2){const s=ph.hds;L.hdReset(ph,S.gm,S.pg,S.rg,0);s.pS=s.pg;s.rS=s.rg;}}
+  if(jump||S.y-S.gm<-0.6||S.y-S.gm>2.5){const s=ph.hds;L.hdReset(ph,S.gm,S.pg,S.rg,0);s.pS=s.pg;s.rS=s.rg;}}
 /* walls, posts: a proper blow at the point that touched (the car turns round it), sliding along a wall instead of sticking to it */
 function carCollideHD(o){const rad=o.halfWid,half=o.halfLen,y=(o.y||0)+0.6,c=_CCP,m=o.m,Iz=o.HQ.Iz;let hit=0;
   for(let oi=0;oi<3;oi++){const cp=Math.cos(o.psi),sp=Math.sin(o.psi),off=oi===0?half-rad*0.9:oi===1?0:-(half-rad*0.9);c.x=o.x+cp*off;c.z=o.z-sp*off;const bx=c.x,bz=c.z;
     wallPush(c,rad,y);
-    const PL=gridAt(POSTS,c.x,c.z);for(let pi=0;pi<PL.length;pi++){const p=PL[pi];if(p.y!=null&&Math.abs(p.y-(o.y||0))>3)continue;const dx=c.x-p.x,dz=c.z-p.z,d=Math.hypot(dx,dz),rr=rad+p.r;if(d<rr&&d>1e-6){c.x+=dx/d*(rr-d);c.z+=dz/d*(rr-d);}}
+    const PL=gridAt(POSTS,c.x,c.z);for(let pi=0;pi<PL.length;pi++){const p=PL[pi];if(p.y!=null&&Math.abs(p.y-(o.y||0))>3)continue;const dx=c.x-p.x,dz=c.z-p.z,d=Math.hypot(dx,dz),rr=rad+p.r;if(d<rr&&d>1e-6){if(p.bk!==null&&postHit(p,o)){pi--;continue;}c.x+=dx/d*(rr-d);c.z+=dz/d*(rr-d);}}
     const nx=c.x-bx,nz=c.z-bz,pen=Math.hypot(nx,nz);if(pen<1e-6)continue;
     const ux=nx/pen,uz=nz/pen;o.x+=nx;o.z+=nz;
     const rx=bx+nx-ux*rad-o.x,rz=bz+nz-uz*rad-o.z;   // from the car's middle to the point of contact
@@ -26925,22 +27062,22 @@ function carCollideHD(o){const rad=o.halfWid,half=o.halfLen,y=(o.y||0)+0.6,c=_CC
 /* the body part of one physics step: leaving the ground, tripping over, and coming back */
 function bodyStepHD(v,h){const ph=v.ph,B=v.B||bodyInit(v),S=ph.hds,Q=ph.HQ;
   if(B.free){bodyFree(v,h);const ng=v.wGone?v.wGone[0]+v.wGone[1]+v.wGone[2]+v.wGone[3]:0;let back=false;
-    if(B.wc+ng>=4&&(ng>0||B.bc===0)&&Math.abs(wrapA(B.roll-S.rg))<0.13&&Math.abs(B.pitch-S.pg)<0.13&&Math.abs(B.p)<0.9&&Math.abs(B.q)<0.9&&Math.abs(B.vy)<1.1){B.okT+=h;back=B.okT>0.10;}else B.okT=0;
-    if(back){B.free=false;B.okT=0;ph.hdAir=false;L.hdReset(ph,clamp(B.y-B.hcg,S.gm-0.1,S.gm+0.1),B.pitch,B.roll,B.vy);S.vP=B.q;S.vR=B.p;v.vy_=null;}
+    if(B.wc+ng>=4&&(ng>0||B.bc===0)&&B.y-B.hcg>S.gm-0.14&&Math.abs(wrapA(B.roll-S.rg))<0.13&&Math.abs(B.pitch-S.pg)<0.13&&Math.abs(B.p)<0.9&&Math.abs(B.q)<0.9&&Math.abs(B.vy)<1.1){B.okT+=h;back=B.okT>0.10;}else B.okT=0;
+    if(back){B.free=false;B.okT=0;ph.hdAir=false;L.hdReset(ph,clamp(B.y-B.hcg,S.gm-0.13,S.gm+0.3),B.pitch,B.roll,B.vy);S.vP=B.q;S.vR=B.p;v.vy_=null;}
     return;}
   B.y=S.y+B.hcg;B.roll=S.R;B.pitch=S.P;B.vy=S.vy;B.p=S.vR;B.q=S.vP;B.wc=4;B.bc=0;B.gy=S.gm;B.gy0=S.gm;
   const go=()=>{B.free=true;B.okT=0;ph.hdAir=true;};
   // every wheel hanging clear of the road: flying
-  let up=1e9;for(let i=0;i<4;i++)up=Math.min(up,S.y+S.P*Q.x[i]+S.R*Q.l[i]-S.g[i]);
-  if(up>0.17&&Math.hypot(ph.u,ph.v)>4){go();return;}
+  let up=1e9;for(let i=0;i<4;i++)up=Math.min(up,S.y+S.P*S.gx[i]+S.R*S.gl[i]-S.g[i]);
+  if((up>0.15||S.y-S.gm>0.30||Math.abs(S.P-S.pg)>0.28)&&Math.hypot(ph.u,ph.v)>4){go();return;}
   if(Math.abs(S.R-S.rg)>0.32){go();return;}
-  if(Math.abs(ph.v)>5){const gk=S.ki&&S.ki[ph.v>0?0:1],soft=gk==='grass'||gk==='dirt'||gk==='sand'||gk==='wetsand'||gk==='gravel',v0=soft?8:10.5;if((soft||gk==='island'||gk==='walk')&&Math.abs(ph.v)>v0){const dv=Math.abs(ph.v)-v0,trip=Math.min(26,dv*(soft?3.0:1.5));
+  if(Math.abs(ph.v)>5){const gk=S.ki&&S.ki[ph.v>0?0:1],soft=gk==='grass'||gk==='dirt'||gk==='sand'||gk==='wetsand'||gk==='gravel',v0=soft?13:16;if((soft||gk==='island'||gk==='walk')&&Math.abs(ph.v)>v0){const dv=Math.abs(ph.v)-v0,trip=Math.min(26,dv*(soft?3.0:1.5));
       ph.v-=Math.sign(ph.v)*Math.min(Math.abs(ph.v),trip*h*0.6);const need=CB_G*B.tw/B.hcg,lat=Math.abs(clamp(ph.ay||0,-need*0.8,need*0.8)-Math.sign(ph.v)*trip);if(lat>need*1.08)go();}}}
 /* a blow shakes the body: a hit from ahead throws the nose down, one from the side rocks it over */
 function hdJolt(v,dx,dz){const ph=v.ph,S=ph.hds,c=Math.cos(ph.psi),s=Math.sin(ph.psi);S.vP+=clamp((dx*c-dz*s)*0.13,-0.9,0.9);S.vR+=clamp((-dx*s-dz*c)*0.20,-1.2,1.2);}
 /* rubber and dust behind a car you drive */
 function hdSmoke(v,dt){const ph=v.ph,S=ph.hds;if(!S||!FX.ok||ph.hdAir)return;const r=ph.slideR,f=ph.slideF,spd=Math.hypot(ph.u,ph.v);
-  const puff=(i,k,loose)=>{const Q=ph.HQ,cp=Math.cos(ph.psi),sp=Math.sin(ph.psi),lx=Q.x[i],lz=-Q.l[i],p=_V().set(ph.x+cp*lx+sp*lz,S.g[i]+0.12,ph.z-sp*lx+cp*lz);
+  const puff=(i,k,loose)=>{const Q=S.gx?{x:S.gx,l:S.gl}:ph.HQ,cp=Math.cos(ph.psi),sp=Math.sin(ph.psi),lx=Q.x[i],lz=-Q.l[i],p=_V().set(ph.x+cp*lx+sp*lz,S.g[i]+0.12,ph.z-sp*lx+cp*lz);
     fxSmoke(p,_V().set((Math.random()-0.5)*0.8+(ph.u*cp-ph.v*sp)*0.12,0.5+Math.random()*0.5,(Math.random()-0.5)*0.8+(-ph.u*sp-ph.v*cp)*0.12),loose?0.5:0.4,loose?0.9:1.1+k*0.6,(loose?0.22:0.12+0.22*k),loose?0xa8926c:0xd9d9d9);};
   for(const a of [0,1]){const s=a?r:f,loose=S.lo[a*2]>0.3,k=loose?clamp((s+spd*0.25-3)/10,0,1):clamp((s-3.2)/9,0,1);if(k<=0||S.wade>0)continue;if(Math.random()<dt*(6+22*k))puff(a*2+(Math.random()<0.5?0:1),k,loose);}}
 function bodyStep(v,h){if(v.ph.hd){bodyStepHD(v,h);return;}const ph=v.ph,B=v.B||bodyInit(v);
@@ -26983,7 +27120,7 @@ function bodyFree(v,h){const ph=v.ph,B=v.B,gY=ph.hd?(x,z,p)=>wheelGround(x,z,p).
       const cvx=vxw+(wy*_cbR.z-wz*_cbR.y),cvz=vzw+(wx*_cbR.y-wy*_cbR.x),cv=Math.hypot(cvx,cvz);
       if(cv>0.02){const f=Math.min(0.55*F,cv/h*0.15),fx=-cvx/cv*f,fz=-cvz/cv*f;ax+=fx;az+=fz;tx+=_cbR.y*fz;ty+=_cbR.z*fx-_cbR.x*fz;tz+=-_cbR.y*fx;}}
     return true;};
-  B.wheels.forEach((o,i)=>{if(wheelDrop(v,i))return;if(touch(o,B.kW,B.cW,false))wc++;});
+  B.wheels.forEach((o,i)=>{if(wheelDrop(v,v.wm?v.wm[i]:i))return;if(touch(o,B.kW,B.cW,false))wc++;});
   // the body only when it's tipped, or in the air (a landing on the nose)
   if(Math.abs(B.roll)>0.3||Math.abs(B.pitch)>0.3||wc<4){for(const o of B.body)if(touch(o,110,9,true))bc++;}
   B.wc=wc;B.bc=bc;
@@ -29504,7 +29641,7 @@ function pdFrom(a){const i0=gpsNearest(a.x,a.z,a.y);const v=a.sim==='kin'?(a.vk|
    to the ordinary buffed driver. */
 function pdCatch(a,d){const P=a.pd;P.cuT=(P.cuT||0)-1;if(P.cuT<=0){P.cuT=6;P.unseen=!TR.pd.seen(a.x,a.z,5);}   // looked at every few thinks (the test walks the building grid)
   const k=WANT.stars>=3&&P.unseen&&d>70?clamp((d-70)/160,0,1):0;P.cu=k;
-  if(a.pdBuff&&a.mu){const mu=a.pdBuff.mu*1.6*(1+0.3*k);if(Math.abs(a.mu-mu)>1e-3)a.mu=mu;}
+  if(a.pdBuff&&a.mu){const mu=a.pdBuff.mu*(a.pdBk===2?1.6:1.3)*(1+0.3*k);if(Math.abs(a.mu-mu)>1e-3)a.mu=mu;}
   return k;}
 // where to aim when he's out of reach: where he'll be by the time we get near (his speed for a few seconds ahead), not
 // where he is now
@@ -29530,7 +29667,7 @@ function pdCornerV(R,a,vmax,kc){const P=R.pts,WL=W_LAT*(1+(kc||0)*(window.PD_OLD
 function pdThink(a,dt,ALL){const P=a.pd;if(!P)return;dt=Math.min(dt||0.016,0.2);
   // the police drivers' edge (only while the system has the car: a cruiser the player takes is an ordinary car):
   // more grip (sharper turns, harder to spin), a lighter car (quicker off the mark), less drag (a higher top speed)
-  if(WANT.stars>=3){if(!a.pdBuff&&a.mu){a.pdBuff={mu:a.mu,m:a.m,cda:a.cda};a.mu*=1.6;a.m*=0.85;if(a.cda)a.cda*=0.85;a.pdx=1;a.topV=null;}}
+  const bk=WANT.stars>=3?2:WANT.stars>=1?1:0;if(bk&&a.mu){if(!a.pdBuff){a.pdBuff={mu:a.mu,m:a.m,cda:a.cda};a.pdBk=0;}if(a.pdBk!==bk){const B=a.pdBuff;a.pdBk=bk;a.mu=B.mu*(bk===2?1.6:1.3);a.m=B.m*(bk===2?0.72:0.8);if(B.cda)a.cda=B.cda*(bk===2?0.85:0.95);a.pdx=bk===2?1:0;a.topV=null;}}
   else if(a.pdBuff){Object.assign(a,a.pdBuff);a.pdBuff=null;a.pdx=0;a.topV=null;}
   // wedged (a kerb, a post, another car) and making no headway: out of sight it slips free along its route; in sight a
   // longer back-up, the wheel the other way each time
@@ -30521,7 +30658,7 @@ function wTasedStep(dt){const T=WANT.tased;if(!T)return;T.t+=dt;if(!ME.rag&&!WAN
 // the player fired a gun
 function wPlayerShot(){if(!ME.it)return;const me=wMe();crime('shots',me.x,me.z);if(WANT.stars>0||wCopsNear(me,150))WANT.hostileT=30;}
 // someone was killed by the player
-function wPedKilled(p){try{nwKilled(p);}catch(e){}if(!ME.it||ME.dead)return;
+function wPedKilled(p){try{nwKilled(p);}catch(e){}if(p.cop&&p.unit){const S=uSeats(p.unit)[p.seat];if(S){S.alive=false;S.hp=0;}}if(!ME.it||ME.dead)return;
   if(p.cop){const u=p.unit;if(!p.copDeadCounted){p.copDeadCounted=true;const S=uSeats(u)[p.seat];if(S){S.alive=false;S.hp=0;}if(p.lastBy!=='net')wPlayerHitCop();wCopDied(u,p.lastBy==='player'||p.lastBy==='carMe');}return;}
   if(p.lastBy==='player'||p.lastBy==='carMe'){WANT.kills++;crime('murder',p.x,p.z,{victim:p});}}
 function wCopHurt(p,byMe){if(byMe){wPlayerHitCop();}if(p.cs&&p.cs.st!=='cover')p.cs.st='cover';}
@@ -31694,7 +31831,7 @@ window.SIG_STATE=(ni,ax)=>TR.sig(ni,ax);
 // the world script has already started; hook up input once its renderer exists
 const waitR=setInterval(()=>{if(typeof renderer!=='undefined'&&renderer&&renderer.domElement){clearInterval(waitR);bindInput();}},50);
 // test hooks (headless checks)
-window.BAYG={_hd:()=>({ROADWET,GRIP,wheelGround,stepOne,syncVehicle,PADS,CAMSHAKE,hdGround,bodyStepHD,carCollideHD,roadAt,gridAt,RPTS}),_srch:()=>({PSPOT,wSwGoal,wFsStart,wKerb,wLookPts,wBuiltUp,insideBuilding,roadAt,wDark,wEvDesc,wEvStep,clMask,clMaskToggle,clLook,clOutfitR,clBaseR,clWear,heightAt,WATER_Y,swimDepth,ME,groundAt,setDensity:v=>setDensity(v),gpsSet,TRUNK,g6TrunkOpen,g6StorageOpen,g6LoadoutOpen,wheelOpen,wheelClose,wheelMove,g6WheelKey,g6Icons,G6,CARS:()=>CARS,uiClose,giveGun,GPS:()=>GPS,gpsDirections,gpsStep}),_cl:()=>({CSHOP,CL,clothInteract,clothOpen,clothClick,clothRender,uiClose,interactHere,clWear,clOutfitR,clNetKey,SAVE,ME,camera,netRemBody:typeof netRemBody!=='undefined'?netRemBody:null,groundAt,TSHOP,toolW,BGB:typeof BGB!=='undefined'?BGB:null,SPARE:typeof SPARE!=='undefined'?SPARE:null,crossTarget,wpSpread,traceAll,jitter,wpObj,zonesOf,PEDS,WPN,WP}),_pol:()=>({WANT,WCOPS,wStars,crime,wMe,wCrewOut,units:()=>TR.pd.units(),PLAYER,shoot,WPN,PEDS,FX,GUNS_DROP,surfOf,traceAll,pedStartShoot,pedFlee,WD,matAt,heightAt,WP,MOUSE,giveGun,wpEquip,SAVE,TR,emWorld,applyTOD:n=>applyTOD(n)}),scene:()=>scene,AMB,ambStep,todSet:n=>applyTOD(n),pedRag,wSceneSlot,wGunpoint,personShot,wpSpread,pdBrain,gautoApply,GAUTO,GAM,gautoFrame,gautoSpec,gautoUser,WALLS_:WALLS,POSTS_:POSTS,gridAt,gpsNear,wPursuit,plWorld,insideBuilding,wAutoDrive,pdPlan,roadAt,TRAIL,hitV:hitVehicle,NET,NW,PARK,alarmStart,pauseOn,pauseOff,liveMode,netKeyF,pedRag,nwVehDentOut,nwPoseOut,nwGlass,nwPartsMask,RAGS,hitVehicleV:(v,dx,dz,m)=>hitVehicle(v,dx,dz,m),nwDump,nwTookPuppet,nwAdopt,nwPatrolsNear,netStart,netKeyF,netJack,netCarNear,netRideOn,netRideOff,acctCreate,acctLogin,DRIVE_:()=>DRIVE,Q_MEL,melAttach,UI,TSHOP,MEL,MELEE,melEquip,melSwing,ROB,robStart,dentVehicle,bodyUpset,hitVehicle,toolW,ATM_ALARMS,ME,PED,TR,CFG,startGame,toChars,toSpawn,toMenu,pick:i=>{pickI=i;},spots:()=>{makeSpots();return SPOTS;},setSpot:i=>{spotI=i;customSpot=null;},spawnAt:(x,z)=>{const s=snapSpawn(x,z);customSpot={name:'test',x:s.x,z:s.z,psi:s.psi};},
+window.BAYG={_hd:()=>({gtAt,PDOWN,PROPG,postHit,GTN:()=>GTKI&&GTKI.length,gtY:(x,z,y)=>wheelGround(x,z,y).y,ROADWET,GRIP,wheelGround,stepOne,syncVehicle,PADS,CAMSHAKE,hdGround,bodyStepHD,carCollideHD,roadAt,gridAt,RPTS}),_srch:()=>({PSPOT,wSwGoal,wFsStart,wKerb,wLookPts,wBuiltUp,insideBuilding,roadAt,wDark,wEvDesc,wEvStep,clMask,clMaskToggle,clLook,clOutfitR,clBaseR,clWear,heightAt,WATER_Y,swimDepth,ME,groundAt,setDensity:v=>setDensity(v),gpsSet,TRUNK,g6TrunkOpen,g6StorageOpen,g6LoadoutOpen,wheelOpen,wheelClose,wheelMove,g6WheelKey,g6Icons,G6,CARS:()=>CARS,uiClose,giveGun,GPS:()=>GPS,gpsDirections,gpsStep}),_cl:()=>({CSHOP,CL,clothInteract,clothOpen,clothClick,clothRender,uiClose,interactHere,clWear,clOutfitR,clNetKey,SAVE,ME,camera,netRemBody:typeof netRemBody!=='undefined'?netRemBody:null,groundAt,TSHOP,toolW,BGB:typeof BGB!=='undefined'?BGB:null,SPARE:typeof SPARE!=='undefined'?SPARE:null,crossTarget,wpSpread,traceAll,jitter,wpObj,zonesOf,PEDS,WPN,WP}),_pol:()=>({WANT,WCOPS,wStars,crime,wMe,wCrewOut,units:()=>TR.pd.units(),PLAYER,shoot,WPN,PEDS,FX,GUNS_DROP,surfOf,traceAll,pedStartShoot,pedFlee,WD,matAt,heightAt,WP,MOUSE,giveGun,wpEquip,SAVE,TR,emWorld,applyTOD:n=>applyTOD(n)}),scene:()=>scene,AMB,ambStep,todSet:n=>applyTOD(n),pedRag,wSceneSlot,wGunpoint,personShot,wpSpread,pdBrain,gautoApply,GAUTO,GAM,gautoFrame,gautoSpec,gautoUser,WALLS_:WALLS,POSTS_:POSTS,gridAt,gpsNear,wPursuit,plWorld,insideBuilding,wAutoDrive,pdPlan,roadAt,TRAIL,hitV:hitVehicle,NET,NW,PARK,alarmStart,pauseOn,pauseOff,liveMode,netKeyF,pedRag,nwVehDentOut,nwPoseOut,nwGlass,nwPartsMask,RAGS,hitVehicleV:(v,dx,dz,m)=>hitVehicle(v,dx,dz,m),nwDump,nwTookPuppet,nwAdopt,nwPatrolsNear,netStart,netKeyF,netJack,netCarNear,netRideOn,netRideOff,acctCreate,acctLogin,DRIVE_:()=>DRIVE,Q_MEL,melAttach,UI,TSHOP,MEL,MELEE,melEquip,melSwing,ROB,robStart,dentVehicle,bodyUpset,hitVehicle,toolW,ATM_ALARMS,ME,PED,TR,CFG,startGame,toChars,toSpawn,toMenu,pick:i=>{pickI=i;},spots:()=>{makeSpots();return SPOTS;},setSpot:i=>{spotI=i;customSpot=null;},spawnAt:(x,z)=>{const s=snapSpawn(x,z);customSpot={name:'test',x:s.x,z:s.z,psi:s.psi};},
   groundAt,carY,mode:()=>MODE,spawnVehicle,hitVehicle:(dx,dz,m)=>hitVehicle(VEH,dx,dz,m),dmg:()=>DMG,enterCar,exitCar,phoneToggle,veh:()=>VEH,drive:()=>DRIVE,step:(n,dt)=>{for(let i=0;i<n;i++){clockT+=dt;step(dt);}},keys:KEYS,
 tryClimb,playStep,camera:()=>camera,SAVE,WP,SHOP,MOUSE,giveGun,wpEquip,wpFire,wpReload,traceAll,interact,shopOpen,atmOpen:()=>atmOpen(SHOP.atms[0]),uiClose,playerDie,respawnGo,FX,WPN,gunNoise,pedStartShoot,carBail,PLAYER_HP:()=>PLAYER.hp,shoot,fromTraffic,dbg:{fastRay,carList,carBoxT,carMeshes,traceCars,insideBuilding,wallPush,surfaceAt2,gridAt,WALLS,BLDG,shopL,inShop},pedNew,CARS:()=>CARS,fxCount:()=>({dec:FX.decals.length,cases:FX.caseL.length,bits:FX.bits.L.length,spr:FX.sprites.filter(e=>e.on).length}),render:()=>{try{gfxFrame(0.016,clockT);}catch(e){}renderFrame();},gfxApply,POST,REFL,LT,PHOTO,photoEnter,photoExit,photoStep,COVER,GPS,gpsOpen,gpsClose,gpsSet,gpsRoute,gpsNearest,WREF,LPOOL,LGLOW,shadowBudget,renderer:()=>renderer,police:()=>TR.police,peds:()=>PEDS,pedHit,playerPunch,PLAYER,dev:()=>({NPCS,buildNPC,npcPose,PEOPLE,apply,PZ}),rags:()=>RAGS,knockDown,carHitting,victims:()=>VICTIMS,vehKeys:()=>L.CIVIL.map(c=>c[0]),traffic:()=>TR.cars(),trafficDamageStep,applyPlay,applyGfx,cityAt,WANT,STAM,WCOPS,crime,wReport,wBusted,wClear,pdTake,wStars,wMe,wEyes,radioSay,SIREN,wSeatShot,wPlayerShot,wTase,wLights,TRPAR,parInit,THR,NATIVE,thrInit,wStealCruiser,wCruiserEnterable,TRAIL,pdTrail,PF,gpsRoute,gpsNearest,gpsGraph};
 })();
