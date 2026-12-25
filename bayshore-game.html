@@ -14101,7 +14101,7 @@ function npcPose(root,t,gait,dt){const N=root.userData.npc;if(!N)return;const R=
   if(st.ext)st.ext=false;else{const rate=target>st.v?(st.v<1?2.8:2.1):(st.v>1?3.6:3.0);st.v+=Math.sign(target-st.v)*Math.min(Math.abs(target-st.v),rate*dt);}
   const v=st.v;
   // the speed they are really covering the ground at (pushed, blocked, or shown from another player's game): the feet go by that
-  let s=gSpd(v);{const now=window.ANIM_T||0,q=root.parent,gap=now-(st.mt==null?-9:st.mt);if(q&&gap>0){const x=q.position.x,z=q.position.z;if(gap<0.3){const m=Math.hypot(x-st.mx,z-st.mz)/gap;if(m<10)st.ms=(st.ms==null?m:st.ms+(m-st.ms)*Math.min(1,gap*9));}else st.ms=null;st.mx=x;st.mz=z;st.mt=now;}
+  let s=gSpd(v);{const now=window.ANIM_T||0,q=root.parent,gap=now-(st.mt==null?-9:st.mt);if(q&&gap>0){const x=q.position.x,z=q.position.z;if(gap<0.3){const m=Math.hypot(x-st.mx,z-st.mz)/gap;if(m<10)st.ms=(st.ms==null?m:st.ms+(m-st.ms)*Math.min(1,gap*9));}else st.ms=null;st.mx=x;st.mz=z;st.mt=now;}if(st.fs!=null)st.ms=st.fs;
     if(v>0.02&&st.ms!=null)s=_cl(st.ms,s*0.55,s*1.25+0.1);}
   // how fast it's turning and speeding up, for the lean
   const yaw=((root.parent&&root.parent.rotation.y)||0)+root.rotation.y;
@@ -14155,7 +14155,8 @@ function applyRaw(N,p){const {joints:J,arms:A,legs:L}=N;
     const a=A[s],out=p.sh[i][1];a.sh.rotation.set((s==='L'?-1:1)*out,p.sh[i][2],p.sh[i][0]);
     a.el.rotation.set(0,(s==='L'?1:-1)*p.el[i][1],p.el[i][0]);});
   J.hips.position.y=p.hy;J.hips.position.z=p.hz;J.hips.rotation.set(p.hrx,p.hry,0);
-  J.chest.rotation.set(p.crx,p.cry,0);J.spine.rotation.z=p.spz;J.head.rotation.set(p.hdx,p.hdy,p.hdz);
+  J.chest.rotation.set(p.crx,p.cry,0);J.spine.rotation.set(0,0,p.spz);if(J.neck)J.neck.rotation.set(0,0,0);J.hips.position.x=0;J.head.rotation.set(p.hdx,p.hdy,p.hdz);for(const s of ['L','R']){const w=A[s].wr;if(w)w.rotation.set(0,0,0);}
+  if(N.qb){const E=N.qb,u=((window.ANIM_T||0)-E.t)/E.d;if(u>=1||u<0)N.qb=null;else{const k=1-u*u*(3-2*u);for(let i=0;i<E.B.length;i++)E.B[i].quaternion.slerp(E.q[i],k);}}
   if(N.phone)N.phone.visible=p.phone>0.5;}
 
 /* ---------------- getting up out of a seat, and down into one ---------------- */
@@ -14726,7 +14727,9 @@ void pSSS( const in IncidentLight dl, const in GeometricContext g, const in Phys
   float wrap = clamp( ( nl + 0.42 ) / 1.42, 0.0, 1.0 ) - clamp( nl, 0.0, 1.0 );
   rl.directDiffuse += wrap * dl.color * m.diffuseColor * vec3( 0.62, 0.2, 0.12 ) * 0.85;
   float rim = pow( 1.0 - clamp( dot( g.normal, g.viewDir ), 0.0, 1.0 ), 4.0 ) * clamp( nl + 0.3, 0.0, 1.0 );
-  rl.directSpecular += rim * dl.color * 0.035;
+  rl.directSpecular += rim * dl.color * ( 0.035 + 0.075 * clamp( - dot( g.viewDir, dl.direction ), 0.0, 1.0 ) );
+  // thin parts (ears, nose, fingers) with the light behind them glow red
+  rl.directDiffuse += pow( clamp( - dot( g.viewDir, dl.direction ), 0.0, 1.0 ), 4.0 ) * clamp( nl + 0.6, 0.0, 1.0 ) * dl.color * m.diffuseColor * vec3( 0.3, 0.06, 0.03 );
 }
 void main() {`), 'pSSS'); };
     m.customProgramCacheKey = () => 'pedskin' + (skinning ? 1 : 0); return m; };
@@ -14741,6 +14744,7 @@ void pSheen( const in IncidentLight dl, const in GeometricContext g, const in Ph
   float nl = clamp( dot( g.normal, dl.direction ), 0.0, 1.0 );
   float f = pow( 1.0 - clamp( dot( g.normal, g.viewDir ), 0.0, 1.0 ), 3.0 );
   rl.directDiffuse += f * nl * dl.color * m.diffuseColor * 0.35 * ( 1.0 - vPc.w );
+  rl.directSpecular += f * f * clamp( nl + 0.3, 0.0, 1.0 ) * dl.color * ( 0.012 + 0.07 * clamp( - dot( g.viewDir, dl.direction ), 0.0, 1.0 ) );
 }
 void main() {
   float pCell = floor( vPc.x + 0.5 );
@@ -15863,7 +15867,7 @@ npcPose = function (root, t, gait, dt) {
   // what the body is really doing: its speed over the ground and how fast it turns
   const node = root.parent, hs = root.scale.y || 1;
   if (node) { const P = node.position; if (st.mx != null && dt > 0) { const dd = Math.hypot(P.x - st.mx, P.z - st.mz); if (dd < 2.5) { const raw = dd / dt / hs, k = Math.min(1, dt * 9); st.sm = (st.sm || 0) + (raw - (st.sm || 0)) * k;
-    st.vx = (st.vx || 0) + ((P.x - st.mx) / dt - (st.vx || 0)) * k; st.vz = (st.vz || 0) + ((P.z - st.mz) / dt - (st.vz || 0)) * k; } } st.mx = P.x; st.mz = P.z; }
+    st.vx = (st.vx || 0) + ((P.x - st.mx) / dt - (st.vx || 0)) * k; st.vz = (st.vz || 0) + ((P.z - st.mz) / dt - (st.vz || 0)) * k; } } st.mx = P.x; st.mz = P.z; if (st.fs != null) { st.sm = st.fs; st.vx = st.fs * Math.cos(((root.parent && root.parent.rotation.y) || 0) + root.rotation.y); st.vz = -st.fs * Math.sin(((root.parent && root.parent.rotation.y) || 0) + root.rotation.y); st.fs = null; } }
   const yaw = ((root.parent && root.parent.rotation.y) || 0) + root.rotation.y;
   if (st.yaw != null && dt > 0) { st.yr = (st.yr || 0) + (_cl(_wr(yaw - st.yaw) / dt, -7, 7) - (st.yr || 0)) * Math.min(1, dt * 6); st.ac = (st.ac || 0) + (_cl((st.v - st.v0) / dt, -4, 4) - (st.ac || 0)) * Math.min(1, dt * 5); }
   st.yaw = yaw; st.v0 = st.v;
@@ -16219,7 +16223,27 @@ layout( std140 ) uniform BayLights {
     rp(P, 'uniform vec4 bayShD[ 1 ];', ''); rp(P, 'bayShD[ 0 ]', 'bShD'); SC[P] = BLK + SC[P];
     const V = 'shadowmap_pars_vertex'; rp(V, 'uniform mat4 directionalShadowMatrix[ NUM_DIR_LIGHT_SHADOWS ];', ''); rp(V, 'uniform mat4 spotShadowMatrix[ NUM_SPOT_LIGHT_SHADOWS ];', '');
     rp(V, 'uniform DirectionalLightShadow directionalLightShadows[ NUM_DIR_LIGHT_SHADOWS ];', ''); rp(V, 'uniform SpotLightShadow spotLightShadows[ NUM_SPOT_LIGHT_SHADOWS ];', ''); SC[V] = BLK + SC[V];
-    const X = 'shadowmap_vertex'; rp(X, 'directionalLightShadows[ i ].shadowNormalBias', 'bDirSh[ ' + I + ' * 2 ].y'); rp(X, 'spotLightShadows[ i ].shadowNormalBias', 'bSpotSh[ ' + I + ' * 2 ].y'); rp(X, 'directionalShadowMatrix[ i ]', 'bDirM[ i ]'); rp(X, 'spotShadowMatrix[ i ]', 'bSpotM[ i ]'); } }
+    const X = 'shadowmap_vertex'; rp(X, 'directionalLightShadows[ i ].shadowNormalBias', 'bDirSh[ ' + I + ' * 2 ].y'); rp(X, 'spotLightShadows[ i ].shadowNormalBias', 'bSpotSh[ ' + I + ' * 2 ].y'); rp(X, 'directionalShadowMatrix[ i ]', 'bDirM[ i ]'); rp(X, 'spotShadowMatrix[ i ]', 'bSpotM[ i ]');
+    SC[P] += `
+#if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0 && defined( SHADOWMAP_TYPE_PCF_SOFT )
+	// the sun's shadow edge the way it is outdoors: crisp where the thing touches the ground, softer the further away it is.
+	// eight looks for what's in the way; only a pixel really on an edge takes the sixteen that work out how much of the sun shows
+	float baySunSh( sampler2D sm, vec2 ms, float bias, float rad, vec4 sc ) {
+		vec3 p = sc.xyz / sc.w; vec2 dx = dFdx( p.xy ), dy = dFdy( p.xy ); float zx = dFdx( p.z ), zy = dFdy( p.z ), dt = dx.x * dy.y - dx.y * dy.x;
+		if ( p.x < 0.0 || p.x > 1.0 || p.y < 0.0 || p.y > 1.0 || p.z > 1.0 ) return 1.0;
+		vec2 sl = abs( dt ) > 1e-14 ? vec2( dy.y * zx - dx.y * zy, dx.x * zy - dy.x * zx ) / dt : vec2( 0.0 );
+		float W = 2.0 * max( bShD.x, 1.0 ), tx = 1.0 / ms.x; sl = clamp( sl, - 2.2 * W / 1460.0, 2.2 * W / 1460.0 );
+		float z = p.z + bias, rs = max( 0.42 / W, 2.0 * tx ), a0 = 6.2832 * fract( 52.9829189 * fract( dot( floor( gl_FragCoord.xy ), vec2( 0.06711056, 0.00583715 ) ) ) ), n = 0.0, s = 0.0;
+		for ( int i = 0; i < 8; i ++ ) { float a = a0 + float( i ) * 2.39996; vec2 o = vec2( cos( a ), sin( a ) ) * sqrt( ( float( i ) + 0.5 ) / 8.0 ) * rs; float d = unpackRGBAToDepth( textureLod( sm, p.xy + o, 0.0 ) ), zz = z + min( dot( sl, o ), 0.0 ) - 0.00001;
+			if ( d < zz ) { n += 1.0; s += zz - d; } }
+		if ( n < 0.5 ) return 1.0; if ( n > 7.5 ) return 0.0;
+		float r = clamp( s / n * 1460.0 * 0.011 / W, 1.3 * tx, rs ), l = 0.0;
+		for ( int i = 0; i < 16; i ++ ) { float a = a0 + float( i ) * 2.39996; vec2 o = vec2( cos( a ), sin( a ) ) * sqrt( ( float( i ) + 0.5 ) / 16.0 ) * r; l += step( z + min( dot( sl, o ), 0.0 ), unpackRGBAToDepth( textureLod( sm, p.xy + o, 0.0 ) ) ); }
+		return l / 16.0; }
+#elif defined( USE_SHADOWMAP )
+#define baySunSh getShadow
+#endif
+`; rp('lights_fragment_begin', 'getShadow( directionalShadowMap[ i ]', 'baySunSh( directionalShadowMap[ i ]'); } }
 // fills the block from three.js's own light state, the first time a lit material is drawn in a picture
 function lightBlock(R) { if (!LB.on || !R.capabilities.isWebGL2) return; const gl = R.getContext(), F = new Float32Array(328 * 4), r0 = R.render; let st, sm, buf = null, dirty = true, last = null, cur = null;
   const v3 = (i, v, w) => { i *= 4; F[i] = v.x; F[i + 1] = v.y; F[i + 2] = v.z; F[i + 3] = w; }, c3 = (i, c, w) => { i *= 4; F[i] = c.r; F[i + 1] = c.g; F[i + 2] = c.b; F[i + 3] = w; };
@@ -17003,6 +17027,10 @@ uniform vec4 emP[24]; uniform vec4 emD[24]; uniform vec4 emC[24];
 uniform vec3 fogColor; uniform float fogDensity; uniform vec3 skyTop; uniform vec3 skyHor; uniform float night; uniform sampler2D tRefl; uniform mat4 uRefMat; uniform float uReflOn;
 float hash(vec2 p){ p = mod(p, 512.0); vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 float vnoise(vec2 p){ vec2 i=floor(p), f=fract(p); f=f*f*(3.0-2.0*f); return mix(mix(hash(i),hash(i+vec2(1,0)),f.x), mix(hash(i+vec2(0,1)),hash(i+vec2(1,1)),f.x), f.y); }
+// sunlight focused by the waves on to the bottom
+float caustic(vec2 x){ vec2 p = mod(x * 0.9, 6.2832) - 250.0, i = p; float c = 1.0, t = time * 0.55;
+  for (int n = 0; n < 4; n++) { float q = t * (1.0 - 3.5 / float(n + 1)); i = p + vec2(cos(q - i.x) + sin(q + i.y), sin(q - i.y) + cos(q + i.x)); c += 1.0 / length(vec2(p.x / (sin(i.x + q) / 0.005), p.y / (cos(i.y + q) / 0.005))); }
+  c = 1.17 - pow(c / 4.0, 1.4); return min(pow(abs(c), 8.0), 1.6); }
 vec2 waveGrad(vec2 p, float dist){
   vec2 g = vec2(0.0);
   vec2 D[6]; D[0]=vec2(0.8,0.6); D[1]=vec2(-0.5,0.86); D[2]=vec2(0.97,-0.24); D[3]=vec2(-0.9,-0.43); D[4]=vec2(0.3,0.95); D[5]=vec2(-0.7,0.7);
@@ -17030,6 +17058,8 @@ void main(){
   vec3 body = mix(shallow, mid, smoothstep(0.3, 3.0, depth)); body = mix(body, deep, smoothstep(3.0, 10.0, depth));
   float sunUp = clamp(sunDir.y*3.0, 0.15, 1.0);
   body *= mix(0.08, 1.0, sunUp) * (1.0 - night*0.94);
+  float caK = smoothstep(4.5, 0.6, depth) * smoothstep(0.02, 0.3, depth) * smoothstep(130.0, 45.0, dist) * (1.0 - night) * smoothstep(0.05, 0.4, sunDir.y);
+  if (caK > 0.01) { vec2 bp = vW.xz - V.xz / max(V.y, 0.25) * depth * 0.6 + g * depth * 1.5; body += sunCol * vec3(0.5, 0.62, 0.55) * caustic(bp) * caK * 0.55; }
   vec3 Rf = reflect(-V, N); Rf.y = abs(Rf.y);
   vec3 refl = mix(skyHor, skyTop, pow(clamp(Rf.y,0.0,1.0), 0.6));
   if (uReflOn > 0.5) {
@@ -17058,7 +17088,7 @@ void main(){
   float fn = vnoise(vW.xz*0.7 + vec2(time*0.4, 0.0))*0.6 + vnoise(vW.xz*2.1 - time*0.3)*0.4;
   float foam = smoothstep(0.55, 0.0, depth) * smoothstep(0.35, 0.75, fn + 0.25*sin(depth*9.0 - time*1.6));
   c = mix(c, vec3(0.92,0.95,0.95)*mix(0.15,1.0,sunUp), foam*0.75);
-  float alpha = clamp(0.55 + depth*0.35 + fres*0.4, 0.0, 1.0);
+  float alpha = clamp(0.42 + depth*0.4 + fres*0.45, 0.0, 1.0);
   float ff = 1.0 - exp(-fogDensity*fogDensity*dist*dist); c = mix(c, fogColor, ff);
   gl_FragColor = vec4(c, alpha);
   #include <tonemapping_fragment>
@@ -17578,7 +17608,7 @@ float cg = cN(vCW * 0.35) * 0.6 + cN(vCW * 1.7) * 0.4, cfine = cN(vCW * 9.0);
 diffuseColor.rgb *= ${opt.grime || '0.86'} + 0.2 * cg - 0.06 * cfine;`)
       .replace('#include <roughnessmap_fragment>', '#include <roughnessmap_fragment>\nroughnessFactor = clamp(roughnessFactor + (cg - 0.5) * 0.22 + (cfine - 0.5) * 0.1, 0.04, 1.0);')
       .replace('#include <normal_fragment_maps>', `#include <normal_fragment_maps>
-{ float hb = cN(vCW * 6.0) * 0.5 + cN(vCW * 19.0) * 0.5; vec3 dpx = dFdx(-vViewPosition), dpy = dFdy(-vViewPosition); float bx = dFdx(hb), by = dFdy(hb);
+{ float hb = 0.0; if (length(vViewPosition) < 42.0) hb = cN(vCW * 6.0) * 0.5 + cN(vCW * 19.0) * 0.5; vec3 dpx = dFdx(-vViewPosition), dpy = dFdy(-vViewPosition); float bx = dFdx(hb), by = dFdy(hb);
   float fade = 1.0 - smoothstep(8.0, 40.0, length(vViewPosition));
   vec3 q1 = cross(dpy, normal), q2 = cross(normal, dpx); float det = dot(dpx, q1); vec3 g = sign(det) * (bx * q1 + by * q2);
   normal = normalize(abs(det) * normal - g * ${opt.bump || '0.012'} * fade); }`);
@@ -20843,11 +20873,13 @@ function renderSettings(){
     h+=seg('shDist','Shadow distance',[[70,'70 m'],[100,'100 m'],[130,'130 m'],[200,'200 m']],+g.shDist);
     h+=seg('shSoft','Shadow edges',[[true,'Soft'],[false,'Sharp']],!!g.shSoft);
     h+=seg('contact','Contact shadows',[[true,'On'],[false,'Off']],!!g.contact);
+    h+=seg('ao','Ambient occlusion',[[true,'On'],[false,'Off']],!!g.ao);
     h+='<p class="snote">Contact shadows darken the ground right under cars and people, the way they sit on the road in real life.</p>';
     h+='<h4 class="gsh">Lights at night</h4>';
     h+=seg('lshadow','Lights casting shadows',[[0,'Off'],[1,'Your headlights'],[2,'+ 2 street lights'],[3,'+ 4 street lights']],+g.lshadow);
     h+=seg('carLights','Traffic headlights lighting the road',[[0,'Off'],[2,'2 cars'],[4,'4 cars'],[6,'6 cars']],+g.carLights);
     h+=seg('beams','Volumetric light beams',[[true,'On'],[false,'Off']],!!g.beams);
+    h+=seg('mist','Ground mist',[[true,'On'],[false,'Off']],!!g.mist);
     h+=seg('winLights','Lit windows',[[0.6,'Fewer'],[1,'Normal'],[1.5,'More']],+g.winLights);
     h+='<p class="snote">Each light that casts shadows draws the scene again, so it costs the most (and a light only draws its shadows while it is on). Your graphics card can sample only so many shadow maps at once, so with the street lights on, as many as fit get shadows and the rest light without them. Beams are the light you see in the air in front of headlights and under street lamps.</p>';
     h+='<h4 class="gsh">Reflections</h4>';
@@ -21830,8 +21862,9 @@ function carRig(v,side,S){side=S?S.name:side||'L';v.rigs=v.rigs||{};if(v.rigs[si
   if(!door||!seat||!m.bp||!m.wheelObj||!m.bp.planW)return v.rigs[side]=null;
   const bp=m.bp,C=bp.C||{},sh=m.shell,a0=door.pivot.rotation[door.axis];door.pivot.rotation[door.axis]=0;
   const h=(C.handles||[]).find(q=>q[0]>door.x0&&q[0]<door.x1);
-  const hx=h?h[0]:door.x0+(door.x1-door.x0)*0.2,hy=h?h[1]:bp.yTop(hx)-4.5;
+  const hx=h?h[0]:door.x0+(door.x1-door.x0)*0.2;let hy=h?h[1]:bp.yTop(hx)-4.5;
   v.node.updateMatrixWorld(true);
+  if(!h)try{const W=(v.windows||[]).find(q=>q.part===door);if(W){if(!W.mesh.geometry.boundingBox)W.mesh.geometry.computeBoundingBox();const bb=W.mesh.geometry.boundingBox.clone().applyMatrix4(W.mesh.matrixWorld.clone().premultiply(v.node.matrixWorld.clone().invert())),Y=q=>toL(v,sh.localToWorld(new THREE.Vector3(hx,q,0))).y,y0=Y(hy),u=Y(hy+1)-y0;if(u>1e-4&&bb.min.y>0.6)hy+=(bb.min.y-0.12-y0)/u;}}catch(e){}
   const inDoor=(x,y,z)=>door.pivot.worldToLocal(sh.localToWorld(new THREE.Vector3(x,y,z)));
   const handleD=inDoor(hx,hy,sg*(bp.planW(hx)-0.5));
   const px=door.x1-(door.x1-door.x0)*0.36,pullD=inDoor(px,hy-3.0,sg*(bp.planW(px)-4.0));
@@ -21881,7 +21914,7 @@ function carToEnter(){const P=ME.it.pl;let best=null;
     const b=carBoxD(a,a.halfLen,a.halfWid,P.x,P.z);if(b.d<1.4&&Math.abs(P.y-(a.y||0))<1.2&&(!best||b.d<best.d))best={a,jack,d:b.d,side:b.side};}
   return best;}
 function enterCar(){const it=ME.it,P=it.pl;if(ME.seq)return;if(NET.on)try{const c0=carToEnter();nwAdoptAt(P,c0?c0.d:9);}catch(e){console.warn('adopt',e);}const c=carToEnter();if(!c)return;
-  let v=c.v,jk=null;if(v&&v.remote&&!nwTakeVeh(v))return;if(c.a&&c.cop){v=wStealCruiser(c.a,c.cop);if(!v)return;if(c.cop.jack)jk={v,thrown:null};}
+  let v=c.v,jk=null;if(v&&v.remote&&!nwTakeVeh(v))return;if(c.a&&c.cop){c.cop.side=c.side;v=wStealCruiser(c.a,c.cop);if(!v)return;if(c.cop.jack){jk={v,thrown:v.vicCop||null};v.vicCop=null;}}
   else if(c.a){if(c.jack){jk=fromTraffic(c.a,c.side);if(!jk)return;v=jk.v;}else{v=fromParked(c.a);if(!v)return;}}
   if(c.a&&!c.cop){try{crime(c.jack?'carjack':'steal',v.ph.x,v.ph.z,{veh:v});}catch(e){console.warn('wanted',e);}}
   if(Math.hypot(v.ph.u,v.ph.v)>1.2){toast('That car is moving');return;}
@@ -21892,7 +21925,7 @@ function enterCar(){const it=ME.it,P=it.pl;if(ME.seq)return;if(NET.on)try{const 
   const sL=seatL(v,r);
   pfEvent('getting in');ME.car=v;P.ride=null;P.vy=0;ME.climb=null;
   const foot=!!v.locked;   // breaking in: you watch it from where you stand
-  ME.seq={kind:'in',ph:'reach',t:0,pos,from:pos.clone(),rot:wrapA(P.psi-v.node.rotation.y),rot0:wrapA(P.psi-v.node.rotation.y),w:0,v,r,rd,foot,vic:jk&&jk.thrown,jack:!!jk,
+  bodyEase(it.g.userData.npc,0.22);ME.seq={kind:'in',ph:'reach',t:0,pos,from:pos.clone(),rot:wrapA(P.psi-v.node.rotation.y),rot0:wrapA(P.psi-v.node.rotation.y),w:0,v,r,rd,foot,vic:jk&&jk.thrown,jack:!!jk,
     stand:new THREE.Vector3(hL.x-0.34,0,hL.z+r.sg*0.52),door:new THREE.Vector3(sL.x+0.04,0,hL.z+r.sg*0.36)};
   if(!foot){L.camReset();camBlend(0.9);}setHint();}
 function exitCar(quiet){const it=ME.it,v=ME.car;if(!v||(ME.seq&&!quiet))return;const r=carRig(v,'L');
@@ -21900,7 +21933,7 @@ function exitCar(quiet){const it=ME.it,v=ME.car;if(!v||(ME.seq&&!quiet))return;c
   if(quiet||!r){finishOut(true);return;}
   if(DRIVE===v)sndEngineOff(v);stopDriving();if(Math.hypot(v.ph.u,v.ph.v)>0.4)v.ph.state='D';
   const sL=seatL(v,r),hL=toL(v,handleW(r));hL.y=0;
-  ME.seq={kind:'out',ph:'stop',t:0,pos:sL.clone(),rot:0,w:1,v,r,rd:r,door:new THREE.Vector3(sL.x+0.04,0,hL.z-0.36)};
+  bodyEase(it.g.userData.npc,0.2);ME.seq={kind:'out',ph:'stop',t:0,pos:sL.clone(),rot:0,w:1,v,r,rd:r,door:new THREE.Vector3(sL.x+0.04,0,hL.z-0.36)};
   ME.yaw=v.ph.psi;ME.pitch=0.3;ME.cam=null;camBlend(0.8);setHint();}
 /* jumping out of a moving car: the door flies open and you dive out of it, rolling (a ragdoll) at the speed the car
    was doing; the ground, posts, walls and cars hurt by how hard you meet them. The car rolls on with nobody driving */
@@ -21930,147 +21963,283 @@ function handleOpenL(v,r){const d=r.door,a=d.pivot.rotation[d.axis];d.pivot.rota
 // the window in a front door, and the inside lock button just behind it
 const doorWin=(v,r)=>(v.windows||[]).find(W=>W.part===r.door);
 function lockW(v,r){const h=toL(v,handleW(r));return v.node.localToWorld(new THREE.Vector3(h.x+0.28,h.y+0.26,h.z-r.sg*0.38));}
-function carSeqStep(dt){const S=ME.seq,it=ME.it,g=it.g,v=S.v,r=S.r,rd=S.rd||r;S.t+=dt;
-  const next=ph=>{S.ph=ph;S.t=0;S.from=S.pos.clone();S.rot0=S.rot;S.ev=0;};
-  const hW=handleW(r),pW=pullW(r),ARM=armPole(r),hand=r.hand;
-  const toCar=()=>{if(S.foot){S.foot=false;L.camReset();camBlend(0.9);}};
+/* ---------------- a body round a car ----------------
+   Everyone getting in or out of a car (you, a passenger, someone pulled out, an officer) moves with this. The feet are
+   planted on real spots and step from one to the next, the legs are solved to them; the hips, the turn and the lean ride
+   on springs, so nothing starts or stops dead; the hands go from one hold to the next, and carry the door with them.
+   Positions are in the car's frame (x ahead, z to the right); the body's own 'L' limbs are on +z. */
+const cbU=(s,a,b)=>ezs((s-a)/(b-a)),cbB=(s,a,b)=>{const u=clamp((s-a)/(b-a),0,1);return Math.sin(Math.PI*u)*Math.sin(Math.PI*u)*0.4+Math.sin(Math.PI*u)*0.6;};
+const CBY=0.075,CBH=0.91,_cbS=['L','R'];
+function cbSpring(C,k,t,om,dt){const x=C[k]-t,v=C.V[k]||0,j=v+om*x,e=Math.exp(-om*dt);C[k]=t+(x+j*dt)*e;C.V[k]=(v-j*om*dt)*e;}
+// where a seated person's ankles are, from the seat pose itself
+function cbSeatFeet(C){const p=C.seatP();return [0,1].map(i=>{const h=p.hp[i],k=h+p.kn[i],x=0.42*Math.sin(h)+0.415*Math.sin(k),y=-0.42*Math.cos(h)-0.415*Math.cos(k),sp=(i?-1:1)*p.hpx[i];
+    return {x:C.Hs.x+x,y:C.Hs.y+y*Math.cos(sp),z:C.Hs.z+(i?-0.094:0.094)+y*Math.sin(sp),yaw:0,pit:h+p.kn[i]+p.an[i]};});}
+function cbDoorTop(r){if(r.top)return r.top;let m=0;try{r.v.node.updateMatrixWorld(true);const b=new THREE.Box3(),inv=r.v.node.matrixWorld.clone().invert();r.door.pivot.traverse(q=>{if(q.isMesh&&q.geometry){q.geometry.computeBoundingBox();b.union(q.geometry.boundingBox.clone().applyMatrix4(q.matrixWorld.clone().premultiply(inv)));}});m=b.max.y;}catch(e){}return r.top=m>0.9&&m<2.4?m:0;}
+// o: {g, fr (what the car's frame is), sg (the side: -1 left), hw, seat {x,y,z} (as seatL gives it), kind, fit, place(x,y,z,rot), top}
+function cbMake(o){const g=o.g,N=g.userData.npc,C=Object.assign({V:{},x:0,z:0,h:CBH,rot:0,bend:0,roll:0,tw:0,ly:0,lz:0,F:null,H:[{w:0},{w:0}],N,arms:0},o);
+  C.Hs={x:o.seat.x,y:o.seat.y+CBH,z:o.seat.z};C.top=o.top||C.Hs.y+0.87;C.inn=C.sg<0?0:1;C.outr=1-C.inn;
+  C.seatP=()=>seatPose(C.kind,ME.t+(C.tOff||0),N.recipe,C.fit);C.As=cbSeatFeet(C);
+  C.E={x:C.Hs.x+0.1,z:C.sg*(C.hw+0.36)};return C;}
+// the ground under a spot by the car, in the car's frame (a kerb is higher than the road the car is on)
+function cbGround(C,x,z){try{const w=C.fr.localToWorld(new THREE.Vector3(x,0,z)),y=groundAt(w.x,w.z,w.y+0.5).y-w.y;return Math.abs(y)<0.4?y:0;}catch(e){return 0;}}
+function cbFromBody(C,pos,rot){C.x=pos.x;C.z=pos.z;C.h=CBH+(pos.y||0);C.rot=rot;C.V={};}
+// the feet where they are now
+function cbGrab(C){C.g.updateMatrixWorld(true);C.fr.updateMatrixWorld(true);C.F=_cbS.map(k=>{const p=C.fr.worldToLocal(C.N.legs[k].an.getWorldPosition(V3()));return {x:p.x,y:Math.max(p.y,cbGround(C,p.x,p.z)+CBY),z:p.z,yaw:C.rot,pit:0,st:null};});}
+const cbHome=(C,i,x,z,rot,fx)=>{const s=i?-0.115:0.115,c=Math.cos(rot),n=Math.sin(rot);return {x:x+(fx||0)*c+s*n,z:z-(fx||0)*n+s*c};};
+// one foot at a time, to where the body is going to need it
+function cbStep(C,dt,o){o=o||{};const F=C.F,vx=C.V.x||0,vz=C.V.z||0;let busy=false;
+  F.forEach((f,i)=>{const s=f.st;if(!s)return;s.t+=dt;const u=Math.min(1,s.t/s.T),h=cbHome(C,i,C.x+vx*0.1,C.z+vz*0.1,C.rot,o.stag?(i===C.outr?o.stag:-o.stag):0);
+    if(u<0.7){s.x1+=(h.x-s.x1)*Math.min(1,dt*10);s.z1+=(h.z-s.z1)*Math.min(1,dt*10);s.yw=C.rot;s.g=cbGround(C,s.x1,s.z1);}
+    const e=ezs(u);f.x=lerp(s.x0,s.x1,e);f.z=lerp(s.z0,s.z1,e);f.y=lerp(s.y0,s.g+CBY,e)+Math.sin(Math.PI*u)*s.up;f.yaw=s.w0+wrapA(s.yw-s.w0)*e;f.pit=(u<0.4?-0.5*Math.sin(Math.PI*u/0.4):0.18*Math.sin(Math.PI*(u-0.4)/0.6))*s.up*12;
+    if(u>=1){f.st=null;f.pit=0;C.last=i;if(C.step)C.step(i);}else busy=busy||u<0.72;});
+  if(busy)return;let bi=-1,be=o.thr||0.12;F.forEach((f,i)=>{if(f.st)return;const h=cbHome(C,i,C.x+vx*0.16,C.z+vz*0.16,C.rot,o.stag?(i===C.outr?o.stag:-o.stag):0),e=Math.hypot(h.x-f.x,h.z-f.z)+Math.abs(wrapA(C.rot-f.yaw))*0.17+(C.last===i?-0.03:0);if(e>be){be=e;bi=i;f.h=h;}});
+  if(bi>=0){const f=F[bi],d=Math.hypot(f.h.x-f.x,f.h.z-f.z);f.st={t:0,T:clamp(0.29-d*0.12,0.18,0.28),x0:f.x,y0:f.y,z0:f.z,w0:f.yaw,x1:f.h.x,z1:f.h.z,yw:C.rot,g:0,up:clamp(0.035+d*0.12,0.04,0.09)};}}
+/* two-bone solve for a leg: the ankle to Wa, the knee toward the pole, the foot turned as asked */
+function legTo(arm,Wa,Qf,pole,w){if(w<=0.001)return;const S=arm.hp.getWorldPosition(V3()),L1=arm.kn.position.length(),L2=arm.an.position.length(),d=V3().subVectors(Wa,S);let D=clamp(d.length(),0.12,L1+L2-0.0025);const dh=d.normalize();
+  const a=Math.acos(clamp((L1*L1+D*D-L2*L2)/(2*L1*D),-1,1)),pp=pole.clone().addScaledVector(dh,-pole.dot(dh));if(pp.lengthSq()<1e-6)pp.set(1,0,0);pp.normalize();
+  const u=dh.clone().multiplyScalar(Math.cos(a)).addScaledVector(pp,Math.sin(a)),f=S.clone().addScaledVector(dh,D).sub(S.clone().addScaledVector(u,L1)).normalize();
+  const Y=u.clone().negate(),X=f.clone().addScaledVector(u,-f.dot(u)).negate();if(X.lengthSq()<1e-6)X.copy(pp).addScaledVector(u,-pp.dot(u));X.normalize();const Z=V3().crossVectors(X,Y);
+  const Q=()=>new THREE.Quaternion(),qh=arm.hp.parent.getWorldQuaternion(Q()).invert().multiply(Q().setFromRotationMatrix(new THREE.Matrix4().makeBasis(X,Y,Z))),qk=qz(-Math.acos(clamp(u.dot(f),-1,1)));
+  arm.hp.quaternion.slerp(qh,w);arm.kn.quaternion.slerp(qk,w);
+  if(Qf){arm.hp.updateMatrixWorld(true);arm.an.quaternion.slerp(arm.kn.getWorldQuaternion(Q()).invert().multiply(Qf),w);}}
+const _yA=new THREE.Vector3(0,1,0),_zA=new THREE.Vector3(0,0,1);
+/* the whole body for this frame. p: the pose the torso and arms start from; the springs' lean, turn and look go on top */
+function cbDraw(C,p,wf){const g=C.g,N=C.N,J=N.joints;wf=wf==null?1:wf;let h=C.h;
+  // no higher than the legs reach
+  if(wf>0.5)for(const f of C.F){const d=Math.min(0.7,Math.hypot(f.x-C.x,f.z-C.z)-0.09);if(d>0&&f.y<h-0.3){const m=f.y+Math.sqrt(0.829*0.829-d*d);if(h>m)h=lerp(h,m,wf);}}
+  p.spz-=C.bend*0.6;p.hdz+=C.bend*0.42+C.lz;p.hdy+=C.ly;p.cry+=C.tw*0.75;p.hdy-=C.tw*0.5;p.crx+=C.roll*0.35;p.hdx-=C.roll*0.4;N.seatFit=C.fit;apply(N,p);
+  J.hips.rotation.x+=C.roll*0.65;J.hips.rotation.y+=C.tw*0.25;J.hips.rotation.z=-C.bend*0.4;
+  C.place(C.x,h-CBH,C.z,C.rot);C.fr.updateMatrixWorld(true);g.updateMatrixWorld(true);
+  const qc=C.fr.getWorldQuaternion(new THREE.Quaternion());
+  if(wf>0)C.F.forEach((f,i)=>{const yw=C.rot+wrapA(f.yaw-C.rot)*0.6+(i?0.1:-0.1)*-1,pole=new THREE.Vector3(Math.cos(yw),0.25,-Math.sin(yw)).applyQuaternion(qc);
+    legTo(N.legs[_cbS[i]],C.fr.localToWorld(new THREE.Vector3(f.x,f.y,f.z)),qc.clone().multiply(new THREE.Quaternion().setFromAxisAngle(_yA,f.yaw)).multiply(new THREE.Quaternion().setFromAxisAngle(_zA,f.pit)),pole,wf);});
+  g.updateMatrixWorld(true);}
+/* a hand going to a hold (Wt in the world; null: let go). A new key is a new hold: it travels there, it doesn't jump */
+function cbHand(C,k,key,Wt,T,dt,o){const i=k==='L'?0:1,H=C.H[i];o=o||{};
+  if(H.key!==key){H.key=key;H.t=0;H.T=T||0.25;H.w0=H.w;const cur=C.fr.worldToLocal(C.N.arms[k].wr.getWorldPosition(V3()));H.p0=H.w>0.3&&H.p?H.p.clone():cur;}
+  H.t+=dt;const e=ezs(H.t/H.T);
+  if(!Wt){H.w=H.w0*(1-e);if(H.w<=0.001||!H.p)return;}
+  else{const t=C.fr.worldToLocal(Wt.clone());H.p=H.p0.clone().lerp(t,e);const a=Math.sin(Math.PI*Math.min(1,H.t/H.T))*(o.arc==null?0.05:o.arc);H.p.y+=a;H.w=lerp(H.w0,o.w==null?1:o.w,e);}
+  const W=C.fr.localToWorld(H.p.clone()),far=C.N.arms[k].sh.getWorldPosition(V3()).distanceTo(W);
+  armTo(C.g,k,W,H.w*(1-0.75*ezs((far-0.68)/0.3)),o.pole);return far;}
+// relaxed standing arms, the elbows a little bent, coming forward with a lean
+function cbStandP(C,b){const p=PZ();p.sh=[[0.08+b*0.5,0.14,0],[0.08+b*0.5,0.14,0]];p.el=[[0.4+b*0.35,0.1],[0.4+b*0.35,0.1]];p.spz=-0.015+Math.sin(ME.t*1.3)*0.004;return p;}
+/* standing work by the car: the body goes to t {x,z,rot,h,bend,roll,tw,ly,lz} on its springs and the feet follow */
+function cbStand(C,t,dt,p){const o=t.om||9;if(!C.F)cbGrab(C);cbSpring(C,'x',t.x,o,dt);cbSpring(C,'z',t.z,o,dt);const r=C.rot+wrapA(t.rot-C.rot);cbSpring(C,'rot',r,t.or||9,dt);
+  const gy=(C.F[0].st?0:C.F[0].y-CBY)*0.5+(C.F[1].st?0:C.F[1].y-CBY)*0.5;
+  cbSpring(C,'h',(t.h||CBH-0.012)+clamp(gy,-0.2,0.3),10,dt);for(const k of ['bend','roll','tw','ly','lz'])cbSpring(C,k,t[k]||0,t.ol||10,dt);
+  cbStep(C,dt,t);cbDraw(C,p||cbStandP(C,Math.max(0,C.bend)));}
+/* walking up to the door: real steps at the speed they carry you, round the corner of the car if need be, the turn to the
+   door in the last of it. True when you're there */
+function cbWalk(C,dt,St,face,hl){const st=npcState(C.g);if(!C.wk){C.wk={v:clamp(Math.max(0,st.v)<=1?st.v*1.4:1.4+(st.v-1)*3.25,0,4.2),t:0};}
+  const K=C.wk;K.t+=dt;let tx=St.x,tz=St.z;const lane=C.sg*(C.hw+0.42);
+  if(C.z*C.sg<C.hw+0.2&&Math.abs(C.x-St.x)>0.5){tx=C.x+(St.x-C.x)*0.12;tz=lane;if(Math.abs(C.x)<(hl||2.4))tx=C.x;}   // out past the side of the car first
+  const dF=Math.hypot(St.x-C.x,St.z-C.z),dx=tx-C.x,dz=tz-C.z,d=Math.hypot(dx,dz)||1e-4;
+  const want=Math.min(3.1,0.35+Math.sqrt(Math.max(0,2*3.4*Math.max(0,dF-0.02))));K.v+=clamp(want-K.v,-11*dt,6.5*dt);const go=Math.min(dF<0.5?dF:9,K.v*dt);
+  // the way they're moving turns, it doesn't switch
+  const ux=dx/d,uz=dz/d;if(K.ux==null){K.ux=ux;K.uz=uz;}const a=Math.min(1,dt*14);K.ux+=(ux-K.ux)*a;K.uz+=(uz-K.uz)*a;if(dF<0.25){K.ux=ux;K.uz=uz;}
+  C.x+=K.ux*go;C.z+=K.uz*go;C.V.x=K.ux*K.v;C.V.z=K.uz*K.v;const mv=Math.atan2(-K.uz,K.ux),near=1-ezs((dF-0.25)/0.7),rt=mv+wrapA(face-mv)*near;
+  C.rot+=clamp(wrapA(rt-C.rot)*Math.min(1,dt*11),-9*dt,9*dt);C.h=CBH+cbGround(C,C.x,C.z);
+  const gt=K.v<=1.4?K.v/1.4:1+(K.v-1.4)/3.25;st.ext=true;st.v=gt;st.fs=K.v;npcPose(C.g,ME.t,gt,dt);C.place(C.x,C.h-CBH,C.z,C.rot);C.g.updateMatrixWorld(true);
+  return dF<0.07||(dF<0.2&&K.v<0.7)||K.t>4;}
+// headroom: how far over the body has to be for the head to pass under the door frame with the hips at h
+const cbDuck=(C,h)=>Math.acos(clamp((C.top-0.2-h)/0.86,0.35,1));
+function cbSnap(C){C.S0={x:C.x,z:C.z,h:C.h,rot:C.rot,bend:C.bend,roll:C.roll,tw:C.tw,ly:C.ly,lz:C.lz,F:(C.F||(cbGrab(C),C.F)).map(f=>({x:f.x,y:f.y,z:f.z,yaw:f.yaw,pit:f.pit||0}))};C.As=cbSeatFeet(C);return C.S0;}
+function cbFoot(f,a,b,u,up){const e=ezs(u);f.x=lerp(a.x,b.x,e);f.z=lerp(a.z,b.z,e);f.y=lerp(a.y,b.y,e)+up*Math.sin(Math.PI*clamp(u,0,1));f.yaw=a.yaw+wrapA((b.yaw||0)-a.yaw)*e;f.pit=lerp(a.pit||0,b.pit||0,e)-0.35*Math.sin(Math.PI*clamp(u,0,1))*(up>0.05?1:0);f.st=null;}
+/* into the seat, s 0..1: the near-side foot over the sill first, the head down and in under the frame, the hips onto the
+   cushion and round, then the other foot off the ground and in after */
+function cbIn(C,s,p0){const A=C.S0||cbSnap(C),H=C.Hs,sg=C.sg,i=C.inn,o=C.outr;if(!C.F)cbGrab(C);
+  const q=cbU(s,0.12,0.76);C.x=lerp(A.x,H.x,q);C.z=lerp(A.z,H.z,q);C.h=lerp(A.h,H.y,cbU(s,0,0.58))+0.045*cbB(s,0.45,0.86)*(1-0.6*cbU(s,0.7,0.86));
+  C.rot=A.rot+wrapA(-A.rot)*cbU(s,0.06,0.74)-sg*0.3*cbB(s,0.2,0.86);
+  const win=Math.max(ezs((q-0.02)/0.24),ezs((C.hw+0.32-Math.abs(C.z))/0.3)*cbU(s,0,0.3))*(1-ezs((s-0.66)/0.28)),tilt=Math.max(0.3*cbB(s,0,0.9),0)*(1-win)+Math.max(cbDuck(C,C.h)*1.12,0.34)*win,k0=1-cbU(s,0,0.3);
+  C.bend=A.bend*k0+tilt*0.66;C.roll=A.roll*k0-sg*tilt*0.62;C.tw=A.tw*k0;C.ly=A.ly*k0+sg*0.25*cbB(s,0,0.5);C.lz=A.lz*k0-0.05*win;
+  const mid={x:H.x+0.4,y:C.As[i].y+0.05,z:sg*(C.hw*0.6),yaw:-sg*0.1,pit:0};
+  if(s<0.44)cbFoot(C.F[i],A.F[i],mid,s/0.38,0.2);else cbFoot(C.F[i],mid,C.As[i],(s-0.44)/0.34,0.02);
+  if(s<0.54){const e=cbU(s,0.3,0.54),f=C.F[o],a=A.F[o];f.x=a.x;f.z=a.z;f.yaw=a.yaw+wrapA(C.rot-a.yaw)*0.3*e;f.pit=-0.55*e;f.y=a.y+0.06*e;f.st=null;C.oF={x:f.x,y:f.y,z:f.z,yaw:f.yaw,pit:f.pit};}
+  else cbFoot(C.F[o],C.oF||A.F[o],C.As[o],(s-0.54)/0.4,0.17);
+  const p=lerpP(p0||cbStandP(C,0.3),C.seatP(),cbU(s,0.4,0.95));cbDraw(C,p,1-cbU(s,0.93,1));C.V={};}
+/* out of the seat, s 0..1: a turn to the door, a foot out onto the road, the head under the frame, the weight forward over
+   it and up, the other foot after. T: where to stand {x,z,rot} */
+function cbOut(C,s,T){const H=C.Hs,sg=C.sg,i=C.inn,o=C.outr;if(!C.S1){C.As=cbSeatFeet(C);C.F=C.As.map(f=>Object.assign({st:null},f));const ho=cbHome(C,o,T.x,T.z,T.rot,0.06),hi=cbHome(C,i,T.x,T.z,T.rot,-0.03);
+    C.S1={fo:{x:ho.x,z:ho.z,y:cbGround(C,ho.x,ho.z)+CBY,yaw:T.rot-sg*0.25,pit:0},fi:{x:hi.x,z:hi.z,y:cbGround(C,hi.x,hi.z)+CBY,yaw:T.rot,pit:0},g:cbGround(C,T.x,T.z)};}
+  const Q=C.S1,q=cbU(s,0.2,0.84);C.x=lerp(H.x,T.x,q);C.z=lerp(H.z,T.z,q);C.h=lerp(H.y,CBH-0.012+Q.g,cbU(s,0.4,0.97))+0.03*cbB(s,0.12,0.5);
+  const out=-sg*0.95*cbU(s,0.03,0.42);C.rot=lerp(out,T.rot,cbU(s,0.5,1));
+  const win=cbU(s,0.02,0.34)*(1-ezs((q-0.55)/0.4)),tilt=Math.max(cbDuck(C,C.h),0.42)*win+0.36*cbB(s,0.42,1)*(1-win);
+  C.bend=tilt*0.85;C.roll=sg*tilt*0.36*(1-cbU(s,0.5,0.9));C.tw=0;C.ly=-sg*0.35*cbB(s,0,0.6);C.lz=0;
+  const sill=C.As[o].y;cbFoot(C.F[o],C.As[o],Q.fo,(s-0.05)/0.36,Math.max(0.1,0.14+(0.3-sill)*0.1));
+  const mid={x:H.x+0.36,y:C.As[i].y+0.04,z:sg*C.hw*0.5,yaw:-sg*0.4,pit:-0.2};
+  if(s<0.5)cbFoot(C.F[i],C.As[i],mid,(s-0.16)/0.34,0.02);else cbFoot(C.F[i],mid,Q.fi,(s-0.52)/0.36,0.17);
+  cbDraw(C,lerpP(C.seatP(),cbStandP(C,tilt*0.5),cbU(s,0.06,0.62)),cbU(s,0,0.05));C.V={};}
+// the pose the bones are in now, eased out of over dur seconds by whatever poses the body next
+function bodyEase(N,dur){const B=RAG_BONES(N);N.qb={t:window.ANIM_T||0,d:dur,B,q:B.map(b=>b.quaternion.clone())};}
+function armsEase(N){const E=N.qb;if(!E)return;const u=((window.ANIM_T||0)-E.t)/E.d;if(u>=1||u<0)return;const k=1-ezs(u);for(const b of [N.arms.L.sh,N.arms.L.el,N.arms.R.sh,N.arms.R.el]){const i=E.B.indexOf(b);if(i>=0)b.quaternion.slerp(E.q[i],k);}}
+/* the door in the hand: it goes where the hand takes it (f: 0 shut .. 1 open), not by itself */
+function doorCarry(p,f0,f1){if(p.gone)return;p.heldT=0.06;p.vel=0;p.ang=clamp(p.ang/p.open+(f1-f0),0,1)*p.open;}
+const doorLipW=r=>r.doorGone?r.v.node.localToWorld(r.hL0.clone()):r.door.pivot.localToWorld(r.handleD.clone().lerp(r.pullD,0.35).add(new THREE.Vector3(0,(r.lipUp||(r.lipUp=Math.max(0.08,(cbDoorTop(r)||1.4)-0.36-r.hL0.y)))/(r.door.pivot.getWorldScale(V3()).y||1),0)));
+// where to stand for a door: clear of its swing, and the way it's faced
+function cbDoorSpot(v,r){const h=r.hL0;return {x:h.x-0.36,z:r.sg*(Math.abs(h.z)+0.46)};}
+/* ---- your own: getting in (and breaking in, and taking it off someone), and getting out ---- */
+function seqRig(S){if(S.C)return S.C;const it=ME.it,v=S.v,r=S.r,sL=seatL(v,r);
+  const C=S.C=cbMake({g:it.g,fr:v.node,sg:r.sg,hw:v.halfWid,seat:sL,kind:'drive',fit:r.seat.obj.userData.seatFit,top:r.doorGone?0:cbDoorTop(r),
+    place:(x,y,z,rot)=>{S.pos.set(x,y,z);S.rot=rot;bodyAt(it,v,S.pos,rot);},step:i=>{try{if(window.BAY_STEP)window.BAY_STEP(it.g,i,1.1);}catch(e){}}});
+  cbFromBody(C,S.pos,S.rot);return C;}
+// how a held door leaves the hand: let go nearly shut (or swinging), and it slams by itself
+function doorLetGo(p,vel){if(p.gone)return;p.heldT=0;p.target=0;p.closing=true;p.vel=vel;}
+// one knee-high sweep of the eyes round the street before doing something you shouldn't
+const seqGlance=(C,t,a,b)=>C.sg*(1.05*cbB(t,a,a+(b-a)*0.62)-0.7*cbB(t,a+(b-a)*0.5,b))*-1;
+function carSeqStep(dt){const S=ME.seq,it=ME.it,g=it.g,v=S.v,r=S.r,rd=S.rd||r;S.t+=dt;const C=seqRig(S),N=C.N,sg=r.sg,near=r.hand,far=near==='L'?'R':'L',door=r.door;
+  const next=ph=>{S.ph=ph;S.t=0;S.ev=0;},toCar=()=>{if(S.foot){S.foot=false;L.camReset();camBlend(0.9);}};
+  const E={x:C.E.x,z:C.E.z,rot:sg*0.55},wall=W=>v.node.localToWorld(W.clone());
+  const drive=()=>{bodyEase(N,0.3);ME.seq=null;ME.wa=0;startDriving(v);setHint();};
+  // sitting, with a lean out to the door (o) or down to the column (d), both on springs
+  const seated=(o,d,rg)=>{rg=rg||r;const sL=seatL(v,rg);C.o=(C.o||0)+((o||0)-(C.o||0))*Math.min(1,dt*9);C.d=(C.d||0)+((d||0)-(C.d||0))*Math.min(1,dt*6);N.seatFit=C.fit;
+    const p=C.seatP(),q=C.o,w=C.d,s=rg.sg;p.spz-=q*0.34+w*0.62;p.crx-=-s*q*0.3+s*w*0.34;p.hrx+=s*q*0.12-s*w*0.1;p.cry+=-s*q*0.3;p.hdy+=-s*q*0.45+s*w*0.15;p.hdz+=q*0.1-w*0.18;apply(N,p);S.pos.copy(sL);S.rot=0;bodyAt(it,v,sL,0);g.updateMatrixWorld(true);v.node.updateMatrixWorld(true);};
+  const wheelW=a=>{const wh=v.m.wheelObj,R=v.m.wheelR,c=wh.getWorldPosition(V3()),n=new THREE.Vector3(0,0,1).applyQuaternion(wh.getWorldQuaternion(new THREE.Quaternion())),up=new THREE.Vector3(0,1,0).addScaledVector(n,-n.y).normalize(),sd=new THREE.Vector3(0,0,1).applyQuaternion(v.node.quaternion);return c.addScaledVector(up,Math.cos(a)*R).addScaledVector(sd,Math.sin(a)*R);};
   if(S.kind==='in'){
-    if((S.ph==='reach'||S.ph==='open')&&r.doorGone&&!v.locked){toCar();next(S.vic?'pull':'sit');return;}
-    if(S.ph==='reach'){const D=S.dur||(S.dur=clamp(S.from.distanceTo(S.stand)/3.6,0.22,0.5)),u=Math.min(1,S.t/D),hL=toL(v,hW);
-      S.pos.copy(S.from).lerp(S.stand,ezs(u));S.rot=S.rot0+wrapA(faceTo({pos:S.stand},hL)-S.rot0)*ezs(u);
-      npcPose(g,ME.t,0,dt);bodyAt(it,v,S.pos,S.rot);
-      if(v.locked){if(u>=1){S.dur=0;S.win=doorWin(v,r);next(S.win&&S.win.state!=='broken'?'elbow':'unlock');}return;}
-      const wk=ezs((S.t-0.06)/(D+0.08));armTo(g,hand,hW,wk);
-      if(wk>=1){S.dur=0;toCar();togglePart(r.door,true);next('open');}return;}
-    // breaking in: an elbow through the door glass
-    if(S.ph==='elbow'){const W=S.win,u=S.t,c=W?new THREE.Vector3(W.c.x,W.c.y,W.c.z):toL(v,hW);const cl=c.clone();cl.y=0;
-      // side-on to the glass, the striking shoulder toward it: cock the elbow, lean away, then drive it sideways through
-      const face=faceTo({pos:S.stand},cl),wind=ezs(u/0.4),strike=u<0.4?0:ezs((u-0.4)/0.08),back=u<0.62?0:ezs((u-0.62)/0.4),side=hand==='R'?1:-1;
-      const turn=ezs(Math.min(1,u/0.3))*(1-back);S.rot=face-side*(Math.PI/2*0.8)*turn+side*(wind-strike)*0.18;
-      const into=cl.clone().sub(S.stand).normalize();S.pos.copy(S.stand).addScaledVector(into,0.12+(strike-back)*0.24-wind*0.1);
-      npcPose(g,ME.t,0,dt);bodyAt(it,v,S.pos,S.rot);
-      const chest=g.localToWorld(new THREE.Vector3(0.12,1.34,0.02*side));armTo(g,hand,chest,Math.max(0,wind-back),new THREE.Vector3(0.15,0.25+0.2*(1-strike),-side));
-      if(!S.hit&&u>=0.47){S.hit=true;const dir=new THREE.Vector3(0,0,-r.sg).applyQuaternion(v.node.quaternion);if(W&&W.state!=='broken')shatter(v,W,dir,5.5);sndElbow();alarmStart(v,30);}
-      if(u>=1.05)next('unlock');return;}
-    // reach in through the hole and pull the lock up
-    if(S.ph==='unlock'){const u=S.t,Lw=lockW(v,r);S.pos.lerp(S.stand,Math.min(1,dt*6));const cl=toL(v,Lw);cl.y=0;
-      S.rot+=clamp(wrapA(faceTo(S,cl)-S.rot),-6*dt,6*dt);npcPose(g,ME.t,0,dt);bodyAt(it,v,S.pos,S.rot);
-      const w=u<0.5?ezs(u/0.5):1-ezs((u-0.75)/0.35);armTo(g,hand,Lw,w,ARM);
-      if(!S.click&&u>=0.55){S.click=true;sndUnlock();if(!v.alarm)alarmStart(v,30);}
-      if(u>=1.1){v.locked=false;S.from=S.pos.clone();S.dur=0;S.ph='reach';S.t=0;S.rot0=S.rot;}return;}
-    if(S.ph==='open'){const hL=toL(v,hW),d=V3().subVectors(S.pos,hL);d.y=0;if(d.length()<0.5)S.pos.copy(hL).addScaledVector(d.normalize(),0.5).setY(0);
-      S.rot+=clamp(wrapA(faceTo(S,hL)-S.rot),-7*dt,7*dt);npcPose(g,ME.t,0,dt);bodyAt(it,v,S.pos,S.rot);
-      const f=doorFrac(r);S.w=f<0.7?1:Math.max(0,1-(f-0.7)/0.12);armTo(g,hand,hW,S.w);
-      if(f>0.82||S.t>1.1)next(S.vic?'pull':'sit');return;}
+    if((S.ph==='reach'||S.ph==='open')&&r.doorGone&&!v.locked){toCar();cbStand(C,E,dt);if(Math.hypot(C.x-E.x,C.z-E.z)<0.12||S.t>1.2){C.S0=null;next(S.vic?'pull':'sit');}return;}
+    if(S.ph==='reach'){const St=cbDoorSpot(v,r),hL=toL(v,handleW(r)),face=Math.atan2(-(hL.z-St.z),hL.x+0.12-St.x);
+      if(!S.there){S.there=cbWalk(C,dt,St,face,v.halfLen);const d=Math.hypot(C.x-St.x,C.z-St.z);if(!v.locked&&d<0.55)cbHand(C,near,'handle',handleW(r),0.26,dt);if(S.there){C.F=null;cbGrab(C);C.wk=null;S.t=0;}return;}
+      if(v.locked){S.win=doorWin(v,r);next(S.win&&S.win.state!=='broken'?'elbow':'unlock');return carSeqStep(0);}
+      cbStand(C,{x:St.x+0.05,z:St.z,rot:face,bend:0.14,lz:-0.12},dt);cbHand(C,near,'handle',handleW(r),0.24,dt);
+      if(C.H[near==='L'?0:1].w>0.97&&S.t>0.05){toCar();togglePart(door,true);S.fd=0;next('open');}return;}
+    // the door comes with the hand: a tug, back out of its way, then round its edge and into the gap
+    if(S.ph==='open'){const u=S.t,f=cbU(u,0.02,0.66),k=cbU(u,0.2,0.72),St=cbDoorSpot(v,r);doorCarry(door,S.fd,f);S.fd=f;
+      const hL=toL(v,handleW(r)),bx=lerp(St.x-0.03,E.x-0.04,k),bz=lerp(St.z+sg*0.1*cbB(u,0,0.5),E.z+sg*0.05,k);
+      cbStand(C,{x:bx,z:bz,rot:lerp(Math.atan2(-(hL.z-St.z),hL.x-St.x),E.rot,k),bend:-0.1*cbB(u,0,0.35)+0.1*k,tw:-sg*0.28*cbB(u,0,0.45),ly:sg*0.35*k,lz:-0.1,om:11},dt);
+      if(u<0.42)cbHand(C,near,'handle',handleW(r),0.2,dt);else cbHand(C,near,'lip',doorLipW(r),0.24,dt,{arc:0.1});
+      if(u>0.66||S.vic&&u>0.5){if(S.vic&&u<0.66)door.heldT=0;C.S0=null;next(S.vic?'pull':'sit');}return;}
+    // breaking in: a look round, side-on to the glass, the arm cocked and the whole body behind the elbow
+    if(S.ph==='elbow'){const W=S.win,u=S.t,c=W?new THREE.Vector3(W.c.x,W.c.y,W.c.z):toL(v,handleW(r)),z0=sg*(Math.max(v.halfWid,Math.abs(c.z))+0.44);
+      const cock=cbU(u,0.3,0.62),hit=u<0.62?0:clamp((u-0.62)/0.075,0,1),back=cbU(u,0.82,1.18),side=near==='R'?-1:1,k=cbU(u,0,0.35)*(1-back);
+      const face=lerp(sg*Math.PI*0.5,sg*(Math.PI-0.32),k);
+      cbStand(C,{x:c.x+0.03,z:z0-sg*(hit*(1-back)*0.2-cock*(1-hit)*0.09),rot:face,h:CBH-0.03-0.045*cock*(1-back),bend:0.06+0.1*hit*(1-back),roll:sg*(0.17*cock*(1-hit)-0.3*hit*(1-back)),tw:side*(0.42*cock*(1-hit)-0.34*hit*(1-back)),
+        ly:u<0.42?seqGlance(C,u,-0.1,0.5)*0.8:-side*(0.5*cock*(1-hit)-0.75*hit*(1-back)),lz:hit*(1-back)*-0.16,om:u>0.6&&u<0.8?34:10,ol:u>0.6&&u<0.8?38:11,or:10,thr:0.15},dt);
+      const sh=N.arms[near].sh.getWorldPosition(V3()),fist=g.localToWorld(new THREE.Vector3(0.2+0.05*cock,1.36-0.03*hit,side*(0.02-0.1*hit)));
+      cbHand(C,near,back>0.02?null:'fist',back>0.02?null:fist,back>0.02?0.3:0.3,dt,{arc:0,pole:new THREE.Vector3(-0.15*(1-hit),0.1+0.25*cock*(1-hit),side)});
+      cbHand(C,far,back>0.02?null:'guard',back>0.02?null:g.localToWorld(new THREE.Vector3(0.24,1.26,-side*0.1)),0.32,dt,{arc:0,pole:new THREE.Vector3(-0.2,-1,-side*0.6)});
+      if(!S.hit&&u>=0.675){S.hit=true;const dir=new THREE.Vector3(0,0,-sg).applyQuaternion(v.node.quaternion);if(W&&W.state!=='broken')shatter(v,W,dir,5.5);sndElbow();alarmStart(v,30);}
+      if(u>=1.12)next('unlock');return;}
+    // an arm in through the hole, down behind the glass line to the lock, and back out the way it came
+    if(S.ph==='unlock'){const u=S.t,Lw=lockW(v,r),l=toL(v,Lw),W=S.win,top=W?Math.max(l.y+0.1,W.c.y):l.y+0.22,over=v.node.localToWorld(new THREE.Vector3(l.x-0.08,top,sg*(Math.abs(toL(v,handleW(r)).z)+0.02))),in_=cbU(u,0.12,0.5)*(1-cbU(u,0.78,1.05));
+      cbStand(C,{x:l.x-0.2,z:sg*(v.halfWid+0.36),rot:sg*(Math.PI/2-0.45),h:CBH-0.03-0.05*in_,bend:0.12+0.34*in_,roll:-sg*0.1*in_,tw:-sg*0.2*in_,ly:u>0.82?seqGlance(C,u,0.8,1.3)*0.5:0,lz:-0.24*in_},dt);
+      if(u<0.3)cbHand(C,near,'over',over,0.28,dt,{arc:0.06});else if(u<0.78)cbHand(C,near,'lock',Lw,0.26,dt,{arc:0});else if(u<0.98)cbHand(C,near,'over2',over,0.18,dt,{arc:0});else cbHand(C,near,'handle',handleW(r),0.24,dt,{arc:0.02});
+      cbHand(C,far,u<0.95?'sill':null,u<0.95?v.node.localToWorld(new THREE.Vector3(l.x-0.42,l.y-0.02,sg*(Math.abs(toL(v,handleW(r)).z)+0.03))):null,0.3,dt);
+      if(!S.click&&u>=0.62){S.click=true;sndUnlock();if(!v.alarm)alarmStart(v,30);}
+      if(u>=1.12){v.locked=false;S.there=true;next('reach');}return;}
     // a carjacking: both hands on them and out they come
-    if(S.ph==='pull'){carJackPull(S,dt);if(S.t>=1.72){S.from=S.pos.clone();next('sit');S.from=S.pos.clone();}return;}
-    if(S.ph==='sit'){const u=Math.min(1,S.t/0.8),sL=seatL(v,r);S.pos.copy(bez(S.from,S.door,sL,ezs(u)));
-      S.pos.y=lerp(0,sL.y,ezs((u-0.35)/0.65));S.rot=S.rot0+wrapA(0-S.rot0)*ezs(u/0.7);
-      seatedPose(g,v,r,1-ezs((u-0.2)/0.7));bodyAt(it,v,S.pos,S.rot);if(u>=1){S.rot=0;next(r.doorGone?(r===rd?'wheel':'climb'):'reachIn');}return;}
-    if((S.ph==='reachIn'||S.ph==='close')&&r.doorGone){next(r===rd?'wheel':'climb');return;}
-    if(S.ph==='reachIn'){const sL=seatL(v,r);S.pos.copy(sL);const u=Math.min(1,S.t/0.28);
-      seatedPose(g,v,r,0,ezs(u));bodyAt(it,v,S.pos,0);armTo(g,hand,pW,ezs(u),ARM);
-      if(u>=1){togglePart(r.door,false);next('close');}return;}
-    if(S.ph==='close'){const sL=seatL(v,r);S.pos.copy(sL);const f=doorFrac(r);seatedPose(g,v,r,0,Math.min(1,f*1.4));bodyAt(it,v,S.pos,0);
-      if(f>0.001)armTo(g,hand,pW,1,ARM);else S.done=(S.done||0)+dt;
-      if(S.done>0.06||S.t>1.5){S.done=0;next(r===rd?'wheel':'climb');}return;}
-    // in from the passenger side: across the console into the driver's seat
-    if(S.ph==='climb'){const u=Math.min(1,S.t/1.35),a=seatL(v,r),b=seatL(v,rd),e=ezs(u),arc=Math.sin(Math.PI*u);
-      S.pos.copy(a).lerp(b,e);S.pos.y+=arc*0.13;S.pos.x-=arc*0.05;S.rot=arc*0.35*-r.sg;
-      seatedPose(g,v,u<0.5?r:rd,arc*0.42,0,arc*0.6);bodyAt(it,v,S.pos,S.rot);
-      // a hand on the driver's seat back to pull across
-      if(arc>0.05){const sb=rd.seat.obj.getWorldPosition(V3()).add(new THREE.Vector3(0,0.42,0));armTo(g,r.sg>0?'R':'L',sb,arc,new THREE.Vector3(0.2,-1,r.sg>0?-0.6:0.6));}
-      if(u>=1){S.rot=0;if(!rd.doorGone&&doorFrac(rd)>0.05){S.r=rd;next('reachIn');}else next('wheel');}return;}
-    if(S.ph==='wheel'){const sL=seatL(v,rd);S.pos.copy(sL);const u=Math.min(1,S.t/0.24);
-      seatedPose(g,v,rd,0);bodyAt(it,v,S.pos,0);wheelHands(g,v,0,ezs(u));
-      if(u>=1){if(v.engine){ME.seq=null;ME.wa=0;startDriving(v);setHint();return;}next(v.hot===false?'hotwire':'crank');}return;}
-    // the key: the starter turns it over, then it catches
-    if(S.ph==='crank'){const sL=seatL(v,rd);S.pos.copy(sL);seatedPose(g,v,rd,0);bodyAt(it,v,S.pos,0);wheelHands(g,v,0,1);
-      if(!S.ev){S.ev=1;S.ck=0.55+Math.random()*0.5;sndCrank(S.ck,v);}
-      if(S.t>=S.ck){ME.seq=null;ME.wa=0;startDriving(v);sndCatch(v);setHint();}return;}
-    // no key: under the column for the wires, a few tries, then it runs (about five seconds)
-    if(S.ph==='hotwire'){const sL=seatL(v,rd);S.pos.copy(sL);seatedPose(g,v,rd,0,0,0.9);bodyAt(it,v,S.pos,0);
-      if(!S.col){const w=v.m.wheelObj.getWorldPosition(V3());S.col=toL(v,w).add(new THREE.Vector3(-0.1,-0.3,0));}
-      const t=S.t,jit=k=>Math.sin(t*(17+k*5))*0.025+Math.sin(t*(29+k*3))*0.012,wv=ezs(t/0.45)*(t>4.6?1-ezs((t-4.6)/0.35):1);
-      const pR=v.node.localToWorld(S.col.clone().add(new THREE.Vector3(jit(1),jit(2)*0.6,0.07+jit(3)))),pL=v.node.localToWorld(S.col.clone().add(new THREE.Vector3(jit(4),jit(5)*0.6,-0.07+jit(6))));
-      armTo(g,'R',pR,wv,new THREE.Vector3(-0.2,-1,-0.7));armTo(g,'L',pL,wv,new THREE.Vector3(-0.2,-1,0.7));
+    if(S.ph==='pull'){door.heldT=0;if(door.target!==1&&!door.gone){door.target=1;door.closing=false;}carJackPull(S,dt);if(S.t>=1.86){C.S0=null;next('sit');}return;}
+    if(S.ph==='sit'){const s=Math.min(1,S.t/0.98);if(!C.S0){cbSnap(C);S.fd=null;}cbIn(C,s);
+      // the outside hand keeps the door till it's behind them, the other finds the wheel (or the dash)
+      const wh=r===rd?wheelW(sg*0.75*-1):v.node.localToWorld(new THREE.Vector3(C.Hs.x+0.62,C.Hs.y+0.36,C.Hs.z));
+      cbHand(C,far,s>0.24?'whl':null,s>0.24?wh:null,0.42,dt,{arc:0.02});
+      const pull=s>0.62&&!r.doorGone;
+      if(!r.doorGone){if(pull&&!S.shut&&doorFrac(r)>0.02){S.shut=true;S.st=0;togglePart(door,false);}cbHand(C,near,s<0.4?'lip':s<0.6?null:'pullIn',s<0.4?doorLipW(r):s<0.6?null:pullW(r),s<0.4?0.2:0.3,dt,{pole:armPole(r)});}
+      if(S.shut)shutStep();
+      if(s>=1){C.S0=null;C.F=null;C.o=0;C.d=0;next(r.doorGone?(r===rd?'wheel':'climb'):'close');}return;}
+    if(S.ph==='close'){if(r.doorGone){next(r===rd?'wheel':'climb');return;}const f=doorFrac(r);
+      if(!S.shut){S.shut=true;S.st=0;togglePart(door,false);}shutStep();
+      seated(f>0.02?0.25+0.75*clamp(f*1.6,0,1):0);cbHand(C,near,f>0.004?'pullIn':null,f>0.004?pullW(r):null,0.26,dt,{pole:armPole(r)});
+      cbHand(C,far,'whl',r===rd?wheelW(-sg*0.75):v.node.localToWorld(new THREE.Vector3(C.Hs.x+0.62,C.Hs.y+0.36,C.Hs.z)),0.3,dt);
+      if(f<=0.001||S.t>1.5){S.shut=false;next(r===rd?'wheel':'climb');}return;}
+    // in from the passenger side: a foot over the console, the hips after it, then the other foot
+    if(S.ph==='climb'){const s=Math.min(1,S.t/1.25),a=seatL(v,r),b=seatL(v,rd),e=cbU(s,0.18,0.8),i=r.sg>0?1:0,o=1-i;
+      if(!C.cl){const B=cbMake({g,fr:v.node,sg:rd.sg,hw:C.hw,seat:b,kind:'drive',fit:rd.seat.obj.userData.seatFit,place:C.place});C.cl={A:cbSeatFeet(C),B:B.As,fit:B.fit};}
+      C.F=C.F||C.cl.A.map(f=>Object.assign({},f));cbFoot(C.F[i],C.cl.A[i],C.cl.B[i],s/0.42,0.16);cbFoot(C.F[o],C.cl.A[o],C.cl.B[o],(s-0.52)/0.42,0.16);
+      const arc=cbB(s,0.05,0.95);C.x=lerp(a.x,b.x,e)-arc*0.04;C.z=lerp(a.z,b.z,e);C.h=lerp(a.y,b.y,e)+CBH+arc*0.12;C.rot=-r.sg*0.32*arc*-1;C.bend=0.62*arc;C.roll=-r.sg*0.22*cbB(s,0,0.6);C.tw=0;C.ly=-r.sg*-0.4*cbB(s,0,0.6);C.lz=0;
+      cbDraw(C,C.seatP(),1-cbU(s,0.94,1)*0.999);
+      const Wh=wheelW(r.sg*0.6);cbHand(C,near==='L'?'R':'L','whl2',Wh,0.35,dt);
+      cbHand(C,near,s<0.7?'bk':null,s<0.7?rd.seat.obj.getWorldPosition(V3()).add(new THREE.Vector3(0,0.4,0)):null,0.35,dt);
+      if(s>=1){C.F=null;C.cl=null;C.S0=null;S.r=rd;C.sg=rd.sg;C.o=C.d=0;C.fit=rd.seat.obj.userData.seatFit;const q=seatL(v,rd);C.Hs={x:q.x,y:q.y+CBH,z:q.z};C.As=cbSeatFeet(C);next(!rd.doorGone&&doorFrac(rd)>0.05?'close':'wheel');}return;}
+    if(S.ph==='wheel'){seated(0);cbHand(C,near,'w1',wheelW(sg*0.95),0.26,dt);cbHand(C,far,'w2',wheelW(-sg*0.95),0.26,dt);
+      if(S.t>=(v.engine?0.2:0.1)){if(v.engine){drive();return;}next(v.hot===false?'hotwire':'crank');}return;}
+    // the key: a hand to the column, the starter turns it over, it catches
+    if(S.ph==='crank'){const key=()=>{const w=toL(v,v.m.wheelObj.getWorldPosition(V3()));return wall(w.add(new THREE.Vector3(0.02,-0.1,-sg*0.16)));};if(!S.ck){S.ck=0.5+Math.random()*0.45;}
+      const tn=0.2,on=S.t>=tn;seated(0,0.1*cbB(S.t,0,tn+S.ck+0.2));cbHand(C,near,'w1',wheelW(sg*0.95),0.26,dt);cbHand(C,far,'key',key().add(new THREE.Vector3(0,on?0.018:0,0)),0.2,dt);
+      if(on&&!S.ev){S.ev=1;sndCrank(S.ck,v);}
+      if(S.t>=S.ck+tn){drive();sndCatch(v);}return;}
+    // no key: down beside the wheel to the column for the wires, a look up now and then, a few tries, then it runs
+    if(S.ph==='hotwire'){if(!S.col){const w=v.m.wheelObj.getWorldPosition(V3());S.col=toL(v,w).add(new THREE.Vector3(-0.1,-0.3,0));}
+      const t=S.t,up=Math.max(cbB(t,1.86,2.5),cbB(t,3.45,4.1)),dn=cbU(t,0,0.5)*(1-cbU(t,4.45,4.95));seated(0,dn*(1-0.55*up));N.joints.head.rotation.y+=up*(Math.sin(t*3.1)>0?0.55:-0.45);g.updateMatrixWorld(true);
+      // small quick work with the fingers: hold, twist, pull apart
+      const n=(k,s)=>Math.sin(t*(5.1+k*1.7)+k*2)*0.55+Math.sin(t*(12.3+k*2.9)+k)*0.3,tw=0.5+0.5*Math.sin(t*2.6),W=(k,z)=>v.node.localToWorld(S.col.clone().add(new THREE.Vector3(n(k)*0.016+(z>0?0.01:-0.02),n(k+3)*0.02+tw*0.03*(z>0?1:-1),z*(0.045+tw*0.035))));
+      const go=t<4.6;cbHand(C,'L',go?'wr':'w1',go?W(1,1):wheelW(0.95),go?0.45:0.3,dt,{arc:0,pole:new THREE.Vector3(-0.3,-1,0.7)});cbHand(C,'R',go?'wr':'w2',go?W(2,-1):wheelW(-0.95),go?0.5:0.3,dt,{arc:0,pole:new THREE.Vector3(-0.3,-1,-0.7)});
       hotwireStep(v,S,dt);
-      if(t>=5.0){v.hot=true;ME.seq=null;ME.wa=0;startDriving(v);sndCatch(v);setHint();}return;}}
+      if(t>=5.0){v.hot=true;drive();sndCatch(v);}return;}}
   else{
-    if(S.ph==='stop'){const sL=seatL(v,r);S.pos.copy(sL);seatedPose(g,v,r,0);bodyAt(it,v,S.pos,0);wheelHands(g,v,0,1);
-      if(Math.hypot(v.ph.u,v.ph.v)<0.3){v.ph.state='P';next('offWheel');}return;}
-    if(S.ph==='offWheel'){const sL=seatL(v,r);S.pos.copy(sL);const u=Math.min(1,S.t/0.28);
-      seatedPose(g,v,r,0,ezs(u)*0.4);bodyAt(it,v,S.pos,0);wheelHands(g,v,0,1-ezs(u));
-      if(!r.doorGone)armTo(g,hand,pW,ezs(u),ARM);
-      if(u>=1){if(r.doorGone){S.out=new THREE.Vector3(sL.x+0.1,0,toL(v,hW).z-0.62);S.face=Math.PI/2;next('rise');return;}togglePart(r.door,true);next('push');}return;}
-    if(S.ph==='push'&&r.doorGone){const sL=seatL(v,r);S.out=new THREE.Vector3(sL.x+0.1,0,toL(v,hW).z-0.62);S.face=Math.PI/2;next('rise');return;}
-    if(S.ph==='push'){const sL=seatL(v,r);S.pos.copy(sL);const f=doorFrac(r);seatedPose(g,v,r,0,0.4+Math.min(0.6,f));bodyAt(it,v,S.pos,0);
-      S.w=f<0.45?1:Math.max(0,1-(f-0.45)/0.22);armTo(g,hand,pW,S.w,ARM);
-      if(f>0.82||S.t>1.1){const hO=handleOpenL(v,r),hg=toL(v,r.door.pivot.getWorldPosition(V3()));hg.y=0;const dd=V3().subVectors(hO,hg).normalize();
-        S.out=hO.clone().addScaledVector(dd,0.42).add(new THREE.Vector3(-0.12,0,0));S.face=faceTo({pos:S.out},hO);next('rise');}return;}
-    if(S.ph==='rise'){const u=Math.min(1,S.t/0.85),sL=seatL(v,r);S.pos.copy(bez(sL,S.door,S.out,ezs(u)));
-      S.pos.y=lerp(sL.y,0,ezs(u/0.6));S.rot=wrapA(S.face)*ezs((u-0.3)/0.7);
-      seatedPose(g,v,r,ezs(u/0.7));bodyAt(it,v,S.pos,S.rot);if(u>=1){if(r.doorGone||KEYS.ShiftLeft||KEYS.ShiftRight)finishOut(false);else next('grab');}return;}
-    if((S.ph==='grab'||S.ph==='shut')&&r.doorGone){finishOut(false);return;}
-    // running off: the door is left as it is, open (pulled back open if the hand had started to shut it)
-    if((S.ph==='grab'||S.ph==='shut')&&(KEYS.ShiftLeft||KEYS.ShiftRight)){const d=r.door;if(!d.gone){d.target=1;d.closing=false;d.vel=0;}finishOut(false);return;}
-    if(S.ph==='grab'){npcPose(g,ME.t,0,dt);bodyAt(it,v,S.pos,S.rot);const u=Math.min(1,S.t/0.26);armTo(g,hand,hW,ezs(u));
-      if(u>=1){S.w=1;togglePart(r.door,false);next('shut');}return;}
-    if(S.ph==='shut'){const f=doorFrac(r);npcPose(g,ME.t,0,dt);bodyAt(it,v,S.pos,S.rot);
-      const far=reach(g,hand,hW);S.w=Math.max(0,Math.min(S.w,1-(far-0.52)/0.12));if(S.w>0)armTo(g,hand,hW,S.w);
-      if(f<=0.001)S.done=(S.done||0)+dt;if(S.done>0.1||S.t>1.8){finishOut(false);}return;}}}
-/* Pulling someone out of their seat. You step into the open door and bend in, one hand takes them behind the near shoulder
-   and the other a fistful of their front; they see you, flinch away and get their hands up; then you straighten, step back
-   and turn, and they come out with your hands (their shoulder follows the grip, their feet scrabble under them, they claw
-   at your wrist) until you let go and they go down. */
-function carJackPull(S,dt){const it=ME.it,g=it.g,v=S.v,r=S.r,V=S.vic,u=S.t,sg=r.sg,hw=v.halfWid,e=ezs,N=g.userData.npc,VN=V.g.userData.npc;
-  if(!S.jk){const sp=V.pos;S.jk={inP:new THREE.Vector3(sp.x+0.05,0,sg*(hw+0.42)),outP:new THREE.Vector3(sp.x+0.12,0,sg*(hw+0.98)),seat:sp.clone(),
-      rearK:sg<0?'L':'R',frontK:sg<0?'R':'L',nearK:V.sg>0?'L':'R',farK:V.sg>0?'R':'L'};V.mode='drag';V.t=0;V.from=V.pos.clone();}
-  const J=S.jk,lean=e(u/0.42)*(1-e((u-0.62)/0.5)),haul=e((u-0.6)/0.7),pb=haul*(1-e((u-1.32)/0.3)),held=u<1.32;
-  // you: in to the door, then back and round
-  S.pos.copy(S.from).lerp(J.inP,e(u/0.4)).lerp(J.outP,e((u-0.64)/0.7));
-  const faceIn=faceTo({pos:J.inP},new THREE.Vector3(J.seat.x-0.05,0,J.seat.z));
-  const f1=S.rot0+wrapA(faceIn-S.rot0)*e(u/0.32);S.rot=f1+wrapA(Math.PI-f1)*haul*0.85;   // turning to haul them back along the car
-  npcPose(g,ME.t,0,dt);
-  {const p=PZ();p.spz=-0.66*lean+0.12*pb;p.hdz=0.34*lean;p.hy=0.95-0.1*lean-0.05*pb;const yy=p.hy-GA.F,a0=gLeg(0.2*lean-0.14*pb,yy),a1=gLeg(-0.16*lean+0.2*pb,yy);
-    p.hp=[a0[0],a1[0]];p.kn=[a0[1],a1[1]];p.an=[-(a0[0]+a0[1]),-(a1[0]+a1[1])];p.hpx=[-0.09,-0.09];p.sh=[[0.45*lean,0.12,0],[0.45*lean,0.12,0]];p.el=[[0.5,0],[0.5,0]];
-    p.cry=-sg*0.35*pb;p.hry=-sg*0.12*pb;apply(N,p);}
-  bodyAt(it,v,S.pos,S.rot);
-  // them: startled, then hauled out
-  if(held){const fit=V.seat.obj.userData.seatFit,k1=V.dead?0:e((u-0.14)/0.3),out=e((u-0.66)/0.5);
-    let p=seatPose(V.kind==='drive'?'drive':V.kind,ME.t+(V.voice*7),VN.recipe,fit);VN.seatFit=fit;
-    if(k1>0){const up=k1*(1-out*0.5);p.sh=[[lerp(p.sh[0][0],1.35,up),lerp(p.sh[0][1],0.42,up),0],[lerp(p.sh[1][0],1.35,up),lerp(p.sh[1][1],0.42,up),0]];
-      p.el=[[lerp(p.el[0][0],1.75,up),0.2*up],[lerp(p.el[1][0],1.75,up),0.2*up]];p.hdy+=-V.sg*0.95*k1*(1-out);p.crx+=-V.sg*0.2*k1*(1-out);p.hdz+=0.12*k1;}
-    if(V.dead){p.hdz-=0.5;p.hdx+=0.3;}
-    if(out>0){const st=PZ(),sc=Math.sin(ME.t*17)*0.5;st.hy=0.8;st.spz=-0.6;st.hdz=V.dead?-0.3:0.35;const yy=st.hy-GA.F,b0=gLeg(0.24+sc*0.12,yy),b1=gLeg(-0.2-sc*0.12,yy-0.05);
-      st.hp=[b0[0],b1[0]];st.kn=[b0[1],b1[1]];st.an=[-(b0[0]+b0[1]),-(b1[0]+b1[1])-0.3];st.sh=V.dead?[[0.3,0.2,0],[0.3,0.2,0]]:[[1.0,0.55,0],[0.2,0.7,0]];st.el=V.dead?[[0.3,0],[0.3,0]]:[[1.0,0],[0.8,0]];
-      p=lerpP(p,st,out);}
-    apply(VN,p);
-    const tilt=()=>{V.g.rotateZ(-0.5*Math.sin(Math.PI*Math.min(1,haul*1.1)));V.g.rotateX(-V.sg*0.25*Math.sin(Math.PI*haul));};
-    V.rot=V.sg*(Math.PI/2)*e((u-0.6)/0.5);vicPlaceCar(V);tilt();
-    if(haul>0){V.g.updateMatrixWorld(true);const cur=toL(v,VN.arms[J.nearK].sh.getWorldPosition(V3()));
-      if(!J.g0){J.g0=cur.clone();J.g1=new THREE.Vector3(cur.x+0.04,Math.max(cur.y,1.0)+0.06,sg*(hw+0.1));J.g2=new THREE.Vector3(cur.x-0.5,1.06,sg*(hw+1.12));}
-      const G=bez(J.g0,J.g1,J.g2,haul);V.pos.x+=G.x-cur.x;V.pos.z+=G.z-cur.z;V.pos.y+=G.y-cur.y;vicPlaceCar(V);tilt();V.g.updateMatrixWorld(true);
-      // feet not through the road once they're outside
-      const low=Math.min(toL(v,VN.legs.L.an.getWorldPosition(V3())).y,toL(v,VN.legs.R.an.getWorldPosition(V3())).y),need=0.07*e((haul-0.45)/0.4)-low;
-      if(haul>0.45&&need>0){V.pos.y+=need;vicPlaceCar(V);tilt();}}
-    if(V.kind==='drive'&&v.m.wheelObj&&!V.dead&&k1<1){try{wheelHands(V.g,v,0,1-k1);}catch(x){}}}
-  // hands on them (and, alive, theirs on your wrist)
-  V.g.updateMatrixWorld(true);
-  {const shW=VN.arms[J.nearK].sh.getWorldPosition(V3()),chW=VN.joints.chest.getWorldPosition(V3()),vf=new THREE.Vector3(1,0,0).applyQuaternion(V.g.getWorldQuaternion(new THREE.Quaternion()));
-    const gA=shW.clone().add(new THREE.Vector3(0,0.06,0)).addScaledVector(vf,-0.06),gB=chW.clone().addScaledVector(vf,0.13).add(new THREE.Vector3(0,0.05,0));
-    const w=held?e((u-0.1)/0.36):1-e((u-1.32)/0.3);armTo(g,J.rearK,gA,w);armTo(g,J.frontK,gB,w);
-    if(held&&!V.dead&&u>0.5){g.updateMatrixWorld(true);const wr=N.arms[J.frontK].wr.getWorldPosition(V3());armTo(V.g,J.farK,wr,0.85*e((u-0.5)/0.25));}}
+    if(S.ph==='stop'){seated(0);wheelHands(g,v,0,1);armsEase(N);if(Math.hypot(v.ph.u,v.ph.v)<0.3){v.ph.state='P';C.H.forEach((H,i)=>{H.w=1;H.key='w';H.p=toL(v,N.arms[_cbS[i]].wr.getWorldPosition(V3()));H.p0=H.p.clone();});next('offWheel');}return;}
+    const T={x:C.E.x-0.02,z:C.E.z+sg*0.04,rot:-sg*0.1};
+    if(S.ph==='offWheel'){const u=S.t/0.24;seated(0.5);cbHand(C,far,'w',wheelW(-sg*0.95),0.2,dt);
+      if(r.doorGone){cbHand(C,near,null,null,0.2,dt);if(u>=1){C.S1=null;next('rise');}return;}
+      cbHand(C,near,'pullO',pullW(r),0.24,dt,{pole:armPole(r)});if(u>=1.05){togglePart(door,true);S.fd=0;next('push');}return;}
+    if(S.ph==='push'){if(r.doorGone){C.S1=null;next('rise');return;}const f=cbU(S.t,0,0.5);doorCarry(door,S.fd,f);S.fd=f;seated(0.55+0.3*f);cbHand(C,far,'w',wheelW(-sg*0.95),0.2,dt);cbHand(C,near,'pullO',pullW(r),0.2,dt,{pole:armPole(r)});
+      if(S.t>0.22){C.S1=null;C.b0=N;bodyEase(N,0.22);next('rise');}return;}
+    if(S.ph==='rise'){const s=Math.min(1,S.t/0.95);if(!r.doorGone&&S.fd<1){const f=cbU(S.t+0.22,0,0.5);doorCarry(door,S.fd,f);S.fd=f;}cbOut(C,s,T);
+      if(!r.doorGone)cbHand(C,near,s<0.24?'pullO':'lip',s<0.24?pullW(r):doorLipW(r),0.28,dt,{pole:armPole(r)});else cbHand(C,near,null,null,0.2,dt);
+      cbHand(C,far,s<0.3?'w':s<0.62?'seat':null,s<0.3?wheelW(-sg*0.95):s<0.62?v.node.localToWorld(new THREE.Vector3(C.Hs.x+0.02,C.Hs.y-0.02,C.Hs.z+sg*0.2)):null,0.38,dt,{arc:0.02});
+      const run=KEYS.ShiftLeft||KEYS.ShiftRight;
+      if(s>=(run?0.9:1)){if(r.doorGone||run){outDone();return;}togglePart(door,false);S.fd=1;S.go=false;door.heldT=0.06;next('shut');}return;}
+    // back along the car, the door coming with the hand, then a push that sees it shut
+    if(S.ph==='shut'){if(r.doorGone||door.gone){outDone();return;}const run=KEYS.ShiftLeft||KEYS.ShiftRight;
+      if(run){if(!S.go){door.target=1;door.closing=false;door.vel=0;door.heldT=0;}outDone();return;}
+      const u=S.t,St=cbDoorSpot(v,r),k=cbU(u,0,0.5),f=1-0.62*cbU(u,0.1,0.52);
+      if(!S.go){doorCarry(door,S.fd,f);S.fd=f;if(u>=0.5){S.go=true;doorLetGo(door,2.6);}}
+      const w=toL(v,handleW(r));cbStand(C,{x:lerp(T.x,St.x-0.02,k),z:lerp(T.z,St.z,k),rot:lerp(T.rot,Math.atan2(-(w.z-C.z),w.x-C.x)*0.5,cbB(u,0,1.1)),bend:0.1*cbB(u,0.3,0.8),tw:-sg*(0.3*cbB(u,0,0.5)-0.32*cbB(u,0.4,0.85)),ly:-sg*0.25*cbB(u,0,0.6),om:11},dt);
+      cbHand(C,near,S.go&&doorFrac(r)<0.34?null:'lipO',S.go&&doorFrac(r)<0.34?null:doorLipW(r),0.22,dt,{pole:armPole(r)});cbHand(C,far,null,null,0.2,dt);
+      const mv=KEYS.KeyW||KEYS.KeyA||KEYS.KeyS||KEYS.KeyD||(PADS&&PADS.on&&Math.hypot(PADS.lx||0,PADS.ly||0)>0.3);
+      if(S.go&&(u>0.72&&mv||u>0.95))outDone();return;}}
+  function outDone(){bodyEase(N,0.28);const b=C.V,sp=Math.min(1.4,Math.hypot(b.x||0,b.z||0));finishOut(false);npcState(g).v=0;if(sp>0.5&&(KEYS.KeyW||KEYS.KeyS||KEYS.KeyA||KEYS.KeyD))npcState(g).v=0.4;}
+  // pulling the door to from inside: with the hand, then its own weight for the last of it
+  function shutStep(){if(!S.shut||door.gone||door.ang===0)return;S.st+=dt;const f=doorFrac(r);if(f>0.16&&S.st<0.9){const a=cbU(S.st-dt,0,0.62),b=cbU(S.st,0,0.62);doorCarry(door,a,b>a?a-(b-a):a);door.target=0;door.closing=true;door.vel=1.4;}}}
+/* Pulling someone out of their seat. You lean into the open door; they see you, let go of the wheel, flinch away and get
+   their hands up; one hand has them behind the near shoulder and the other a fistful of their front. Then your weight goes
+   back and they come with it: hips off the seat, a foot out onto the road, bent double and scrambling, a hand on your
+   wrist, until you swing them past you and let go. */
+function vicRig(V,r){if(V.C)return V.C;const v=V.v,p=V.seat.obj.userData,s=seatLocal(v,V.seat);vicPlaceCar(V);
+  const C=V.C=cbMake({g:V.g,fr:V.node,sg:V.sg,hw:v.halfWid,seat:s,kind:V.kind,fit:p.seatFit,top:0,tOff:(V.voice||0)*7,place:(x,y,z,rot)=>{V.pos.set(x,y,z);V.rot=rot;V.node.position.copy(v.node.position);V.node.rotation.set(0,v.node.rotation.y,0);V.g.position.copy(V.pos);V.g.rotation.set(0,rot,0);}});
+  C.x=C.Hs.x;C.z=C.Hs.z;C.h=C.Hs.y;C.rot=0;return C;}
+function carJackPull(S,dt){const v=S.v,r=S.r,V=S.vic,u=S.t,sg=r.sg,hw=v.halfWid,C=S.C,near=r.hand,far=near==='L'?'R':'L',dead=!!V.dead;
+  if(!S.jk){S.jk={T0:0.66,T1:1.42};V.mode='drag';V.t=0;V.C=null;vicRig(V);}
+  const J=S.jk,B=V.C,H=B.Hs,held=u<J.T1,k=clamp((u-J.T0)/(J.T1-J.T0),0,1),VN=V.g.userData.npc;
+  // --- them
+  if(held&&V.mode==='drag'){const scare=dead?0:cbU(u,0.06,0.34),q=k*k*(1.6-0.6*k),P=[[H.x,H.y,H.z],[H.x+0.05,H.y+0.05,sg*(hw-0.12)],[H.x-0.12,Math.max(0.64,H.y-0.05),sg*(hw+0.36)],[H.x-0.72,0.62,sg*(hw+0.86)]];
+    const b=[(1-q)**3,3*q*(1-q)**2,3*q*q*(1-q),q**3],at=i=>P[0][i]*b[0]+P[1][i]*b[1]+P[2][i]*b[2]+P[3][i]*b[3],jit=dead?0:Math.sin(ME.t*21)*0.018*Math.sin(Math.PI*k);
+    const x0=B.x,z0=B.z,h0=B.h;B.x=at(0);B.h=at(1)+jit;B.z=at(2);if(dt>0){B.V.x=(B.x-x0)/dt;B.V.z=(B.z-z0)/dt;B.vh=(B.h-h0)/dt;}
+    const tug=0.09*cbB(u,0.46,0.66);B.z+=sg*tug;
+    B.rot=-sg*(1.25*cbU(k,0.05,0.6)+0.75*cbU(k,0.6,1));B.bend=(dead?0.7:0.62)*cbU(k,0.05,0.4)+0.12*scare*(1-cbU(k,0,0.2));B.roll=-sg*(0.34*scare*(1-cbU(k,0,0.25)))+sg*0.3*cbB(k,0.1,0.8);
+    B.tw=-sg*0.25*scare*(1-k);B.ly=dead?0:-sg*0.7*scare*(1-cbU(k,0.1,0.5));B.lz=dead?-0.5:0.3*cbU(k,0.2,0.6);
+    if(!B.F){B.As=cbSeatFeet(B);B.F=B.As.map(f=>Object.assign({st:null},f));}
+    const o=B.outr,i=B.inn,g0=(x,z)=>({x,z,y:cbGround(B,x,z)+CBY,yaw:-sg*1.2,pit:-0.2});
+    if(k<0.62){cbFoot(B.F[o],B.As[o],g0(H.x+0.12,sg*(hw+0.42)),(k-0.12)/0.4,0.14);cbFoot(B.F[i],B.As[i],{x:H.x+0.3,y:B.As[i].y+0.06,z:sg*(hw-0.1),yaw:-sg*0.9,pit:-0.6},(k-0.18)/0.42,0.03);}
+    else{if(!J.fi)J.fi=Object.assign({},B.F[i]);if(k<0.86)cbFoot(B.F[i],J.fi,g0(H.x-0.3,sg*(hw+0.5)),(k-0.62)/0.24,0.12);else cbStep(B,dt,{thr:0.1});}
+    let p=B.seatP();{const st=PZ();st.sh=dead?[[0.5,0.2,0],[0.5,0.2,0]]:[[1.05,0.5,0],[1.05,0.5,0]];st.el=dead?[[0.3,0],[0.3,0]]:[[1.0,0.2],[1.0,0.2]];p=lerpP(p,st,cbU(k,0,0.4));}
+    cbDraw(B,p,cbU(u,0,0.15));
+    if(!dead){// the wheel, then up between you and them, then at your wrist and out for something to hold
+      const hold=u<0.12&&V.kind==='drive'&&v.m.wheelObj,cf=V.node.quaternion;
+      if(hold){try{wheelHands(V.g,v,0,1);}catch(e){}[0,1].forEach(n=>{B.H[n].w=1;B.H[n].key='w';B.H[n].p=V.node.worldToLocal(VN.arms[_cbS[n]].wr.getWorldPosition(V3()));B.H[n].p0=B.H[n].p.clone();});}
+      else{const ch=VN.joints.chest.getWorldPosition(V3()),off=(x,y,z)=>ch.clone().add(new THREE.Vector3(x,y,z).applyQuaternion(cf)),vn=sg<0?'R':'L',vf=vn==='L'?'R':'L';
+        if(u<0.6){cbHand(B,vn,'up',off(0.16,0.2,sg*0.32),0.26,dt);cbHand(B,vf,'up',off(0.26,0.12,sg*0.16),0.3,dt);}
+        else{cbHand(B,vf,'wrist',C.N.arms[far].wr.getWorldPosition(V3()).add(new THREE.Vector3(0,0.02,0)),0.24,dt);
+          cbHand(B,vn,k<0.5?'frame':'flail',k<0.5?V.node.localToWorld(new THREE.Vector3(H.x-0.28,H.y+0.42,sg*(hw-0.06))):off(-0.1+0.1*Math.sin(ME.t*13),0.05+0.15*Math.sin(ME.t*11),sg*0.42),0.22,dt);}}}}
+  // --- you: in to them, a heave from the legs, back and round
+  const e=cbU(u,0,0.4),bk=cbU(u,J.T0-0.04,J.T1-0.12),sw=cbU(u,J.T1-0.42,J.T1+0.08),rel=cbU(u,J.T1+0.02,J.T1+0.4);
+  const fi=sg*Math.PI*0.5,A0=S.pA||(S.pA={x:C.x,z:C.z,rot:C.rot});
+  const tx=lerp(lerp(A0.x,H.x+0.1,e),H.x+0.06,bk),tz=lerp(lerp(A0.z,sg*(hw+0.3),e),sg*(hw+0.84),bk);
+  const r0=A0.rot+wrapA(fi+sg*0.1-A0.rot)*e;
+  cbStand(C,{x:lerp(tx,C.E.x,rel),z:lerp(tz,C.E.z,rel),rot:lerp(r0+sg*1.15*sw,sg*0.55,rel),h:CBH-0.03-0.09*cbB(u,0.1,0.8)-0.05*cbB(u,0.6,1.35)-0.03*rel*0,
+    bend:0.62*e*(1-bk)-0.2*bk*(1-sw)+0.28*cbB(u,J.T1-0.2,J.T1+0.4),roll:0.1*sg*bk*(1-rel),tw:sg*(-0.3*bk*(1-sw)+0.4*sw*(1-rel)),ly:sg*0.55*rel*(1-cbU(u,1.7,1.86))*-1*0+(-sg*-0.5)*cbB(u,J.T1,J.T1+0.42),lz:-0.12*e*(1-bk),om:12,or:11,stag:0.1*bk*(1-rel),thr:0.14},dt);
+  if(held){V.g.updateMatrixWorld(true);const sh=VN.arms[near==='R'?'R':'L'],nk=V.sg>0?'L':'R',shW=VN.arms[nk].sh.getWorldPosition(V3()),ch=VN.joints.chest.getWorldPosition(V3()),vf=new THREE.Vector3(1,0,0).applyQuaternion(V.g.getWorldQuaternion(new THREE.Quaternion()));
+    const gA=shW.clone().add(new THREE.Vector3(0,0.05,0)).addScaledVector(vf,-0.05),gB=ch.clone().addScaledVector(vf,0.12).add(new THREE.Vector3(0,0.06,0));
+    cbHand(C,near,'grA',gA,0.4,dt);cbHand(C,far,'grB',gB,0.42,dt);}
+  else{cbHand(C,near,null,null,0.22,dt);cbHand(C,far,null,null,0.26,dt);}
   if(!S.grabbed&&u>=0.42){S.grabbed=true;vicScream(V);sndGrab();}
-  if(held===false&&V.mode==='drag'){// let go: down they go, away from the door and back along the car
-    const side=new THREE.Vector3(0,0,sg).applyQuaternion(v.node.quaternion),fw=new THREE.Vector3(1,0,0).applyQuaternion(v.node.quaternion);
-    const vel=side.clone().multiplyScalar(1.4+Math.random()*0.6).addScaledVector(fw,-(2.6+Math.random()*0.8)).add(new THREE.Vector3(0,0.5,0));
-    const spin=fw.clone().multiplyScalar(V.sg*(2.5+Math.random()*1.5)).add(new THREE.Vector3(0,-sg*(1.5+Math.random()),0));
-    if(V.dead){vel.multiplyScalar(0.4);spin.multiplyScalar(0.3);}vicRag(V,vel,spin);if(V.dead)V.rag.lieFor=1e9;}}
+  if(!held&&V.mode==='drag'){// let go: they carry on the way they were being thrown
+    const q=v.node.quaternion,side=new THREE.Vector3(0,0,sg).applyQuaternion(q),fw=new THREE.Vector3(1,0,0).applyQuaternion(q),vx=clamp(B.V.x||0,-3.4,0),vz=clamp((B.V.z||0)*sg,0,2.6),f=dead?0.5:1;
+    const vel=side.clone().multiplyScalar(f*(0.5+vz*0.8+Math.random()*0.3)).addScaledVector(fw,f*(vx*0.95-0.6-Math.random()*0.4)).add(new THREE.Vector3(0,0.15,0)),spin=fw.clone().multiplyScalar(f*sg*(0.8+Math.random()*0.5)).addScaledVector(side,f*sg*(1.5+Math.random()));
+    vicRag(V,vel,spin);if(dead&&V.rag)V.rag.lieFor=1e9;}}
 function seatedStep(dt){const it=ME.it,v=ME.car,r=carRig(v,'L'),g=it.g,ph=v.ph;if(!r)return;
   const spd=Math.hypot(ph.u,ph.v),lock=ph.hd?Math.max(0.16,ph.hds.lock):0.58/(1+Math.pow(spd/9,1.8)),k=clamp((ph.steer||0)/lock,-1,1);
   ME.wa=(ME.wa||0)+(-k*STEER_TURN-(ME.wa||0))*Math.min(1,dt*14);
-  const sL=seatL(v,r);seatedPose(g,v,r,0);bodyAt(it,v,sL,0);wheelHands(g,v,ME.wa,1);}
+  const sL=seatL(v,r);seatedPose(g,v,r,0);bodyAt(it,v,sL,0);wheelHands(g,v,ME.wa,1);armsEase(g.userData.npc);}
 function startDriving(v){DRIVE=v;v.ph.ai=false;v.ph.parked=false;v.ph.state='P';v.ph.gear=0;v.ph.y=v.y;v.engine=!(v.engDead||(v.fuel!=null&&v.fuel<=0));if(!v.engine)setTimeout(()=>{try{L.audioStopAll();}catch(e){}toast(v.engDead?'The engine is dead':'Out of fuel');},60);
   try{const ac=L.audioCtxGet();if(ac&&ac.state==='suspended')ac.resume();L.audioStartFor(v.ph);}catch(e){console.warn(e);}refreshExtra();}
 function stopDriving(){if(!DRIVE)return;const v=DRIVE;DRIVE=null;v.engine=false;try{L.audioStopAll();}catch(e){}v.ph.ai=true;v.ph.in.thr=0;v.ph.in.brk=0.4;v.ph.state='P';v.ph.parked=true;refreshExtra();}
@@ -22097,7 +22266,7 @@ function sndSlam(kind){if(!sndOK())return;const t=DAC.currentTime;
   else{thump(t,88,48,0.25,0.8);burst(t,0.12,300,0.9,0.45,'lowpass');ring(t,520,0.2,0.04);burst(t+0.02,0.03,2000,6,0.3);}}
 function togglePart(p,open){if(p.gone)return;p.target=open?1:0;p.vel=0;p.closing=!open;p.w=0;if(open){sndLatch(p.kind);sndSwing(p.kind);}}
 function stepPanels(o,dt){if(!o.parts)return;
-  o.parts.forEach(p=>{if(p.gone||(p.broken&&!p.target&&p.ang!==0&&p.w!=null&&!p.closing))return;const full=p.open;
+  o.parts.forEach(p=>{if(p.gone||(p.broken&&!p.target&&p.ang!==0&&p.w!=null&&!p.closing))return;const full=p.open;if(p.heldT>0){p.heldT-=dt;p.pivot.rotation[p.axis]=p.ang;return;}
     if(p.target){p.ang+=(full-p.ang)*Math.min(1,dt*(p.kind==='door'?4.2:3.2));}
     else if(p.ang!==0){const acc=p.kind==='door'?14:p.kind==='hood'?18:16;p.vel=Math.min(p.vel+acc*dt,7);
       const step=p.vel*dt*Math.sign(full);
@@ -22888,17 +23057,15 @@ function victimsFor(v,occ){const out=[];
 const seatLocal=(v,seat)=>{const p=v.node.worldToLocal(seat.obj.getWorldPosition(V3()));p.y-=0.91;return p;};
 function vicPlaceCar(V){const v=V.v,g=V.g;V.node.position.copy(v.node.position);V.node.rotation.set(0,v.node.rotation.y,0);g.position.copy(V.pos);g.rotation.set(0,V.rot,0);}
 function vicSeatPose(V,k){const N=V.g.userData.npc,fit=V.seat.obj.userData.seatFit;let p=seatPose(V.kind==='drive'?'drive':V.kind,ME.t+(V.voice*7),N.recipe,fit);if(k>0)p=riseBlend(p,k,V.sg);N.seatFit=fit;apply(N,p);}
-function vicRemove(V){if(V.rag){ragKill(V.rag);V.rag=null;}if(V.blood){V.blood.forEach(b=>{if(b.parent)b.parent.remove(b);});V.blood=null;}scene.remove(V.node);V.g.userData.busy=false;V.node.remove(V.g);V.g.rotation.set(0,0,0);const i=VICTIMS.indexOf(V);if(i>=0)VICTIMS.splice(i,1);}
+function vicRemove(V){if(V.rag){ragKill(V.rag);V.rag=null;}if(V.blood){V.blood.forEach(b=>{if(b.parent)b.parent.remove(b);});V.blood=null;}if(V.cop){const i=VICTIMS.indexOf(V);if(i>=0)VICTIMS.splice(i,1);V.cop.jk=null;copRemove(V.cop);return;}scene.remove(V.node);V.g.userData.busy=false;V.node.remove(V.g);V.g.rotation.set(0,0,0);const i=VICTIMS.indexOf(V);if(i>=0)VICTIMS.splice(i,1);}
 function victimStep(dt){for(const V of VICTIMS.slice()){V.t+=dt;const v=V.v,g=V.g;
     if(V.mode==='seat'){vicPlaceCar(V);vicSeatPose(V,0);if(V.dead){g.rotateZ(-0.35);g.rotateX(-V.sg*0.3);}if(V.kind==='drive'&&v.m.wheelObj&&!V.dead){try{wheelHands(g,v,0,1);}catch(e){}}
       if(V.delay!=null){V.delay-=dt;if(V.delay<=0){V.mode=V.dead?'thrown':'exit';V.t=0;V.from=V.pos.clone();if(V.door&&!V.door.gone)togglePart(V.door,true);}}continue;}
     if(V.mode==='drag'){// in someone's hands (the carjack moves them); dropped if that stops
       if(!ME.seq||ME.seq.vic!==V||ME.seq.ph!=='pull'){if(V.t>0.1)vicRag(V,new THREE.Vector3(0,0.3,0),new THREE.Vector3(0,0,0));}continue;}
     if(V.mode==='exit'){// out of their own door and away
-      const u=Math.min(1,V.t/0.95),out=new THREE.Vector3(V.from.x+0.05,0,V.sg*(v.halfWid+0.85)),mid=new THREE.Vector3(V.from.x,V.from.y*0.6,V.sg*(v.halfWid+0.2));
-      if(u<0.25){vicPlaceCar(V);vicSeatPose(V,0);V.rot=-V.sg*ezs(u/0.25)*0.9;g.rotation.y=V.rot;continue;}
-      const w=ezs((u-0.25)/0.75);V.pos.copy(bez(V.from,mid,out,w));V.pos.y=lerp(V.from.y,0,ezs(w/0.7));V.rot=-V.sg*(0.9+0.6*w);
-      vicPlaceCar(V);vicSeatPose(V,ezs(w/0.8));if(u>=1){if(!V.screams)vicScream(V);vicRun(V);}continue;}
+      const C=vicRig(V),s=Math.min(1,V.t/0.85);if(V.t<dt*1.5)C.S1=null;cbOut(C,s,{x:C.E.x-0.1,z:C.E.z+V.sg*0.12,rot:-V.sg*0.9});
+      if(s>=1){bodyEase(g.userData.npc,0.3);if(V.cop)vicCopOut(V,null);else{if(!V.screams)vicScream(V);vicRun(V);}}continue;}
     if(V.mode==='thrown'){// dragged out by the shoulders and swung round, then let go: the ragdoll takes them
       const u=Math.min(1,V.t/0.55),out=new THREE.Vector3(V.from.x-0.1,0,V.sg*(v.halfWid+0.75)),mid=new THREE.Vector3(V.from.x,V.from.y*0.8+0.15,V.sg*(v.halfWid+0.25));
       const w=ezs(u);V.pos.copy(bez(V.from,mid,out,w));V.pos.y=Math.max(0,lerp(V.from.y,0.05,ezs(u)));
@@ -22917,7 +23084,10 @@ function victimStep(dt){for(const V of VICTIMS.slice()){V.t+=dt;const v=V.v,g=V.
       const h=carHitting(V.x,V.z,V.y,0.3,true);if(h){const dead=h.spd>9||Math.random()<(h.spd-2)/9;vicRag(V,ragHitVel(h),ragHitSpin(h));if(dead){V.dead=true;V.rag.lieFor=1e9;}sndHitPerson(V.node.position,h.spd);pedAlarm(V.x,V.z,35);continue;}
       const d=camera.position.distanceTo(V.node.position);if((V.t>60&&d>60&&!TR.seen(V.x,V.z,1.5))||(d>170&&!TR.seen(V.x,V.z,1.5))||d>320)vicRemove(V);}}}
 // let the physics have them; when they've come to rest they get up and run on
-function vicRag(V,vel,spin){V.g.updateMatrixWorld(true);V.mode='rag';V.t=0;
+// an officer thrown out of their cruiser, or out of it by the other door: they're one of the officers on foot from there on
+function vicCopOut(V,vel,spin){const p=V.cop,i=VICTIMS.indexOf(V);if(i>=0)VICTIMS.splice(i,1);V.g.updateMatrixWorld(true);const w=V.node.localToWorld(V.pos.clone()),psi=V.node.rotation.y+V.rot;V.g.position.set(0,0,0);V.g.rotation.set(0,0,0);V.node.position.set(w.x,w.y,w.z);V.node.rotation.set(0,psi,0);
+  p.x=w.x;p.z=w.z;p.y=groundAt(w.x,w.z,w.y+0.8).y;p.psi=psi;p.jk=null;p.cs.st='chase';p.cs.t=0;if(!vel)p.node.position.y=p.y;if(vel&&PEDS.includes(p)&&!p.dead)pedRag(p,vel,spin,false);}
+function vicRag(V,vel,spin){if(V.cop){vicCopOut(V,vel,spin);return;}V.g.updateMatrixWorld(true);V.mode='rag';V.t=0;
   V.rag=ragMake(V.g,V.node,vel,spin,R=>{V.rag=null;V.x=R.gx;V.z=R.gz;V.y=R.gy;V.psi=R.psi;V.node.position.set(V.x,V.y,V.z);V.node.rotation.set(0,V.psi,0);vicRun(V,true);});
   V.rag.lieFor=0.8+Math.random()*1.4;}
 // off on foot (slower than you can run): to the nearest stretch of sidewalk, in no particular direction, then along it
@@ -28368,8 +28538,9 @@ function netRemStep(dt){const seen=new Set(),aud=[],n=Math.max(1,NPCS.length),no
       R.node.visible=true;if(posing&&nwPoseSet(R,R.node,g,rt))R.posed=true;else{nwPoseOff(R,R.node,g);netSeat(R,v,'driver','drive');}netHold(R,null);continue;}
     if(R.car){R.left={v:R.car,key:R.carKey,t:now};R.car=null;R.carKey='';R.cu=null;}   // out of it: it stays where it is until it turns up among their parked cars
     // riding with someone (me, or another player)
-    if(pr.sit&&!posing){const h=netCarBy(pr.sit.u,pr.sit.id);if(h){R.pedOn=false;nwPoseOff(R,R.node,g);netSeat(R,h,pr.sit.s,'sit');netHold(R,null);continue;}}
-    if(posing&&nwPoseSet(R,R.node,g,rt)){R.posed=true;R.node.visible=true;R.pos.copy(R.node.position);R.down=false;netHold(R,pr.wp||null);netPry(R,pr,dt);netPedO(R,R.pos.x,R.pos.y,R.pos.z,smp?smp[3]:0,pr.g||0,!pr.d&&!pr.rg);try{netSteps(R,g,pr);}catch(e){}continue;}
+    if(pr.sit&&!posing){const h=netCarBy(pr.sit.u,pr.sit.id);if(h){R.pedOn=false;nwPoseOff(R,R.node,g);netSeat(R,h,pr.sit.s,'sit');netHold(R,null);R.sitL={u:pr.sit.u,id:pr.sit.id,s:pr.sit.s,t:now};continue;}}
+    if(posing&&nwPoseSet(R,R.node,g,rt)){R.sitL=null;R.posed=true;R.node.visible=true;R.pos.copy(R.node.position);R.down=false;netHold(R,pr.wp||null);netPry(R,pr,dt);netPedO(R,R.pos.x,R.pos.y,R.pos.z,smp?smp[3]:0,pr.g||0,!pr.d&&!pr.rg);try{netSteps(R,g,pr);}catch(e){}continue;}
+    if(R.sitL){const q=R.sitL,h=now-q.t<400&&!pr.d&&!pr.rg&&!R.posed?netCarBy(q.u,q.id):null;if(h){R.pedOn=false;netSeat(R,h,q.s,'sit');netHold(R,null);continue;}R.sitL=null;}
     nwPoseOff(R,R.node,g);R.node.visible=true;if(smp){R.pos.set(smp[0],smp[1],smp[2]);R.psi=smp[3];}else{R.pos.set(pr.x,pr.y||0,pr.z);R.psi=pr.h||0;}R.node.position.copy(R.pos);R.node.rotation.set(0,R.psi,0);netPedO(R,R.pos.x,R.pos.y,R.pos.z,R.psi,pr.g||0,!pr.d&&!pr.rg);
     if(pr.d||pr.rg){if(!R.down){R.down=true;netHold(R,null);g.position.set(0,0.12,0);g.rotation.set(0,0,Math.PI/2);try{apply(g.userData.npc,PZ());}catch(e){}}continue;}
     R.down=false;g.position.set(0,0,0);g.rotation.set(0,0,0);netHold(R,pr.wp||null);npcPose(g,ME.t+R.ri,smp?smp[4]:pr.g||0,dt);netBodyStep(R,pr,dt);}
@@ -28423,24 +28594,20 @@ function netEnterSeq(v,S){const it=ME.it,P=it.pl;v.node.updateMatrixWorld(true);
   return {ph:'walk',t:0,pos,from:pos.clone(),rot,rot0:rot,r:r&&!r.doorGone?r:null,S,stand,door,sL};}
 // sitting (k 0) or standing (k 1), and between
 function netSitPose(g,S,k){const N=g.userData.npc,fit=S.obj.userData.seatFit;N.seatFit=fit;let p=seatPose('sit',ME.t,N.recipe,fit);if(k>0)p=lerpP(p,PZ(),ezs(Math.min(1,k)));apply(N,p);}
-function netEnterStep(Q,v,dt){const it=ME.it,g=it.g,r=Q.r;Q.t+=dt;const next=ph=>{Q.ph=ph;Q.t=0;Q.from=Q.pos.clone();Q.rot0=Q.rot;};
-  if(Q.ph==='walk'){const D=Q.D||(Q.D=clamp(Q.from.distanceTo(Q.stand)/1.5,0.25,2.6)),u=Math.min(1,Q.t/D);
-    Q.pos.copy(Q.from).lerp(Q.stand,ezs(u));const dir=Q.stand.clone().sub(Q.from),face=dir.length()>0.3?Math.atan2(-dir.z,dir.x):Q.rot0;
-    const look=r?toL(v,handleW(r)):Q.sL.clone();look.y=0;const end=faceTo({pos:Q.stand},look);
-    Q.rot=Q.rot0+wrapA((u<0.75?face:end)-Q.rot0)*Math.min(1,u<0.75?u*4:1);npcPose(g,ME.t,u<0.92&&D>0.4?0.9:0,dt);bodyAt(it,v,Q.pos,Q.rot);
-    if(u>=1){Q.rot=end;next(r?'open':'sit');}return;}
-  if(Q.ph==='open'){const hW=handleW(r),hL=toL(v,hW);hL.y=0;Q.rot+=clamp(wrapA(faceTo(Q,hL)-Q.rot),-7*dt,7*dt);npcPose(g,ME.t,0,dt);bodyAt(it,v,Q.pos,Q.rot);
-    const wk=ezs(Q.t/0.3);if(!Q.pulled&&Q.t>=0.3){Q.pulled=true;netDoor(r,true);}
-    const f=Q.pulled?doorFrac(r):0;armTo(g,r.hand,hW,f<0.7?wk:Math.max(0,1-(f-0.7)/0.12));
-    if(f>0.82||Q.t>1.4)next('sit');return;}
-  if(Q.ph==='sit'){const u=Math.min(1,Q.t/0.85);Q.pos.copy(bez(Q.from,Q.door,Q.sL,ezs(u)));Q.pos.y=lerp(0,Q.sL.y,ezs((u-0.35)/0.65));
-    Q.rot=Q.rot0+wrapA(0-Q.rot0)*ezs(u/0.7);netSitPose(g,Q.S,1-ezs((u-0.2)/0.7));bodyAt(it,v,Q.pos,Q.rot);
-    if(u>=1){Q.rot=0;if(r)next('reachIn');else return true;}return;}
-  if(Q.ph==='reachIn'){Q.pos.copy(Q.sL);const u=Math.min(1,Q.t/0.3);netSitPose(g,Q.S,0);bodyAt(it,v,Q.pos,0);armTo(g,r.hand,pullW(r),ezs(u),armPole(r));
-    if(u>=1){netDoor(r,false);next('close');}return;}
-  if(Q.ph==='close'){Q.pos.copy(Q.sL);netSitPose(g,Q.S,0);bodyAt(it,v,Q.pos,0);const f=doorFrac(r);if(f>0.02)armTo(g,r.hand,pullW(r),1,armPole(r));
-    if(f<=0.02||Q.t>1.4)return true;return;}
-  return true;}
+/* a passenger in another player's car: the same movements */
+function netRig(Q,v){if(Q.C)return Q.C;const it=ME.it,r=Q.r,sL=r?seatL(v,r):Q.sL.clone(),S=Q.S,sg=r?r.sg:(sL.z<0?-1:1);
+  const C=Q.C=cbMake({g:it.g,fr:v.node,sg,hw:v.halfWid||0.95,seat:sL,kind:/^rear/.test(S.name)?'rear':'sit',fit:S.obj.userData.seatFit,top:r&&!r.doorGone?cbDoorTop(r):0,place:(x,y,z,rot)=>{Q.pos.set(x,y,z);Q.rot=rot;bodyAt(it,v,Q.pos,rot);}});cbFromBody(C,Q.pos,Q.rot);return C;}
+function netSeated(C,Q,v,o){const p=C.seatP(),s=C.sg;C.o=(C.o||0)+((o||0)-(C.o||0))*0.15;const q=C.o;p.spz-=q*0.34;p.crx+=s*q*0.3;p.cry-=s*q*0.3;p.hdy-=s*q*0.45;C.N.seatFit=C.fit;apply(C.N,p);Q.pos.copy(Q.sL);Q.rot=0;bodyAt(ME.it,v,Q.sL,0);C.g.updateMatrixWorld(true);v.node.updateMatrixWorld(true);}
+function netEnterStep(Q,v,dt){const r=Q.r,C=netRig(Q,v),sg=C.sg;Q.t+=dt;const next=ph=>{Q.ph=ph;Q.t=0;};const near=sg<0?'R':'L',E={x:C.E.x,z:C.E.z,rot:sg*0.55};
+  if(Q.ph==='walk'){const St=r?cbDoorSpot(v,r):{x:E.x,z:E.z},hL=r?toL(v,handleW(r)):null,face=r?Math.atan2(-(hL.z-St.z),hL.x+0.12-St.x):E.rot;
+    if(!Q.there){Q.there=cbWalk(C,dt,St,face,v.halfLen);if(r&&Math.hypot(C.x-St.x,C.z-St.z)<0.55)cbHand(C,near,'handle',handleW(r),0.26,dt);if(Q.there){C.F=null;cbGrab(C);Q.t=0;if(!r)next('sit');}return;}
+    cbStand(C,{x:St.x+0.05,z:St.z,rot:face,bend:0.14,lz:-0.12},dt);cbHand(C,near,'handle',handleW(r),0.24,dt);if(Q.t>0.24){netDoor(r,true);next('open');}return;}
+  if(Q.ph==='open'){const u=Q.t,k=cbU(u,0.2,0.72),St=cbDoorSpot(v,r),hL=toL(v,handleW(r)),f=doorFrac(r);
+    cbStand(C,{x:lerp(St.x-0.03,E.x-0.04,k),z:lerp(St.z,E.z+sg*0.05,k),rot:lerp(Math.atan2(-(hL.z-St.z),hL.x-St.x),E.rot,k),bend:0.1*k,ly:sg*0.35*k,lz:-0.1,om:11},dt);
+    cbHand(C,near,f<0.6?'handle':'lip',f<0.6?handleW(r):doorLipW(r),0.22,dt);if((u>0.62&&f>0.75)||u>1.4)next('sit');return;}
+  if(Q.ph==='sit'){const s=Math.min(1,Q.t/1.0);if(!C.S0)cbSnap(C);cbIn(C,s);if(r&&!r.doorGone){if(s>0.7&&!Q.shut){Q.shut=true;netDoor(r,false);}const h=s<0.4?doorLipW(r):s>0.6?pullW(r):null;cbHand(C,near,h?(s<0.4?'lip':'pull'):null,h,0.28,dt,{pole:armPole(r)});}
+    if(s>=1){if(r&&!r.doorGone)next('close');else return true;}return;}
+  const f=r&&!r.doorGone?doorFrac(r):0;netSeated(C,Q,v,f>0.02?0.8:0);if(r)cbHand(C,near,f>0.02?'pull':null,f>0.02?pullW(r):null,0.24,dt,{pole:armPole(r)});if((f<=0.02&&Q.t>0.24)||Q.t>1.4){bodyEase(C.N,0.25);return true;}}
 // the door I have hold of (or have let go of)
 function netDoor(r,open){const q=NET.ride;if(q)q.di=open?r.v.m.parts.indexOf(r.door):null;togglePart(r.door,open);NW.cardT=0;}
 /* ---- getting out: a hand to the door, push it, out and up, and shut it behind you ---- */
@@ -28448,14 +28615,14 @@ function netExitSeq(v,S){v.node.updateMatrixWorld(true);const r0=carRig(v,'R',S.
   const Q={out:true,ph:'reach',t:0,pos:sL.clone(),from:sL.clone(),rot:0,rot0:0,r,S,sL,sg,face:0};
   if(r){const hL=toL(v,handleW(r));Q.door=new THREE.Vector3(sL.x+0.04,0,hL.z+r.sg*0.36);}else{Q.ph='rise';Q.door=new THREE.Vector3(sL.x,0,sg*(hw+0.1));Q.to=new THREE.Vector3(sL.x-0.1,0,sg*(hw+0.65));Q.face=-sg*Math.PI/2;}
   return Q;}
-function netExitStep(Q,v,dt){const it=ME.it,g=it.g,r=Q.r;Q.t+=dt;const next=ph=>{Q.ph=ph;Q.t=0;};if(r&&(r.doorGone||r.door.gone)&&Q.ph!=='rise')return Q.ph==='reach'||Q.ph==='push'?(Q.to=new THREE.Vector3(Q.sL.x-0.1,0,r.sg*((v.halfWid||0.95)+0.65)),Q.face=-r.sg*Math.PI/2,next('rise'),false):true;
-  if(Q.ph==='reach'){const u=Math.min(1,Q.t/0.28);Q.pos.copy(Q.sL);netSitPose(g,Q.S,0);bodyAt(it,v,Q.pos,0);armTo(g,r.hand,pullW(r),ezs(u),armPole(r));if(u>=1){netDoor(r,true);next('push');}return false;}
-  if(Q.ph==='push'){const f=doorFrac(r);Q.pos.copy(Q.sL);netSitPose(g,Q.S,0);bodyAt(it,v,Q.pos,0);armTo(g,r.hand,pullW(r),f<0.45?1:Math.max(0,1-(f-0.45)/0.22),armPole(r));
-    if(f>0.82||Q.t>1.2){const hO=handleOpenL(v,r),hg=toL(v,r.door.pivot.getWorldPosition(V3()));hg.y=0;const dd=V3().subVectors(hO,hg).normalize();Q.to=hO.clone().addScaledVector(dd,0.42).add(new THREE.Vector3(-0.12,0,0));Q.face=faceTo({pos:Q.to},hO);next('rise');}return false;}
-  if(Q.ph==='rise'){const u=Math.min(1,Q.t/0.85);Q.pos.copy(bez(Q.sL,Q.door,Q.to,ezs(u)));Q.pos.y=lerp(Q.sL.y,0,ezs(u/0.6));Q.rot=wrapA(Q.face)*ezs((u-0.3)/0.7);netSitPose(g,Q.S,ezs(u/0.7));bodyAt(it,v,Q.pos,Q.rot);if(u>=1){if(!r||r.door.gone)return true;next('grab');}return false;}
-  npcPose(g,ME.t,0,dt);bodyAt(it,v,Q.pos,Q.rot);
-  if(Q.ph==='grab'){const u=Math.min(1,Q.t/0.26);armTo(g,r.hand,handleW(r),ezs(u));if(u>=1){netDoor(r,false);Q.w=1;next('shut');}return false;}
-  const f=doorFrac(r),far=reach(g,r.hand,handleW(r));Q.w=Math.max(0,Math.min(Q.w,1-(far-0.52)/0.12));if(Q.w>0)armTo(g,r.hand,handleW(r),Q.w);return f<=0.001||Q.t>1.6;}
+function netExitStep(Q,v,dt){const r=Q.r&&!(Q.r.doorGone||Q.r.door.gone)?Q.r:null,C=netRig(Q,v),sg=C.sg;Q.t+=dt;const next=ph=>{Q.ph=ph;Q.t=0;},near=sg<0?'R':'L',T={x:C.E.x-0.02,z:C.E.z+sg*0.04,rot:-sg*0.1};
+  if(!r&&(Q.ph==='reach'||Q.ph==='push'))next('rise');
+  if(Q.ph==='reach'){netSeated(C,Q,v,0.5);cbHand(C,near,'pull',pullW(r),0.24,dt,{pole:armPole(r)});if(Q.t>0.26){netDoor(r,true);next('push');}return false;}
+  if(Q.ph==='push'){netSeated(C,Q,v,0.8);cbHand(C,near,'pull',pullW(r),0.2,dt,{pole:armPole(r)});if(doorFrac(r)>0.62||Q.t>0.9){bodyEase(C.N,0.22);next('rise');}return false;}
+  if(Q.ph==='rise'){const s=Math.min(1,Q.t/0.95);cbOut(C,s,T);if(r)cbHand(C,near,s<0.2?'pull':'lip',s<0.2?pullW(r):doorLipW(r),0.28,dt,{pole:armPole(r)});if(s>=1){if(!r){bodyEase(C.N,0.28);return true;}next('shut');}return false;}
+  if(!r)return true;const u=Q.t,St=cbDoorSpot(v,r),k=cbU(u,0,0.5);if(!Q.shut&&u>0.12){Q.shut=true;netDoor(r,false);}const w=toL(v,handleW(r)),f=doorFrac(r);
+  cbStand(C,{x:lerp(T.x,St.x-0.02,k),z:lerp(T.z,St.z,k),rot:lerp(T.rot,Math.atan2(-(w.z-C.z),w.x-C.x)*0.5,cbB(u,0,1.1)),bend:0.1*cbB(u,0.3,0.8),ly:-sg*0.25*cbB(u,0,0.6),om:11},dt);
+  cbHand(C,near,f<0.4?null:'lip',f<0.4?null:doorLipW(r),0.2,dt,{pole:armPole(r)});if((f<=0.001&&u>0.7)||u>1.5){bodyEase(C.N,0.28);return true;}return false;}
 // on my feet, right where I'm standing by the car
 function netRideDone(Q,v){NET.ride=null;const it=ME.it,P=it.pl,w=v.node.localToWorld(Q.pos.clone());P.x=w.x;P.z=w.z;P.psi=v.node.rotation.y+Q.rot;P.y=groundAt(P.x,P.z,v.node.position.y+0.6).y;P.vy=0;P.ride=null;it.g.position.set(0,0,0);it.g.rotation.set(0,0,0);npcState(it.g).v=0;it.node.visible=true;ME.yaw=P.psi;place();try{L.camReset();camBlend(0.5);}catch(e){}}
 function netSpd(v){return v&&v.ph?Math.hypot(v.ph.u||0,v.ph.v||0):0;}
@@ -30423,23 +30590,19 @@ function wSeatLocal(a,seat){try{trafficDmg(a);}catch(e){}const S=(a.seatsP||[]).
   return {f:-0.15,l:(seat==='driver'?0.38:-0.38),y:0.3};}
 // k = 0: sitting in the seat; 1: standing beside the open door. Out of the seat sideways, a step out, up onto the feet
 // (the way the people pulled out of cars get out); played backwards to get in
-function copSeatAnim(p,k){const cs=p.cs,a=p.unit.a,g=p.g,N=g.userData.npc,S=cs.seatL||{f:-0.15,l:0.38,y:0.3},D=cs.door||wDoorLocal(a,p.seat),sg=Math.sign(S.l||D.l)||1;
+function copSeatAnim(p,k){const cs=p.cs,a=p.unit.a,g=p.g,N=g.userData.npc,S=cs.seatL||{f:-0.15,l:0.38,y:0.3},D=cs.door||wDoorLocal(a,p.seat),sg=(Math.sign(S.l||D.l)||1)*-1;
   const ty=a.vy_!=null?a.vy_:(a.y||0),fit=((a.tpl.seats||[]).find(q=>q.name===p.seat)||{obj:{userData:{}}}).obj.userData.seatFit;
-  const turn=ezs(clamp(k/0.25,0,1)),w=ezs(clamp((k-0.2)/0.8,0,1));
-  // seat -> the sill -> outside the door (a curve), feet down to the ground
-  const mf=S.f+0.05,ml=sg*((a.halfWid||0.95)+0.15),u1=1-w;const f=u1*u1*S.f+2*u1*w*mf+w*w*D.f,l=u1*u1*S.l+2*u1*w*ml+w*w*D.l;
-  const W=fromCar(a,{f,l}),gy=groundAt(W.x,W.z,ty+1.5).y,y=lerp(ty+S.y,gy,ezs(clamp(w/0.7,0,1)));
-  // facing: forward in the seat, swung round to face out the door, then back toward the front as they stand
-  const psi=a.psi+sg*(Math.PI/2)*(turn*(1-0.55*ezs(clamp((w-0.6)/0.4,0,1))));
-  p.x=W.x;p.z=W.z;p.y=y;p.psi=psi;p.node.position.set(W.x,y,W.z);p.node.rotation.set(0,psi,0);g.position.set(0,0,0);g.rotation.set(0,0,0);
-  N.seatFit=fit;let pose=seatPose(p.seat==='driver'?'drive':'sit',ME.t+p.voice*7,N.recipe,fit);pose=riseBlend(pose,clamp((w-0.1)/0.85,0,1),sg);apply(N,pose);npcState(g).v=0;}
+  let C=p.cbC;if(!C||C.a!==a||C.dx!==D.f){const fr=new THREE.Object3D();C=p.cbC=cbMake({g,fr,sg,hw:a.halfWid||0.95,seat:{x:S.f,y:S.y,z:-S.l},kind:p.seat==='driver'?'drive':'sit',fit,tOff:p.voice*7,
+      place:(x,y,z,rot)=>{const w=fr.localToWorld(new THREE.Vector3(x,y,z));p.x=w.x;p.z=w.z;p.y=w.y;p.psi=fr.rotation.y+rot;p.node.position.copy(w);p.node.rotation.set(0,p.psi,0);g.position.set(0,0,0);g.rotation.set(0,0,0);}});C.a=a;C.dx=D.f;}
+  C.fr.position.set(a.x,ty,a.z);C.fr.rotation.set(0,a.psi,0);C.fr.updateMatrixWorld(true);
+  if(k<0.02)C.S1=null;cbOut(C,clamp(k,0,1),{x:D.f,z:-D.l,rot:-sg*0.25});npcState(g).v=0;if(k>=0.999&&!cs.eased){cs.eased=true;bodyEase(N,0.3);}else if(k<0.9)cs.eased=false;}
 // back in the car
 function copBoardStart(p){const cs=p.cs;cs.st='in';cs.t=0;cs.seatL=wSeatLocal(p.unit.a,p.seat);if(p.gobj){if(p.gobj.m.parent)p.gobj.m.parent.remove(p.gobj.m);p.gobj=null;cs.draw=0;}}
 function copBoard(p){const u=p.unit,a=u.a;if(p.seatMesh&&uSeats(u)[p.seat].alive)p.seatMesh.visible=true;uSeats(u)[p.seat].hp=Math.min(100,p.hp);copRemove(p);}
 const WCOP_LEASH=110;   // how far an officer runs after someone on foot before going back for the car
 function wBoardAll(){for(const p of WCOPS)if(!p.dead&&p.cs.st!=='board'&&p.cs.st!=='arrest')p.cs.st='board';}
 // one officer's frame
-function wCopStep(p,dt,far){const me=wMe(),cs=p.cs,u=p.unit,a=u.a,g=p.g;cs.t+=dt;if(!me)return;
+function wCopStep(p,dt,far){if(p.jk){const V=p.jk;if(!VICTIMS.includes(V)){p.jk=null;}else{const w=V.node.localToWorld(V.pos.clone());p.x=w.x;p.z=w.z;p.y=w.y;return;}}const me=wMe(),cs=p.cs,u=p.unit,a=u.a,g=p.g;cs.t+=dt;if(!me)return;
   const orphan=!a.alive||!!cs.solo;if(orphan&&cs.door)cs.door=null;if(orphan&&['board','exit','in'].includes(cs.st)){cs.st=WANT.stars>0?'stand':'leave';cs.t=0;}
   if(cs.st==='leave'){if(WANT.stars>0&&!WANT.busted){cs.st='stand';}
     else{const dd=Math.hypot(me.x-p.x,me.z-p.z);if(((dd>45||cs.t>45)&&!TR.seen(p.x,p.z,1.5))||cs.t>150){copRemove(p);return;}cs.leaveT=cs.leaveT||Math.atan2(-(p.z-me.z),p.x-me.x)+(Math.random()-0.5);}}
@@ -30721,9 +30884,11 @@ function wCruiserEnterable(a){const u=a.unit;const sp=Math.hypot(a.sim==='kin'?(
   if(crewIn)return {jack:true};if(a.parked||(u&&u.st==='parked'))return {jack:false,locked:true};return {jack:false,open:true};}
 function wStealCruiser(a,how){const u=a.unit;let thrown=0;
   if(u){wWinRig(u,false);if(how.jack){const S=uSeats(u);['driver','passenger'].forEach(seat=>{if(!S[seat].alive)return;const m=(a.cops||[]).find(g=>g.userData.seat===seat&&!g.userData.rig&&g.visible);if(!m)return;m.visible=false;
-      const q=wDoorSpot(a,seat,-0.1),p=copNew(u,seat,q.x,q.z,a.y||0,a.psi+(seat==='driver'?1:-1)*Math.PI/2);if(!p)return;thrown++;p.cs.st='chase';p.cs.door=null;
-      const c=Math.cos(a.psi),s=Math.sin(a.psi),sg=seat==='driver'?1:-1;setTimeout(()=>{if(PEDS.includes(p)&&!p.dead)pedRag(p,new THREE.Vector3(-s*sg*2.1,0.3,-c*sg*2.1),new THREE.Vector3(c,0,-s).multiplyScalar(sg*1.8),false);},seat==='driver'?650:950);});}}
-  const v=fromActor(a,{kind:how.jack?'jacked':'stolen',locked:!!how.locked,hot:!how.locked,engine:!how.locked});if(!v)return null;v.police=true;v.fuel=0.55+Math.random()*0.4;
+      const q=wDoorSpot(a,seat,-0.1),p=copNew(u,seat,q.x,q.z,a.y||0,a.psi+(seat==='driver'?1:-1)*Math.PI/2);if(!p)return;thrown++;p.cs.st='chase';p.cs.door=null;(how.out=how.out||[]).push({p,seat});});}}
+  const v=fromActor(a,{kind:how.jack?'jacked':'stolen',locked:!!how.locked,hot:!how.locked,engine:!how.locked});if(!v)return null;v.police=true;
+  // the officers, still in their seats until they're pulled out or get out
+  (how.out||[]).forEach(({p,seat})=>{const S=(v.m.seats||[]).find(q=>q.name===seat);if(!S)return;const sg=seat==='driver'?-1:1,V={ri:0,g:p.g,node:p.node,v,seat:S,name:seat,sg,door:seatDoor(v,seat),mode:'seat',t:0,delay:null,pos:seatLocal(v,S),rot:0,kind:seat==='driver'?'drive':'sit',voice:p.voice,screams:1,cop:p};
+    p.jk=V;VICTIMS.push(V);if(seat===(how.side==='R'?'passenger':'driver'))v.vicCop=V;else V.delay=1.0;});v.fuel=0.55+Math.random()*0.4;
   try{if(how.jack){crime('copAssault',v.ph.x,v.ph.z,{veh:v});wStars(2,'Suspect has stolen a police vehicle.');}else crime('steal',v.ph.x,v.ph.z,{veh:v});
     if(WANT.stars>0){WANT.evid.veh=v;if(how.jack)wEvDesc();}
     if(how.jack)wRadio('stolen','disp','All units, a Bayshore PD cruiser has been stolen, officers assaulted. Suspect is in unit '+(u?u.id.replace('B','Bravo '):'')+'.',3);}catch(e){console.warn(e);}
@@ -31253,14 +31418,15 @@ function photoSnap(){if(!PHOTO.snap)return;PHOTO.snap=false;try{const cv=rendere
    - The city at night: lit windows in many real colours (incandescent, warm and cool LED, fluorescent, TV flicker, the
      odd coloured strip), brighter toward the ceiling; office towers mostly cool white; shopfronts bright.
 --------------------------------------------------------------------------- */
-const GDEF={shadows:'high',shDist:120,shSoft:true,contact:true,carRefl:'medium',post:true,aa:'msaa',bloom:1,beams:true,lshadow:1,carLights:2,winLights:1,waterRefl:'medium',exposure:1,sat:1.05,contrast:1.04,vignette:true,grain:false};
+const GDEF={shadows:'high',shDist:120,shSoft:true,contact:true,carRefl:'medium',post:true,aa:'msaa',bloom:1,beams:true,lshadow:1,carLights:2,winLights:1,waterRefl:'medium',exposure:1,sat:1.05,contrast:1.04,vignette:true,grain:false,ao:true,mist:true};
+{const G=CFG.gfx,hi=G.post==null||(G.post!==false&&!(G.aa==='fxaa'&&G.shadows==='medium'));if(G.ao==null)G.ao=hi;if(G.mist==null)G.mist=G.post!==false;}
 for(const k in GDEF)if(CFG.gfx[k]==null)CFG.gfx[k]=GDEF[k];
 if(CFG.gfx.shadows===true)CFG.gfx.shadows='high';
 const GPRESET={
-  low:{shadows:'low',shDist:70,shSoft:false,contact:true,carRefl:'off',post:false,aa:'off',bloom:0,beams:false,lshadow:0,carLights:0,winLights:1,vignette:false,grain:false,waterRefl:'off'},
-  medium:{shadows:'medium',shDist:100,shSoft:true,contact:true,carRefl:'low',post:true,aa:'fxaa',bloom:0.6,beams:true,lshadow:0,carLights:2,vignette:true,grain:false,waterRefl:'low'},
-  high:{shadows:'high',shDist:130,shSoft:true,contact:true,carRefl:'medium',post:true,aa:'msaa',bloom:1,beams:true,lshadow:1,carLights:2,vignette:true,grain:false,waterRefl:'medium'},
-  ultra:{shadows:'ultra',shDist:200,shSoft:true,contact:true,carRefl:'high',post:true,aa:'msaa',bloom:1,beams:true,lshadow:3,carLights:4,vignette:true,grain:false,waterRefl:'high'}};
+  low:{shadows:'low',shDist:70,shSoft:false,contact:true,carRefl:'off',post:false,aa:'off',bloom:0,beams:false,lshadow:0,carLights:0,winLights:1,vignette:false,grain:false,waterRefl:'off',ao:false,mist:false},
+  medium:{shadows:'medium',shDist:100,shSoft:true,contact:true,carRefl:'low',post:true,aa:'fxaa',bloom:0.6,beams:true,lshadow:0,carLights:2,vignette:true,grain:false,waterRefl:'low',ao:false,mist:true},
+  high:{shadows:'high',shDist:130,shSoft:true,contact:true,carRefl:'medium',post:true,aa:'msaa',bloom:1,beams:true,lshadow:1,carLights:2,vignette:true,grain:false,waterRefl:'medium',ao:true,mist:true},
+  ultra:{shadows:'ultra',shDist:200,shSoft:true,contact:true,carRefl:'high',post:true,aa:'msaa',bloom:1,beams:true,lshadow:3,carLights:4,vignette:true,grain:false,waterRefl:'high',ao:true,mist:true}};
 function gfxPresetNow(){const g=CFG.gfx;for(const k in GPRESET){const P=GPRESET[k];if(Object.keys(P).every(q=>String(g[q])===String(P[q])))return k;}return 'custom';}
 const _GV=()=>new THREE.Vector3();
 let GFXK={};   // what's been set up, to know what changed
@@ -31425,8 +31591,8 @@ function lightsFrame(){if(!LT.list.length||!todNow||!todNow.lamps){return;}const
    Volumetric beams: headlights, and street lamps, lighting the air
 --------------------------------------------------------------------------- */
 const BEAM={mat:null,lampMat:null,list:[],lamps:null,t:0};
-function beamMat(axisY){return new THREE.ShaderMaterial({uniforms:{uColor:{value:new THREE.Color(0xfff3dc)},uI:{value:0.12},uEnd:{value:axisY?238:156}},transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,side:THREE.DoubleSide,
-  vertexShader:`uniform float uEnd; varying float vT; varying vec3 vN; varying vec3 vV; varying vec3 vC;
+function beamMat(axisY){return new THREE.ShaderMaterial({uniforms:{uColor:{value:new THREE.Color(0xfff3dc)},uI:{value:0.12},uEnd:{value:axisY?238:156},uT:{value:0}},transparent:true,depthWrite:false,blending:THREE.AdditiveBlending,side:THREE.DoubleSide,
+  vertexShader:`uniform float uEnd; varying float vT; varying vec3 vN; varying vec3 vV; varying vec3 vC; varying vec3 vP;
     void main(){ vec3 p = position; vec3 n = normal; vC = vec3(1.0);
       #ifdef USE_INSTANCING
         p = (instanceMatrix * vec4(position,1.0)).xyz; n = mat3(instanceMatrix) * normal;
@@ -31435,10 +31601,11 @@ function beamMat(axisY){return new THREE.ShaderMaterial({uniforms:{uColor:{value
         vC = instanceColor;
       #endif
       vT = ${axisY?'-position.y':'position.x'};
-      vec4 mv = modelViewMatrix * vec4(p,1.0); vN = normalize(normalMatrix * n); vV = normalize(-mv.xyz); vC *= 1.0 - smoothstep(uEnd * 0.72, uEnd, length(mv.xyz)); gl_Position = projectionMatrix * mv; }`,
-  fragmentShader:`uniform vec3 uColor; uniform float uI; varying float vT; varying vec3 vN; varying vec3 vV; varying vec3 vC;
+      vP = (modelMatrix * vec4(p,1.0)).xyz; vec4 mv = modelViewMatrix * vec4(p,1.0); vN = normalize(normalMatrix * n); vV = normalize(-mv.xyz); vC *= 1.0 - smoothstep(uEnd * 0.72, uEnd, length(mv.xyz)); gl_Position = projectionMatrix * mv; }`,
+  fragmentShader:`uniform vec3 uColor; uniform float uT; varying vec3 vP; uniform float uI; varying float vT; varying vec3 vN; varying vec3 vV; varying vec3 vC;
     void main(){ float edge = pow(abs(dot(normalize(vN), normalize(vV))), 1.6); float fall = pow(clamp(1.0 - vT, 0.0, 1.0), 1.7) * smoothstep(0.0, 0.08, vT);
-      gl_FragColor = vec4(uColor * vC * uI * edge * fall, 1.0); }`});}
+      vec3 q = vP * vec3(0.55, 0.9, 0.55) + vec3(uT * 0.35, -uT * 0.08, uT * 0.2); float mi = sin(q.x + 1.7 * sin(q.z * 0.8 + q.y)) * sin(q.z * 1.1 + 1.3 * sin(q.y * 1.2 - q.x * 0.6));
+      gl_FragColor = vec4(uColor * vC * uI * edge * fall * (1.0 + 0.34 * mi), 1.0); }`});}
 const BEAMGEO=(()=>{const g=new THREE.ConeGeometry(1,1,24,1,true);g.translate(0,-0.5,0);return g;})();   // apex at 0, base at y = -1
 const BEAMGEO_X=BEAMGEO.clone().rotateZ(Math.PI/2);                                                         // apex at 0, base at x = +1
 function beamsSetup(){const on=!!CFG.gfx.beams;if(!BEAM.mat){BEAM.mat=beamMat(false);BEAM.lampMat=beamMat(true);}
@@ -31446,7 +31613,7 @@ function beamsSetup(){const on=!!CFG.gfx.beams;if(!BEAM.mat){BEAM.mat=beamMat(fa
   if(BEAM.lamps)BEAM.lamps.visible=on;BEAM.list.forEach(b=>b.visible=false);}
 function carBeams(parent,p0,p1,h){const mk=p=>{const m=new THREE.Mesh(BEAMGEO_X,BEAM.mat);m.position.copy(p);m.scale.set(h?24:16,h?3.2:2.6,h?3.2:2.6);m.rotation.z=-0.05;m.renderOrder=5;m.userData.fx=true;m.frustumCulled=false;parent.add(m);BEAM.list.push(m);return m;};return [mk(p0),mk(p1)];}
 function beamsStep(dt){if(!BEAM.mat)return;const T=todNow,on=!!CFG.gfx.beams&&T&&T.lamps>0,k=T?T.lamps:0,fogK=clamp(scene.fog?scene.fog.density/0.0003:1,0.6,1.6);
-  BEAM.mat.uniforms.uI.value=0.07*k*fogK;BEAM.lampMat.uniforms.uI.value=0.05*k*fogK;
+  BEAM.mat.uniforms.uI.value=0.07*k*fogK;BEAM.lampMat.uniforms.uI.value=0.05*k*fogK;BEAM.mat.uniforms.uT.value=BEAM.lampMat.uniforms.uT.value=performance.now()/1000%3600;
   BEAM.list.forEach(b=>b.visible=false);if(!on){if(BEAM.lamps)BEAM.lamps.visible=false;return;}
   const cp=camera.position;
   for(const a of TR.cars()){if(!a.glow||!a.root.visible)continue;const lit=a.litH&&Math.hypot(a.x-cp.x,a.z-cp.z)<160;if(!lit)continue;
@@ -31461,44 +31628,120 @@ function beamsStep(dt){if(!BEAM.mat)return;const T=todNow,on=!!CFG.gfx.beams&&T&
 /* ---------------------------------------------------------------------------
    Post-processing
 --------------------------------------------------------------------------- */
-const POST={c:null,key:'',bloom:null,grade:null,fxaa:null,w:0,h:0,pr:0};
+/* ---- the air and the corners: ambient occlusion (where two surfaces meet, the light can't get in) and ground mist, worked
+   out together from the picture's own depth at half size, smoothed, and laid over the picture in the last pass. The bloom is
+   added there too, which saves drawing and resolving the full multisampled picture a second time. ---- */
+const AIR={vs:'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',noise:null,k:0,t:0,ox:0,oz:0};
+function airNoise(){if(AIR.noise)return AIR.noise;const N=128,d=new Uint8Array(N*N*4),g=(P,sd)=>{const a=new Float32Array(P*P);let s=sd;for(let i=0;i<a.length;i++){s=(s*16807)%2147483647;a[i]=s/2147483647;}return a;};
+  const L=[[4,.5],[8,.27],[16,.15],[32,.08]].map(([P,w],i)=>[P,w,g(P,91+i*577),g(P,1733+i*311)]),S=t=>t*t*(3-2*t);
+  for(let j=0;j<N;j++)for(let i=0;i<N;i++){let a=0,b=0;for(const [P,w,A,B] of L){const x=i/N*P,y=j/N*P,x0=Math.floor(x),y0=Math.floor(y),fx=S(x-x0),fy=S(y-y0),x1=(x0+1)%P,y1=(y0+1)%P,m=Q=>(Q[y0*P+x0]*(1-fx)+Q[y0*P+x1]*fx)*(1-fy)+(Q[y1*P+x0]*(1-fx)+Q[y1*P+x1]*fx)*fy;a+=w*m(A);b+=w*m(B);}
+    const k=(j*N+i)*4;d[k]=a*255;d[k+1]=b*255;d[k+2]=0;d[k+3]=255;}
+  const t=new THREE.DataTexture(d,N,N,THREE.RGBAFormat,THREE.UnsignedByteType);t.wrapS=t.wrapT=THREE.RepeatWrapping;t.minFilter=t.magFilter=THREE.LinearFilter;t.needsUpdate=true;return AIR.noise=t;}
+function airBuild(depth,W,H){const opt={format:THREE.RGBAFormat,type:THREE.HalfFloatType,minFilter:THREE.NearestFilter,magFilter:THREE.NearestFilter,depthBuffer:false,stencilBuffer:false},w=Math.ceil(W/2),h=Math.ceil(H/2);
+  const A={depth,a:new THREE.WebGLRenderTarget(w,h,opt),b:new THREE.WebGLRenderTarget(w,h,opt),needsSwap:false,enabled:true,clear:false,renderToScreen:false};
+  const mk=(u,fs)=>new THREE.ShaderMaterial({uniforms:u,vertexShader:AIR.vs,fragmentShader:fs,depthTest:false,depthWrite:false,blending:THREE.NoBlending});
+  A.m1=mk({tD:{value:depth},tN:{value:airNoise()},uPx:{value:new THREE.Vector2()},uPj:{value:new THREE.Vector2()},uNF:{value:new THREE.Vector2()},uAO:{value:1},uMist:{value:0},uCam:{value:new THREE.Vector3()},uM:{value:new THREE.Matrix3()},uBase:{value:0},uDr:{value:new THREE.Vector2()},uSun:{value:new THREE.Vector3()}},`
+precision highp float; precision highp sampler2D;
+uniform sampler2D tD, tN; uniform vec2 uPx, uPj, uNF, uDr; uniform float uAO, uMist, uBase; uniform vec3 uCam, uSun; uniform mat3 uM; varying vec2 vUv;
+float lz( vec2 uv ) { float d = texture2D( tD, uv ).x * 2.0 - 1.0; return 2.0 * uNF.x * uNF.y / ( uNF.y + uNF.x - d * ( uNF.y - uNF.x ) ); }
+vec3 at( vec2 uv ) { uv = ( floor( uv / uPx + 0.25 ) + 0.5 ) * uPx; float z = lz( uv ); return vec3( ( uv * 2.0 - 1.0 ) * uPj * z, - z ); }
+void main() {
+	vec2 cell = mod( floor( gl_FragCoord.xy ), 4.0 ); float dn = mod( cell.x * 5.0 + cell.y * 7.0 + floor( cell.y * 0.5 ) * 2.0, 16.0 ) / 16.0;
+	vec3 P = at( vUv ); float z = - P.z, ao = 0.0;
+	float far = 1.0 - smoothstep( 45.0, 95.0, z );
+	if ( uAO > 0.0 && far > 0.0 ) {
+		vec2 px = vec2( uPx.x, 0.0 ), py = vec2( 0.0, uPx.y );
+		vec3 l = P - at( vUv - px ), r = at( vUv + px ) - P, b = P - at( vUv - py ), t = at( vUv + py ) - P;
+		vec3 N = normalize( cross( abs( l.z ) < abs( r.z ) ? l : r, abs( b.z ) < abs( t.z ) ? b : t ) );
+		const float R = 1.1; vec2 rad = min( vec2( R / ( 2.0 * z ) ) / uPj, vec2( 0.11 ) / uPj * uPj.y );
+		float sum = 0.0, bias = 0.015 + z * 0.0025;
+		for ( int i = 0; i < 9; i ++ ) { float f = ( float( i ) + 0.35 + dn * 0.6 ) / 9.0, an = float( i ) * 2.39996 + dn * 6.2832;
+			vec3 v = at( clamp( vUv + vec2( cos( an ), sin( an ) ) * rad * f, 0.001, 0.999 ) ) - P; float vv = dot( v, v );
+			sum += max( dot( v, N ) - bias, 0.0 ) / ( vv + 0.02 ) * max( 1.0 - vv / ( R * R ), 0.0 ) * ( 0.25 + f ); }
+		ao = clamp( sum * 0.36, 0.0, 0.8 ) * far * uAO;
+	}
+	float mist = 0.0, glow = 0.0;
+	if ( uMist > 0.0 ) {
+		vec3 dir = uM * vec3( ( vUv * 2.0 - 1.0 ) * uPj, - 1.0 ); float L = length( dir ), T = min( z * L, 320.0 ); dir /= L;
+		float s = 0.0;
+		for ( int i = 0; i < 6; i ++ ) { float a = ( float( i ) + dn ) / 6.0, b = a * a * T; vec3 q = uCam + dir * b;
+			float n = texture2D( tN, q.xz / 210.0 + uDr ).r * 0.62 + texture2D( tN, q.xz / 67.0 - uDr * 1.7 + vec2( q.y * 0.012 ) ).g * 0.38;
+			s += exp( - max( q.y - uBase, 0.0 ) / 3.6 ) * smoothstep( 0.4, 0.68, n ) * smoothstep( 3.0, 22.0, b ) * 2.0 * a * T / 6.0; }
+		mist = 1.0 - exp( - s * 0.0075 * uMist ); glow = pow( max( dot( dir, uSun ), 0.0 ), 6.0 );
+	}
+	gl_FragColor = vec4( ao, mist, min( z, 2000.0 ), glow );
+}`);
+  // smoothed over the sixteen patterns the samples are turned through, never across an edge
+  A.m2=mk({tA:{value:A.a.texture},uTx:{value:new THREE.Vector2(1/w,1/h)}},`
+precision highp float; uniform sampler2D tA; uniform vec2 uTx; varying vec2 vUv;
+void main() { vec4 c = texture2D( tA, vUv ); vec3 s = vec3( 0.0 ); float w = 0.0;
+	for ( int j = 0; j < 4; j ++ ) for ( int i = 0; i < 4; i ++ ) { vec4 q = texture2D( tA, vUv + ( vec2( float( i ), float( j ) ) - 1.5 + 0.01 ) * uTx + 0.5 * uTx );
+		float k = max( 0.0, 1.0 - abs( q.z - c.z ) / ( 0.25 + c.z * 0.03 ) ) + 1e-4; s += q.xyw * k; w += k; }
+	s /= w; gl_FragColor = vec4( s.x, s.y, c.z, s.z ); }`);
+  A.q=new THREE.ShaderPass(A.m1).fsQuad;
+  A.setSize=(W,H)=>{const w=Math.ceil(W/2),h=Math.ceil(H/2);A.a.setSize(w,h);A.b.setSize(w,h);A.m2.uniforms.uTx.value.set(1/w,1/h);A.m1.uniforms.uPx.value.set(1/W,1/H);};A.setSize(W,H);
+  A.render=R=>{const U=A.m1.uniforms,e=camera.projectionMatrix.elements;U.uPj.value.set(1/e[0],1/e[5]);U.uNF.value.set(camera.near,camera.far);U.uCam.value.setFromMatrixPosition(camera.matrixWorld);U.uM.value.setFromMatrix4(camera.matrixWorld);
+    const ac=R.autoClear;R.autoClear=false;A.q.material=A.m1;R.setRenderTarget(A.a);A.q.render(R);A.q.material=A.m2;R.setRenderTarget(A.b);A.q.render(R);R.autoClear=ac;};
+  A.dispose=()=>{A.a.dispose();A.b.dispose();A.m1.dispose();A.m2.dispose();};return A;}
+// how much mist: most at dawn, a good deal at night, a trace by day; it drifts with the wind
+const AIR_MIST={day:0.22,sunset:0.45,night:0.7,sunrise:1};
+function airStep(U){const A=POST.air,g=CFG.gfx,now=performance.now()/1000,dt=Math.min(0.1,now-AIR.t);AIR.t=now;if(!A)return;const want=g.mist?(AIR_MIST[todName]||0.3):0;AIR.k+=(want-AIR.k)*(AIR.t0===undefined?1:Math.min(1,dt*0.25));AIR.t0=1;
+  AIR.ox=(AIR.ox+dt*0.0021)%1;AIR.oz=(AIR.oz+dt*0.0009)%1;const M=A.m1.uniforms,ao=g.ao?1:0,k=AIR.k>0.004?AIR.k:0;M.uAO.value=ao;M.uMist.value=k;M.uBase.value=WATER_Y+0.6;M.uDr.value.set(AIR.ox,AIR.oz);M.uSun.value.copy(SUNDIR);A.enabled=!!(ao||k);
+  U.uAir.value=A.enabled?1:0;U.tAir.value=A.b.texture;U.tDep.value=A.depth;U.uATx.value.set(1/A.b.width,1/A.b.height);U.uNF.value.set(camera.near,camera.far);
+  const f=scene.fog.color,night=!!scene.background;U.uMistC.value.set(f.r,f.g,f.b).multiplyScalar(night?1.6:0.9);const s=sun.color;U.uGlowC.value.set(s.r,s.g,s.b).multiplyScalar(night?0.03:0.35);}
+// the bloom, up to the point where it would be blended into the picture: the last pass adds it
+function bloomOwn(B){B.render=function(R,wb,rb){R.getClearColor(this._oldClearColor);const oa=R.getClearAlpha(),ac=R.autoClear,q=this.fsQuad,go=(m,t)=>{q.material=m;R.setRenderTarget(t);q.render(R);},U=THREE.UnrealBloomPass;R.autoClear=false;
+  this.highPassUniforms.tDiffuse.value=rb.texture;this.highPassUniforms.luminosityThreshold.value=this.threshold;go(this.materialHighPassFilter,this.renderTargetBright);let inp=this.renderTargetBright;
+  for(let i=0;i<this.nMips;i++){const m=this.separableBlurMaterials[i],u=m.uniforms;u.colorTexture.value=inp.texture;u.direction.value=U.BlurDirectionX;go(m,this.renderTargetsHorizontal[i]);u.colorTexture.value=this.renderTargetsHorizontal[i].texture;u.direction.value=U.BlurDirectionY;go(m,this.renderTargetsVertical[i]);inp=this.renderTargetsVertical[i];}
+  const c=this.compositeMaterial.uniforms;c.bloomStrength.value=this.strength;c.bloomRadius.value=this.radius;c.bloomTintColors.value=this.bloomTintColors;go(this.compositeMaterial,this.renderTargetsHorizontal[0]);R.setClearColor(this._oldClearColor,oa);R.autoClear=ac;};}
+const POST={air:null,c:null,key:'',bloom:null,grade:null,fxaa:null,w:0,h:0,pr:0};
 function postOK(){return !!(THREE.EffectComposer&&THREE.RenderPass&&THREE.ShaderPass&&THREE.UnrealBloomPass&&THREE.CopyShader);}
-const GRADE={uniforms:{tDiffuse:{value:null},uExp:{value:1},uAces:{value:1},uSat:{value:1},uCon:{value:1},uVig:{value:0.3},uGrain:{value:0},uTime:{value:0}},
+const GRADE={uniforms:{tDiffuse:{value:null},uExp:{value:1},uAces:{value:1},uSat:{value:1},uCon:{value:1},uVig:{value:0.3},uGrain:{value:0},uTime:{value:0},uAir:{value:0},tAir:{value:null},tDep:{value:null},uATx:{value:new THREE.Vector2(1,1)},uNF:{value:new THREE.Vector2(1,2)},uMistC:{value:new THREE.Vector3()},uGlowC:{value:new THREE.Vector3()},tBloom:{value:null},uBloom:{value:0}},
   vertexShader:'varying vec2 vUv; void main(){ vUv = uv; gl_Position = projectionMatrix * modelViewMatrix * vec4(position,1.0); }',
-  fragmentShader:`uniform sampler2D tDiffuse; uniform float uExp, uAces, uSat, uCon, uVig, uGrain, uTime; varying vec2 vUv;
+  fragmentShader:`uniform sampler2D tDiffuse; uniform float uExp, uAces, uSat, uCon, uVig, uGrain, uTime, uAir, uBloom; varying vec2 vUv; uniform sampler2D tAir, tBloom; uniform highp sampler2D tDep; uniform vec2 uATx; uniform highp vec2 uNF; uniform vec3 uMistC, uGlowC;
+    // the half-size air laid over the full picture: of the four nearest, the ones at this pixel's own depth
+    vec3 air(){ highp float d = texture2D(tDep, vUv).x * 2.0 - 1.0; float z = min(2.0 * uNF.x * uNF.y / (uNF.y + uNF.x - d * (uNF.y - uNF.x)), 2000.0);
+      vec2 p = vUv / uATx - 0.5, b = floor(p), f = p - b; vec3 s = vec3(0.0); float w = 0.0;
+      for (int i = 0; i < 4; i++) { vec2 o = vec2(i == 1 || i == 3 ? 1.0 : 0.0, i > 1 ? 1.0 : 0.0); vec4 q = texture2D(tAir, (b + o + 0.5) * uATx); vec2 g = mix(1.0 - f, f, o); float k = (g.x * g.y + 0.02) / (0.02 + abs(q.z - z) / z); s += q.xyw * k; w += k; }
+      return s / w; }
     vec3 RRTAndODTFit(vec3 v){ vec3 a = v * (v + 0.0245786) - 0.000090537; vec3 b = v * (0.983729 * v + 0.4329510) + 0.238081; return a / b; }
     vec3 aces(vec3 c){ const mat3 I = mat3(0.59719,0.07600,0.02840, 0.35458,0.90834,0.13383, 0.04823,0.01566,0.83777);
       const mat3 O = mat3(1.60475,-0.10208,-0.00327, -0.53108,1.10813,-0.07276, -0.07367,-0.00605,1.07602);
       c = I * c; c = RRTAndODTFit(c); c = O * c; return clamp(c, 0.0, 1.0); }
     vec3 toSRGB(vec3 c){ return mix(c * 12.92, pow(c, vec3(1.0/2.4)) * 1.055 - 0.055, step(0.0031308, c)); }
     float hash(vec2 p){ return fract(sin(dot(p, vec2(12.9898,78.233))) * 43758.5453); }
-    void main(){ vec3 c = texture2D(tDiffuse, vUv).rgb * uExp;
+    void main(){ vec3 c = texture2D(tDiffuse, vUv).rgb;
+      if (uAir > 0.5) { vec3 a = air(); float lm = dot(c, vec3(0.2126,0.7152,0.0722)) * uExp; c *= 1.0 - a.x * (1.0 - 0.65 * smoothstep(0.35, 1.6, lm)); c = mix(c, uMistC + uGlowC * a.z, a.y); }
+      if (uBloom > 0.5) c += texture2D(tBloom, vUv).rgb;
+      c *= uExp;
       c = uAces > 0.5 ? aces(c / 0.6) : clamp(c, 0.0, 1.0);
       float l = dot(c, vec3(0.2126,0.7152,0.0722)); c = clamp(mix(vec3(l), c, uSat), 0.0, 1.0);
       c = toSRGB(c); c = clamp((c - 0.5) * uCon + 0.5, 0.0, 1.0);
       vec2 d = vUv - 0.5; c *= 1.0 - uVig * pow(length(d * vec2(1.25,1.0)) * 1.25, 2.6);
       c += (hash(vUv * 1000.0 + uTime) - 0.5) * uGrain;
       gl_FragColor = vec4(c, 1.0); }`};
-function postBuild(){const g=CFG.gfx,ms=g.aa==='msaa'&&renderer.capabilities.isWebGL2&&!!THREE.WebGLMultisampleRenderTarget,key=[ms,g.aa,g.bloom>0].join();
+function postBuild(){const g=CFG.gfx,ms=g.aa==='msaa'&&renderer.capabilities.isWebGL2&&!!THREE.WebGLMultisampleRenderTarget,key=[ms,g.aa,g.bloom>0,!!(g.ao||g.mist)].join();
   if(POST.c&&POST.key===key)return;postDispose();POST.key=key;
   try{const sz=renderer.getSize(new THREE.Vector2()),pr=renderer.getPixelRatio(),W=Math.max(2,Math.floor(sz.x*pr)),H=Math.max(2,Math.floor(sz.y*pr));
     const opt={format:THREE.RGBAFormat,type:renderer.capabilities.isWebGL2?THREE.HalfFloatType:THREE.UnsignedByteType};
     // only the scene itself is drawn multisampled; the passes after it ping-pong through a plain target
     const rt=new THREE.WebGLRenderTarget(W,H,opt);const c=new THREE.EffectComposer(renderer,rt);
     POST.ms=null;if(ms){const mr=new THREE.WebGLMultisampleRenderTarget(W,H,opt);mr.samples=4;c.renderTarget2.dispose();c.renderTarget2=mr;c.readBuffer=mr;POST.ms=mr;POST.plain=c.renderTarget1;}
-    c.addPass(new THREE.RenderPass(scene,camera));
-    if(g.bloom>0){POST.bloom=new THREE.UnrealBloomPass(new THREE.Vector2(sz.x,sz.y),1,0.6,2);c.addPass(POST.bloom);}
+    // the scene's depth, kept as a picture for the ambient occlusion and the mist
+    POST.scn=c.renderTarget2;POST.oth=c.renderTarget1;c.addPass(new THREE.RenderPass(scene,camera));POST.air=null;
+    if((g.ao||g.mist)&&renderer.capabilities.isWebGL2){const dt=new THREE.DepthTexture(W,H,THREE.UnsignedIntType);dt.format=THREE.DepthFormat;POST.scn.depthTexture=dt;POST.air=airBuild(dt,W,H);c.addPass(POST.air);}
+    if(g.bloom>0){POST.bloom=new THREE.UnrealBloomPass(new THREE.Vector2(sz.x,sz.y),1,0.6,2);bloomOwn(POST.bloom);c.addPass(POST.bloom);}
     POST.grade=new THREE.ShaderPass(GRADE);c.addPass(POST.grade);
     if(g.aa==='fxaa'&&THREE.FXAAShader){POST.fxaa=new THREE.ShaderPass(THREE.FXAAShader);c.addPass(POST.fxaa);}
     POST.c=c;POST.w=POST.h=0;}catch(e){console.warn('post',e);POST.c=null;CFG.gfx.post=false;}}
-function postDispose(){if(!POST.c)return;try{POST.c.renderTarget1.dispose();POST.c.renderTarget2.dispose();if(POST.bloom)POST.bloom.dispose();}catch(e){}POST.c=null;POST.bloom=POST.grade=POST.fxaa=null;POST.key='';}
+function postDispose(){if(!POST.c)return;try{POST.c.renderTarget1.dispose();POST.c.renderTarget2.dispose();if(POST.bloom)POST.bloom.dispose();if(POST.air){POST.air.depth.dispose();POST.air.dispose();}}catch(e){}POST.air=null;POST.c=null;POST.bloom=POST.grade=POST.fxaa=null;POST.key='';}
 // one frame: straight to the screen, or through the post chain
 function renderFrame(){if(CFG.gfx.post&&POST.c){const c=POST.c,sz=renderer.getSize(new THREE.Vector2()),pr=renderer.getPixelRatio();
     if(sz.x!==POST.w||sz.y!==POST.h||pr!==POST.pr){POST.w=sz.x;POST.h=sz.y;POST.pr=pr;c.setPixelRatio(pr);c.setSize(sz.x,sz.y);if(POST.fxaa)POST.fxaa.material.uniforms.resolution.value.set(1/(sz.x*pr),1/(sz.y*pr));}
     const g=CFG.gfx,exp=(todNow?todNow.exp:0.5)*(+g.exposure||1)*(PHOTO.on?PHOTO.exp:1),U=POST.grade.material.uniforms;
     U.uExp.value=exp;U.uAces.value=g.look==='classic'?0:1;U.uSat.value=+g.sat||1;U.uCon.value=+g.contrast||1;U.uVig.value=g.vignette?0.32:0;U.uGrain.value=g.grain?0.035:0;U.uTime.value=(U.uTime.value+0.37)%100;
-    if(POST.bloom){POST.bloom.strength=0.42*(+g.bloom||0);POST.bloom.threshold=1.5/exp;POST.bloom.radius=0.55;}
-    renderer.__post=true;renderer.__postN=0;if(POST.ms){c.readBuffer=POST.ms;c.writeBuffer=POST.plain;}try{c.render();}finally{renderer.__post=false;}}
+    if(POST.bloom){POST.bloom.strength=0.42*(+g.bloom||0);POST.bloom.threshold=1.5/exp;POST.bloom.radius=0.55;U.tBloom.value=POST.bloom.renderTargetsHorizontal[0].texture;}U.uBloom.value=POST.bloom?1:0;U.uAir.value=0;try{airStep(U);}catch(e){console.warn('air',e);}
+    renderer.__post=true;renderer.__postN=0;c.readBuffer=POST.scn;c.writeBuffer=POST.oth;try{c.render();}finally{renderer.__post=false;}}
   else renderer.render(scene,camera);}
 
 /* ---- the city's windows: their uniforms (the time for TVs flickering, how many are lit) ---- */
