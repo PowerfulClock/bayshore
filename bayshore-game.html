@@ -16228,19 +16228,22 @@ layout( std140 ) uniform BayLights {
     SC[P] += `
 #if defined( USE_SHADOWMAP ) && NUM_DIR_LIGHT_SHADOWS > 0 && defined( SHADOWMAP_TYPE_PCF_SOFT )
 	// the sun's shadow edge the way it is outdoors: crisp where the thing touches the ground, softer the further away it is.
-	// eight looks for what's in the way; only a pixel really on an edge takes the sixteen that work out how much of the sun shows
+	// Every look is at a fixed place in the map and only its weight changes from pixel to pixel, so the edge is a smooth ramp
+	// (no grain, no steps). Sixteen looks, set so that no row or column is skipped (a thin pole can't slip between them), say
+	// how far off the thing in the way is; only a pixel near an edge takes the thirty-six that work out how much sun shows
 	float baySunSh( sampler2D sm, vec2 ms, float bias, float rad, vec4 sc ) {
 		vec3 p = sc.xyz / sc.w; vec2 dx = dFdx( p.xy ), dy = dFdy( p.xy ); float zx = dFdx( p.z ), zy = dFdy( p.z ), dt = dx.x * dy.y - dx.y * dy.x;
 		if ( p.x < 0.0 || p.x > 1.0 || p.y < 0.0 || p.y > 1.0 || p.z > 1.0 ) return 1.0;
 		vec2 sl = abs( dt ) > 1e-14 ? vec2( dy.y * zx - dx.y * zy, dx.x * zy - dy.x * zx ) / dt : vec2( 0.0 );
-		float W = 2.0 * max( bShD.x, 1.0 ), tx = 1.0 / ms.x; sl = clamp( sl, - 2.2 * W / 1460.0, 2.2 * W / 1460.0 );
-		float z = p.z + bias, rs = max( 0.42 / W, 2.0 * tx ), a0 = 6.2832 * fract( 52.9829189 * fract( dot( floor( gl_FragCoord.xy ), vec2( 0.06711056, 0.00583715 ) ) ) ), n = 0.0, s = 0.0;
-		for ( int i = 0; i < 8; i ++ ) { float a = a0 + float( i ) * 2.39996; vec2 o = vec2( cos( a ), sin( a ) ) * sqrt( ( float( i ) + 0.5 ) / 8.0 ) * rs; float d = unpackRGBAToDepth( textureLod( sm, p.xy + o, 0.0 ) ), zz = z + min( dot( sl, o ), 0.0 ) - 0.00001;
-			if ( d < zz ) { n += 1.0; s += zz - d; } }
-		if ( n < 0.5 ) return 1.0; if ( n > 7.5 ) return 0.0;
-		float r = clamp( s / n * 1460.0 * 0.011 / W, 1.3 * tx, rs ), l = 0.0;
-		for ( int i = 0; i < 16; i ++ ) { float a = a0 + float( i ) * 2.39996; vec2 o = vec2( cos( a ), sin( a ) ) * sqrt( ( float( i ) + 0.5 ) / 16.0 ) * r; l += step( z + min( dot( sl, o ), 0.0 ), unpackRGBAToDepth( textureLod( sm, p.xy + o, 0.0 ) ) ); }
-		return l / 16.0; }
+		float W = 2.0 * max( bShD.x, 1.0 ); sl = clamp( sl, - 2.2 * W / 1460.0, 2.2 * W / 1460.0 ) / ms.x;
+		vec2 q = p.xy * ms - 0.5; float z = p.z + bias, tm = ms.x / W, n = 0.0, s = 0.0, h = 0.0, rm = clamp( 0.42 * tm, 2.2, 6.0 ); int g = rm > 3.0 ? 3 : 2; ivec2 b = ivec2( floor( q / float( g ) + 0.5 ) ) * g - 2 * g;
+		for ( int j = 0; j < 4; j ++ ) for ( int i = 0; i < 4; i ++ ) { ivec2 c = b + ivec2( i * g + j % g, j * g + i % g ); vec2 o = vec2( c ) - q;
+			float d = unpackRGBAToDepth( texelFetch( sm, c, 0 ) ), zz = z + min( dot( sl, o ), 0.0 ) - 0.00001; if ( d < zz ) { float w = max( 1.0 - dot( o, o ) / 100.0, 0.02 ); h += 1.0; n += w; s += w * ( zz - d ); } }
+		if ( h < 0.5 ) return 1.0; if ( h > 15.5 ) return 0.0;
+		float r = clamp( s / n * 1460.0 * 0.011 * tm, 1.9, rm ), l = 0.0, m = 0.0; int st = r > 3.0 ? 2 : 1; b = ivec2( floor( q / float( st ) ) ) * st - 2 * st;
+		for ( int j = 0; j < 6; j ++ ) for ( int i = 0; i < 6; i ++ ) { ivec2 c = b + ivec2( i, j ) * st; vec2 o = vec2( c ) - q; float w = 1.0 - dot( o, o ) / ( r * r );
+			if ( w > 0.0 ) { m += w; l += w * step( z + min( dot( sl, o ), 0.0 ), unpackRGBAToDepth( texelFetch( sm, c, 0 ) ) ); } }
+		return l / m; }
 #elif defined( USE_SHADOWMAP )
 #define baySunSh getShadow
 #endif
@@ -31483,7 +31486,7 @@ function sunMapSync(){const D=+CFG.gfx.shDist||120,ms=moonReach()/D<=0.55?Math.m
 function sunFollowG(x,z){sunMapSync();const span=moonReach()*1.2,sc=sun.shadow.camera;
   if(sc.left!==-span||sc.near!==40){sc.left=-span;sc.right=span;sc.top=span;sc.bottom=-span;sc.near=40;sc.far=1500;sc.updateProjectionMatrix();}
   const foc=new THREE.Vector3(x,0,z);_sR.crossVectors(SUNDIR,new THREE.Vector3(0,1,0));if(_sR.lengthSq()<1e-6)_sR.set(1,0,0);_sR.normalize();_sU.crossVectors(_sR,SUNDIR).normalize();
-  const tex=2*span/sun.shadow.mapSize.x,a=foc.dot(_sR),b=foc.dot(_sU);foc.addScaledVector(_sR,Math.round(a/tex)*tex-a).addScaledVector(_sU,Math.round(b/tex)*tex-b);
+  const tex=2*span/sun.shadow.mapSize.x,a=foc.dot(_sR),b=foc.dot(_sU);const sn=tex*6;foc.addScaledVector(_sR,Math.round(a/sn)*sn-a).addScaledVector(_sU,Math.round(b/sn)*sn-b);   // six texels at a time: the filter looks at every 1st, 2nd or 3rd, and must land on the same ones as you move
   sun.position.copy(foc).addScaledVector(SUNDIR,750);sun.target.position.copy(foc);sun.target.updateMatrixWorld();
   sun.shadow.bias=-0.00003;sun.shadow.normalBias=0.02+tex*0.6;window.BAY_SHD[0].x=span;}
 
@@ -31581,8 +31584,8 @@ function lightsSync(as){const g=CFG.gfx,night=as==null?!!(todNow&&todNow.lamps>0
     scene.add(l);scene.add(l.target);LT.list.push(l);return l;};
   // your headlights: one light between the two lamps (one shadow map, not two: the two lamps are a metre apart and their
   // shadows are all but the same)
-  const hs=ls>=1&&left>0;if(hs)left--;LT.hl=[spot(0xf4f2ea,75,0.5,0.55,hs,1024,75)];
-  const nl=ls>=3?4:ls>=2?2:0;for(let i=0;i<nl;i++){const sh=left>0;if(sh)left--;LT.lamps.push(spot(0xffd9a8,26,1.05,0.75,sh,512,24));}
+  const hs=ls>=1&&left>0;if(hs)left--;LT.hl=[spot(0xf4f2ea,75,0.5,0.55,hs,2048,75)];
+  const nl=ls>=3?4:ls>=2?2:0;for(let i=0;i<nl;i++){const sh=left>0;if(sh)left--;LT.lamps.push(spot(0xffd9a8,26,1.05,0.75,sh,1024,24));}
   for(let i=0;i<nc;i++)LT.cars.push(spot(0xf2f2ff,45,0.45,0.6,false));
   lampPoolVis();}
 /* the street lamps' point lights: every light in the scene is worked out for every pixel of every lit surface, even at

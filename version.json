@@ -1,7 +1,7 @@
 {
- "version": "2026.12.25.1512",
+ "version": "2026.12.26.1528",
  "file": "bayshore-game.html",
- "sha256": "9b9b21ce26039590e672112fe1f4526cdeb8b14a858c873fe46b56fa6e3bc671",
+ "sha256": "70d4053328fc1dc14d78dc877bab429baf64d27e3e31b425ab33c7db163703e7",
  "assets": [
   {
    "path": "sounds/i4na.wav",
